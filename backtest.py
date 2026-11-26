@@ -60,7 +60,7 @@ import pandas as pd
 import model
 
 ARGS = [a for a in sys.argv[1:]
-        if a not in ("replay", "teammates", "onoff", "minor", "backups", "usage", "bench", "rookies", "yahoo", "experts", "trend", "rates", "availability", "playoffs", "recency", "gameday", "news", "ahead", "lineups", "corr", "returns", "season", "league", "fill", "stream", "habits", "opponent", "offers", "replacement",
+        if a not in ("replay", "teammates", "onoff", "minor", "backups", "usage", "bench", "rookies", "yahoo", "experts", "trend", "rates", "availability", "playoffs", "recency", "gameday", "news", "ahead", "lineups", "corr", "returns", "season", "league", "fill", "stream", "habits", "opponent", "offers", "replacement", "surplus",
                      "base", "pos", "opp", "held", "beam", "adds")]
 SEASON = ARGS[0] if ARGS else "2025-26"
 PREV, PREV2 = (f"{int(SEASON[:4]) - n}-{int(SEASON[2:4]) - n + 1:02d}" for n in (1, 2))
@@ -170,6 +170,7 @@ def team_weeks(games="fixed", leagues=LEAGUES, info=None, season=False):
         R[i, t] = 1
     week1 = g.GAME_DATE.min() - pd.Timedelta(days=g.GAME_DATE.min().weekday())
     days, rng = g.groupby("TEAM_ABBREVIATION").GAME_DATE.unique().map(np.sort), np.random.default_rng(0)
+    vs = {(t, d): m[-3:] for t, d, m in g.drop_duplicates(["TEAM_ABBREVIATION", "GAME_ID"])[["TEAM_ABBREVIATION", "GAME_DATE", "MATCHUP"]].itertuples(index=False)}
     for w in weeks:
         line, avail = projections(g, base, pre, keys, w)
         last = g[g.week < w].sort_values("GAME_DATE").groupby("key").TEAM_ABBREVIATION.last()
@@ -187,7 +188,7 @@ def team_weeks(games="fixed", leagues=LEAGUES, info=None, season=False):
             line[model.RAW] = line[model.RAW].fillna(0)
         if info is not None:
             info.append({"w": w, "M": avail[:, None] * line[model.RAW].to_numpy(), "team": team.to_numpy(), "back": backs,
-                         "R": R, "days": days, "week1": week1, "idx": idx})
+                         "R": R, "days": days, "week1": week1, "idx": idx, "fac": model.opp_factors(g[g.week < w]), "vs": vs})
         seen = g[g.week < w].groupby("key").GAME_DATE.max()
         for k, back in backs.items():
             left = days[team[k]][days[team[k]] >= monday]
@@ -1718,6 +1719,59 @@ def replacement(H=7, NS=(1, 3, 5, 10, 20)):
     print("by team (adds, median rank): " + ", ".join(f"{t} {len(x)} / {x['rank'].median():g}" for t, x in A.groupby("team")))
 
 
+def surplus(seasons=("2022-23", "2023-24", "2024-25", "2025-26"), leagues=5):
+    """A9d #4 (Nov 25): does a rostered player's edge over the best free agent last, as _surplus() charges it (every
+    week left at full weight, playoffs too)? Each season's drafted leagues (draft()); each Monday every team swaps its
+    weakest for the best free agent when he projects better (so the pool thins as a real one does), then every
+    rostered player's projected week over the best free agent's (projections(), GAMES_WEEK x avail x line, scored
+    linearly: each stat over its pool sd per game, FG% / FT% as makes over the pool rate) against the real gap in each
+    later week, the best free agent re-picked each Monday. Real / projected by weeks ahead, by season, regular vs the
+    last 3 (playoff) weeks, and for each team's 3 cheapest. Nov 25: numbers in ROADMAP A9. ~3 s.
+    ponytail: one greedy swap a team a week, no streams, no IL slots; one best free agent per league carries the noise"""
+    rows = []
+    for s in seasons:
+        use(s)
+        g, base, pre, keys, weeks, actual, *_ = season_setup()
+        L = {w: projections(g, base, pre, keys, w) for w in weeks}
+        pool, W = L[0][0].dropna(subset=["MIN"]).nlargest(TEAMS * ROSTER, "MIN"), np.zeros(len(model.RAW))
+        for m, a in (("FGM", "FGA"), ("FTM", "FTA")):
+            r = pool[m].sum() / pool[a].sum()
+            sd = (pool[m] - r * pool[a]).std()
+            W[model.RAW.index(m)] += 1 / sd
+            W[model.RAW.index(a)] -= r / sd
+        for c in model.COUNTING:
+            W[model.RAW.index(c)] += (-1 if c == "TOV" else 1) / pool[c].std()
+        sp = {w: model.GAMES_WEEK * a * (l[model.RAW].to_numpy() @ W) for w, (l, a) in L.items()}
+        sa, last, idx = {w: actual[w] @ W for w in weeks}, max(weeks), {k: i for i, k in enumerate(keys)}
+        for seed in range(leagues):
+            R = [[idx[k] for k in t] for t in draft(L[0][0], seed)]
+            fa, best, here = set(range(len(keys))) - {i for t in R for i in t}, {}, []
+            for w in weeks:
+                for t in R:
+                    lo, hi = min(t, key=lambda i: sp[w][i]), max(fa, key=lambda i: sp[w][i])
+                    if sp[w][hi] > sp[w][lo]:
+                        t[t.index(lo)] = hi
+                        fa = (fa - {hi}) | {lo}
+                best[w] = max(fa, key=lambda i: sp[w][i])
+                if 2 <= w < last - 2:
+                    here += [(w, x, r, sp[w][x] - sp[w][best[w]]) for t in R for r, x in enumerate(sorted(t, key=lambda i: sp[w][i]))]
+            rows += [{"season": s, "rank": r, "s0": s0, "j": v - m, "po": v >= last - 2, "real": sa[v][x] - sa[v][best[v]]}
+                     for m, x, r, s0 in here for v in range(m + 1, last + 1)]
+    E = pd.DataFrame(rows)
+    E = E[E.s0 > 0]
+    f = lambda x: f"{x.real.mean() / x.s0.mean():.2f}"
+    b = pd.cut(E.j, [0, 2, 6, 12, 30], labels=["1-2", "3-6", "7-12", "13+"])
+    print(f"\n== a rostered player's edge over the best free agent, projected vs real: {len(E)} player-weeks, {leagues} leagues a season ==")
+    print("real / projected by weeks ahead: " + "  ".join(f"{k} {f(x)}" for k, x in E.groupby(b, observed=True))
+          + f";  regular weeks {f(E[~E.po])}, last 3 {f(E[E.po])}")
+    for s, x in E.groupby("season"):
+        print(f"  {s}: " + "  ".join(f"{k} {f(y)}" for k, y in x.groupby(b[x.index], observed=True))
+              + f";  regular {f(x[~x.po])}, last 3 {f(x[x.po])}")
+    sl, ic = np.polyfit(E.s0, E.real, 1)
+    print(f"real = {sl:.2f} x projected {ic:+.2f} (a week, linear units); each team's 3 cheapest: projected {E[E['rank'] < 3].s0.mean():.2f},"
+          f" real {E[E['rank'] < 3].real.mean():.2f}; by season " + ", ".join(f"{s} {f(x)}" for s, x in E[E['rank'] < 3].groupby("season")))
+
+
 # 2026-27's season on 2025-26's NBA weeks: 20 matchups (weeks 7 and 17 run two NBA weeks, 6-7 and 16-17), then three
 # one-week playoff rounds (NBA weeks 22-24, Mar 23 - Apr 12)
 SPANS = [[w] for w in range(6)] + [[6, 7]] + [[w] for w in range(8, 16)] + [[16, 17]] + [[w] for w in range(18, 25)]
@@ -2152,7 +2206,8 @@ def round_robin(n=TEAMS):
 def scheduled(v, spans):
     """M2: each span's expected totals per simulated team from Monday v's view (team_weeks' info): each player's NBA
     games in the span's weeks (from his return date, if he's out) x availability x per-game line, as League.playoffs
-    does with the real schedule. -> [(teams, RAW)] per span."""
+    does with the real schedule, times his NBA team's opponents' mean factor in the span (opp_factors() on the box
+    scores before Monday v: League._opp_week(), A9d #5). -> [(teams, RAW)] per span."""
     week = lambda w: (v["week1"] + pd.Timedelta(weeks=w), v["week1"] + pd.Timedelta(weeks=w + 1))
     cnt = {}
     for t, d in v["days"].items():
@@ -2165,7 +2220,11 @@ def scheduled(v, spans):
         for k, back in v["back"].items():
             d = v["days"].get(v["team"][v["idx"][k]], np.array([], "datetime64[ns]"))
             n[v["idx"][k]] = sum(int(((d >= max(week(w)[0], back)) & (d < week(w)[1])).sum()) for w in ws)
-        out.append(v["R"] @ (n[:, None] * v["M"]))
+        one, span = np.ones(len(model.RAW)), (week(ws[0])[0], week(ws[-1])[1])
+        by = {t: np.mean([v["fac"].get(v["vs"].get((t, d)), one) for d in ds[(ds >= span[0]) & (ds < span[1])]] or [one], 0)
+              for t, ds in v["days"].items()}
+        F = np.array([by.get(t, one) for t in v["team"]])
+        out.append(v["R"] @ (n[:, None] * v["M"] * F))
     return out
 
 
@@ -2251,6 +2310,8 @@ if __name__ == "__main__":
         habits()
     elif "replacement" in sys.argv:
         replacement()
+    elif "surplus" in sys.argv:
+        surplus()
     elif "fill" in sys.argv:
         fill()
     elif "stream" in sys.argv:

@@ -1076,10 +1076,19 @@ function viewWeek() {
   const none = w.adds && !w.adds.left, more = !none && ((w.paths || []).length > 1 || w.streams?.length);
   const gl = w.goal?.length ? and(w.goal.map(lab)) : "";
   const streamTip = "Free agents who most raise your odds this week, each into your open spot if you have one (no drop), else swapped for whichever of your three cheapest healthy players helps most, on his best day: your drop plays until then. This week is the change in your odds this week; Season shows what keeping him does long-term. Win is your real chance to win the week.";
+  // Q38: your pending claim holds the last add; if it fails, the add is back from the day it processes
+  // Q38: play the week as if your pending claim were withdrawn (Martin: "why cant i js see the reuglar stream screen")
+  const claimSwitch = w => {
+    const ig = w.claims_ignored || [], cl = ig.length ? ig : (w.claims || []).filter(c => c.clears <= w.week_end);
+    if (!cl.length) return "";
+    const who = and(cl.map(c => esc(c.add))), day = esc(dayName(cl[0].clears));
+    return ig.length ? `<div class="panel-b small"><b>Ignoring your ${who} claim.</b> Streams and the plan use the add it held, from today. Making one before ${day} makes Yahoo reject the claim at the cap, so cancel it there first or let it fail. <button class="btn ghost" data-act="claims-toggle">Count the claim</button></div>`
+      : w.adds && !w.adds.left ? "" : `<div class="panel-b small muted">Your ${who} claim clears ${day}. <button class="btn ghost" data-act="claims-toggle">Ignore the claim</button> to see the streams as if you'd cancelled it.</div>`;
+  };
   const streams = `<div class="panel" id="streams"${W.streamBusy ? ` style="opacity:.6"` : ""}><div class="panel-h"><div><h2>${tip("Streaming adds", streamTip)}</h2><p>The adds that most raise your odds this week${gl ? `, <b>playing for ${gl}</b> only` : ""}.</p></div>
       ${more ? `<button class="btn ghost" data-act="paths-toggle" aria-expanded="${!!S.weekMore}">More paths</button>` : ""}</div>
-      ${planRow(w)}${keepRow(w)}${streamPlan(w)}
-      ${none ? `<div class="empty"><b>No adds left this week</b>${w.adds.claims ? `You've made ${w.adds.used - w.adds.claims}; your pending ${w.adds.claims > 1 ? "claims use" : `claim${w.claims?.length === 1 ? ` for ${esc(w.claims[0].add)}` : ""} uses`} the rest, since Yahoo counts an add the day it goes through. An add you make before then makes Yahoo reject the claim at the cap.` : `You've used all ${w.adds.max}.`} They reset ${esc(dayName(w.adds.resets))}. Waivers' moves still count for the season.</div>`
+      ${claimSwitch(w)}${planRow(w)}${keepRow(w)}${streamPlan(w)}
+      ${none ? `<div class="empty"><b>No adds left this week</b>${w.adds.claims ? `You've made ${w.adds.used - w.adds.claims}; your pending ${w.adds.claims > 1 ? "claims use" : `claim${w.claims?.length === 1 ? ` for ${esc(w.claims[0].add)}` : ""} uses`} the rest, since Yahoo counts an add the day it goes through. An add you make before then makes Yahoo reject the claim at the cap.` : `You've used all ${w.adds.max}.`} They reset ${esc(dayName(w.adds.resets))}. Waivers' moves still count for the season.${w.adds.claims ? `<div style="margin-top:10px"><button class="btn primary" data-act="claims-toggle">Show streams without the claim</button></div>` : ""}</div>`
         : S.weekMore ? weekPaths(w) + playerTable(w.streams, { extra: streamCols, empty: "<b>No stream helps this week</b>Nobody on waivers raises your odds by 0.1% or more over your weakest players." }) : ""}</div>`;
   // Nov 24 (critique): Today, then the score, start / sit and streams; last week folded at the bottom
   return head(`Week ends ${end}${w.live ? (w.night ? "" : tonight) : " · no live score yet"}${S.punt.length ? ` · punting ${S.punt.map(lab).join(", ")}` : ""}${aimTitle() ? ` · <span title="Every number here is about winning this week's matchup, whatever you aim for">aiming for the title doesn't change this week</span>` : ""}`)
@@ -1308,7 +1317,8 @@ function streamPlan(w) {
 // the deep search (B20), all remembered in this browser
 const weekBody = () => { const cs = focusCats();
   return { pool: S.pool, skip: S.skip, weights: S.focus.only ? {} : Object.fromEntries(cs.map(c => [c, 2])), cats: S.focus.only ? cs : [],
-    choose: store.get("weekPick", ""), adds: store.get("weekAdds", null), deep: store.get("weekDeep", false) }; };
+    choose: store.get("weekPick", ""), adds: store.get("weekAdds", null), deep: store.get("weekDeep", false),
+    ignore_claims: store.get("weekNoClaim", false) }; };
 async function loadWeek(opponent) {
   const W = S.week; W.loading = true; W.streamBusy = !!W.data;
   let r;
@@ -2437,6 +2447,7 @@ document.addEventListener("click", async e => {
     const done = loadWeek(); render(); return done;  // render after loadWeek marks the panels busy
   }
   if (act === "paths-toggle") { S.weekMore = !S.weekMore; return render(); }
+  if (act === "claims-toggle") { store.set("weekNoClaim", !store.get("weekNoClaim", false)); store.set("weekPick", ""); return loadWeek(); }  // Q38
   if (act === "week-adds" || act === "week-deep") {  // B20: how many adds to use (a count, or the model's pick), the deep search on / off
     if (act === "week-adds") { store.set("weekAdds", t.dataset.n === "" ? null : +t.dataset.n); store.set("weekPick", ""); }
     else store.set("weekDeep", !store.get("weekDeep", false));

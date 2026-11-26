@@ -280,7 +280,10 @@ OPP_K = 10
 # the same players by their output. The rest goes to the end of the bench. SHARE was 0.37 (the in-sample fit, each
 # sitter alone) until M4 (Oct 28): with everyone out at once spread together and the preseason projection's part taken
 # out (priced_in()), next week's stats are best at 0.5 in 2025-26 and out of sample in 2024-25, minutes better still
-REGULAR, SHARE, ROOM, ROLE, USAGE = 25, 0.5, 36, 0.5, 0.25
+# A9d #7 (Nov 25, backtest.py's scored() on 2022-23 to 2025-26): ROOM 36 -> 40 lowers next week's stats error for
+# players a sitter lifts and for everyone in all four seasons (30 < 33 < 36 < 40 <= 48; 48 loses minutes in 2025-26);
+# ROLE 0-2 flat within 0.0003, kept; ONOFF_K 2 better minutes in 3 of 4 but worse stats in all 4, 4 kept
+REGULAR, SHARE, ROOM, ROLE, USAGE = 25, 0.5, 40, 0.5, 0.25
 # M25 (measured by python backtest.py minor): a sitter under FULL minutes (only when REGULAR is below it) hands out
 # SHARE_LOW of his, not SHARE; CAP_GIVE caps what one sitter hands out, the team's own split (onoff()) included, at
 # his own minutes
@@ -323,8 +326,12 @@ UNRANKED = 500
 # Out half the season left = 0.63 of his price, out for good 0.25. ponytail: a guess like MARKET; tune with M6's offers.
 OUT_DISCOUNT = 0.75
 # How far a drafted player's market rank moves toward his ESPN rest-of-season projection rank (geometric; League._market).
-# Nov 24: LaMelo (drafted 24, Cur 90, ESPN 20) 43 -> 30 and Amen Thompson (19, 79, 47) 29 -> 36. ponytail: a guess; M6.
-ROS_WEIGHT = 0.5
+# Nov 24: LaMelo (drafted 24, Cur 90, ESPN 20) 43 -> 30 and Amen Thompson (19, 79, 47) 29 -> 36. Off since Nov 25 (Martin:
+# Boozer, drafted 48 / Cur 45 / 98% rostered, at #72): ESPN's file is its preseason projection, never updated (A9c), so this
+# pulled breakouts toward preseason (Boozer ESPN 99th, Davion Mitchell 131st). backtest.py offers: 0 reads 8 of 19 real
+# answers right (0.5: 5), every turned-down offer of Martin's right, the league's trades at a 55% median gap (78%). At 0:
+# Boozer #72 -> #52, Mitchell #132 -> #71, LaMelo #29 -> #45, Amen Thompson #39 -> #32
+ROS_WEIGHT = 0
 # A9c: a player drafted while out (missed his NBA team's first OUT_START games) and back now (has played, off ESPN's
 # injury list) starts from his ESPN per-game rank instead of his draft pick, which carried the games he was expected to
 # miss, now past (Martin, Nov 25, on Ingram: drafted 97th while out, ESPN 80). ROS_BACK switches it (False: the pick).
@@ -812,7 +819,11 @@ def baseline(last, older):
     last season alone."""
     cols = ["MIN"] + RAW
     keys = last.index.union(older.index)
-    fringe = last.nlargest(200, "MIN").tail(60)[cols].mean().to_numpy()
+    # A9d #6 (Nov 25): ranks 221-280 by minutes (22 min a game), was 141-200 (26). 2022-23 to 2025-26, every season:
+    # rest-of-season error week 0 -0.57 to -1.49%, season -0.12 to -0.36%; backtest.py's category log loss -0.0023 to
+    # -0.0076 (average weeks) and -0.0048 to -0.0073 (real schedule), matchups better too. 341-400 cut the error more
+    # but lost category odds in 2023-24 and 2024-25. OLDER_W and REGRESS swept with it, both kept (ROADMAP A9)
+    fringe = last.nlargest(280, "MIN").tail(60)[cols].mean().to_numpy()
     w1, w2 = last.GP.reindex(keys).fillna(0), OLDER_W * older.GP.reindex(keys).fillna(0)
     x1, x2 = last[cols].reindex(keys).fillna(0), older[cols].reindex(keys).fillna(0)
     line = (x1.mul(w1, axis=0) + x2.mul(w2, axis=0) + REGRESS * fringe).div(w1 + w2 + REGRESS, axis=0)
@@ -1948,8 +1959,9 @@ class League:
     def _gm(self):
         """{(player, date): his line's multiplier that game this week}: _ramp's share (B11) x the NBA opponent's factor
         per RAW stat (D1, opp_factors(): an array), for games with either. week_vec(), _week_plan(), game_night() and
-        record() read it where they read _ramp; later weeks and season numbers don't (it averages out over a season)."""
-        f, ramp, out = opp_factors(self.logs) if self.opps else {}, self._ramp, {}
+        record() read it where they read _ramp; a later week counts it through _sched_week() (_opp_week(), A9d #5), the
+        average week of season numbers doesn't (it averages out over a season)."""
+        f, ramp, out = self._opp_f, self._ramp, {}
         for k in self._ix:
             vs = self.opps.get(self.nba.get(k), {})
             for d in self.game_days(k, self.week_end):
@@ -2359,7 +2371,7 @@ class League:
         for k, i in self.inj.items():  # from his return date only
             if (i.get("return") or "") > self.today and k in self._ix and self.nba.get(k) in cal:
                 a[self._ix[k]] = n(self.nba[k], max(start, i["return"]), end)
-        no = np.isnan(g)
+        no, line = np.isnan(g), line * self._opp_week(start, end)
         played = (a * rate)[:, None]
         wk = played * line + (np.nan_to_num(g)[:, None] - played) * FILL * self._fill_line
         cr = a[:, None] * (rate[:, None] * line + (1 - rate[:, None]) * FILL * self._fill_line)
@@ -2368,6 +2380,20 @@ class League:
         self._weeks[start, end] = out = (np.vstack([wk, np.zeros(len(RAW)), self.level * days / 7, np.zeros(len(RAW))]),
                                          np.r_[bk, 0.0, 0.0, 0.0], np.vstack([cr, np.zeros((3, len(RAW)))]))
         return out
+
+    @functools.cached_property
+    def _opp_f(self):
+        """opp_factors() on the box scores so far ({} without opponents): _gm's and _opp_week()'s."""
+        return opp_factors(self.logs) if self.opps else {}
+
+    def _opp_week(self, start, end):
+        """A9d #5 (Nov 25): each player's line multiplier in a later week (_sched_week()), per RAW stat: the mean of
+        his NBA team's opponents' factors (opp_factors(), D1) over its games from start through end, 1 without any.
+        `python backtest.py opponent` measured the full factor still fits 13+ weeks ahead (share 0.6-1.1 by stat) and
+        from weeks 1-8 into the last 3. ponytail: the team's games, not just his from a return date"""
+        f, one = self._opp_f, np.ones(len(RAW))
+        by = {t: np.mean([f.get(o, one) for d, o in vs.items() if start <= d <= end] or [one], 0) for t, vs in self.opps.items()}
+        return np.array([by.get(self.nba.get(k), one) for k in self.p.index])
 
     def _open(self, team, n):
         """n open active spots as _return() ids: another team's (holds a waiver-level week) or yours (nothing)."""
@@ -4205,7 +4231,8 @@ class League:
         for a in [fas[i] for i in np.argsort(-quick)[:n]]:
             lc = self._copy({me: self.rosters[me] + [a]}, [k for k in self.fa if k != a])
             (ks, st, un), mw = lc._week_side(me, punt), lc._week_mine(punt)
-            first = max(self.today, self.matchup.get("from", ""), self._clears(a).get(a, ""))
+            first = max(self.today, self.matchup.get("from", ""), self._clears(a).get(a, ""),
+                        *([shift(self.today, 1)] if any(self._locked(k) for k in self.parks) else []))  # parked from tomorrow
             best = None  # B20: not on a day lc's player back from an IL slot blocks adds (_week_mine)
             for d in [x for x in self._can_add(self.game_days(a, self.week_end, first) or [first], first,
                                                 self._claim_block(a, mw["block"])) if x <= self.week_end]:
@@ -4453,7 +4480,7 @@ class League:
                 "This week lists the others.")
 
     def this_week(self, opp=None, punt=(), limit=5, keep=(), _on=None, weights=None, cats=(), choose=None, deep=False, adds=None,
-                  pool=None):
+                  pool=None, claims=True):
         """This week's matchup: totals so far + the rest of the week (week_vec; players in IL slots sit until they're
         back, then start in place of who's cut: _week_roster, M21) -> odds per
         category, the expected score, the chance to win more categories (win), a safe / chase / lost call per
@@ -4482,9 +4509,15 @@ class League:
         week's), and the drops are the 3 who cost least (then the cheapest by _contrib). `drop_cost` = {name: that cost}.
         pool (Martin: "doesnt it make more sense to be able to pick who to drop"): the players a stream may drop, by name,
         in place of the model's 3: every one of them, charged nothing (your call), the rest of your roster never dropped
-        (also for a player back from an IL slot, as `keep`); `picked` true in the output."""
+        (also for a player back from an IL slot, as `keep`); `picked` true in the output.
+        claims (Q38): False plays the week as if your pending claims clearing this week were withdrawn (_no_claims(): the
+        adds they hold free from today), `claims_ignored` = [{add, clears}] in the output."""
         if self.mode == "points":
             raise KeyError("This week needs a category league")
+        if not claims and (nc := self._no_claims()):  # Q38: the week as if you withdrew your pending claims
+            return {**nc.this_week(opp, punt, limit, keep, _on, weights, cats, choose, deep, adds, pool),
+                    "claims_ignored": [{"add": self.p.at[a, "PLAYER_NAME"], "clears": c} for a, (_, c) in self._claims.items()
+                                       if c <= self.week_end]}
         if pool is not None:  # your pick (none: nobody): everyone else on your roster is kept, as keep does (B19 too)
             inn = {self.find(n) for n in pool}
             keep = list(dict.fromkeys([*keep, *(self.p.at[k, "PLAYER_NAME"] for k in self._playing(self.rosters[self.me]) if k not in inn)]))
@@ -5186,6 +5219,19 @@ class League:
                 out[a] = (c.get("drop") and self.find(c["drop"], strict=False), c["clears"])
         return out
 
+    def _no_claims(self):
+        """Q38 (Martin, Nov 25: "im porbably not ognna get the ja morant anyway ... why cant i js see the reuglar stream
+        screen"): the league with your pending claims clearing this week withdrawn: each add back on waivers, its drop
+        kept, the adds they held free from today. None without one."""
+        me, mine = self.me, {a: v for a, v in self._claims.items() if v[1] <= self.week_end}
+        if not mine:
+            return None
+        drops = {d for d, _ in mine.values() if d}
+        lg = self._copy({me: [k for k in self.rosters[me] if k not in mine] + [d for d in drops if d not in self.rosters[me]]},
+                        [k for k in self.fa if k not in drops] + list(mine), {me: self.il[me] - set(mine)})
+        lg.__dict__["_claims"] = {}
+        return lg
+
     def _clears(self, k):
         """{k: the day his waiver claim clears} ("Jan 2" read on Dec 30 is next year), {} when he isn't on waivers:
         a claim only plays from then (starts(), week_vec())."""
@@ -5767,10 +5813,11 @@ class League:
         week counts them parked (_leaning) and the roster check says to move them (Martin, Nov 20: Boozer ruled out at
         4 PM on an 11 AM snapshot, "it still assumes i have him used rn"). Out is the league's tag or ESPN's feed
         (meta), so news since the snapshot counts; Yahoo takes him once it tags him O (mchc: only Out goes in an IL
-        slot), and never a suspension. Not one whose game today has tipped off: Yahoo has locked him for the day."""
+        slot), and never a suspension. One whose game today has tipped off is locked for the day, so he's parked from
+        tomorrow: the add into his spot waits for it (_fills; Martin, Nov 25: LaMelo hurt in tonight's game, "if lamelo
+        is out for the week???? then i can add smo no?", was left in his spot all week)."""
         me = self.me
-        hurt = [k for k in self._playing(self.rosters[me])
-                if self.meta.get(k, {}).get("status") in OUT - {"SUSP"} and not self._locked(k)]
+        hurt = [k for k in self._playing(self.rosters[me]) if self.meta.get(k, {}).get("status") in OUT - {"SUSP"}]
         hurt.sort(key=lambda k: self.inj.get(k, {}).get("return") or SEASON_OFF, reverse=True)
         return hurt[:max(self.il_n - len(self.il[me]), 0)]
 

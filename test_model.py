@@ -349,8 +349,15 @@ def test_all():
     # an undrafted one (George) keeps his form, whatever ESPN says
     top = cur.loc[cur.PTS.idxmax(), ["MIN", *model.RAW]].to_dict()
     pj = {**{cur.at[k, "PLAYER_NAME"]: cur.loc[k, ["MIN", *model.RAW]].to_dict() for k in cur.index}, "Player 170": top, "Player 171": top}
-    ro = model.League({**mk.snap, "draft": {"Player 170": 80, "Player 174": 3}}, base, cur, proj=pj).market
+    ros_lg = lambda: model.League({**mk.snap, "draft": {"Player 170": 80, "Player 174": 3}}, base, cur, proj=pj).market
+    old_rw, model.ROS_WEIGHT = model.ROS_WEIGHT, 0.5
+    try:
+        ro = ros_lg()
+    finally:
+        model.ROS_WEIGHT = old_rw
     assert ro.at["player 170", "rank"] < dr.at["player 170", "rank"] and ro.at["player 171", "rank"] <= dr.at["player 171", "rank"] + 1
+    # off as shipped (Nov 25: ESPN's file is preseason, Boozer at #72): ESPN's projection moves nobody's price
+    assert model.ROS_WEIGHT == 0 and ros_lg().at["player 170", "rank"] == dr.at["player 170", "rank"]
     # A9c (Nov 25, Ingram drafted 97th while out): a drafted player who missed his team's first OUT_START games and is
     # back starts from his ESPN rank, not his pick; 4 games missed, or still on the injury list, keeps the pick
     bk = model.League({**mk.snap, "draft": {"Player 170": 80, "Player 174": 3}}, base, cur, proj=pj)
@@ -1113,7 +1120,7 @@ def test_all():
                          else {"REB": 0.1, "BLK": 0.005, "AST": 0.2, "FG3M": 0.07})
     mate = lambda n, mins, big=False, t="AAA": line(n, 150, MIN=mins, TEAM_ABBREVIATION=t,
                                                     **{c: r * mins for c, r in rates(big).items()})
-    ml = model.keyed(pd.DataFrame([mate("Star", 34), mate("Guard", 20), mate("Big", 20, True), mate("Iron", 38),
+    ml = model.keyed(pd.DataFrame([mate("Star", 34), mate("Guard", 20), mate("Big", 20, True), mate("Iron", 41),
                                    mate("Deep", 8), mate("Sixth", 24, True), mate("Other", 20, t="BBB")]))
     team = ml.TEAM_ABBREVIATION.to_dict()
     lf = model.lifts(ml, team, [[k] for k in ml.index]).droplevel("set")  # each one sitting alone
@@ -1129,7 +1136,7 @@ def test_all():
     # takes none of Star's, nor his usage), most minutes first, and nobody passes ROOM with both
     both = model.lifts(ml, team, [["star", "iron"]]).droplevel("set")
     got = both.groupby(level="key").sum()
-    assert set(got.index) == {"guard", "big", "sixth"} and abs(got.MIN.sum() - model.SHARE * (34 + 38)) < 1e-9
+    assert set(got.index) == {"guard", "big", "sixth"} and abs(got.MIN.sum() - model.SHARE * (34 + 41)) < 1e-9
     assert (ml.MIN[got.index] + got.MIN <= model.ROOM + 1e-9).all()
     bs = both.xs("star", level="by")  # Star's unreplaced shots go to the players left, Iron (out too) takes none
     own2 = ml.loc[bs.index, model.RAW].div(ml.loc[bs.index, "MIN"], axis=0).mul(bs.MIN, axis=0)
@@ -1212,13 +1219,18 @@ def test_all():
     # two out at once: Twin D (AAA) is out until Oct 30 too, so until then Twin C's and Twin D's minutes go to the
     # AAA players left, and from Oct 30 Twin D takes his share of Twin C's. The twins play 31.6, so Twin C (first of
     # two equal) fills Twin A's room both times and Twin D's minutes go to the bench, but his unreplaced shots still
-    # come Twin A's way. Twin A's week (Oct 26, 28, 30, Nov 1) is half of each stretch
-    two = model.League(snap, pd.concat([base, twins]), pd.concat([cur, twins]), today=model.date(2026, 10, 26),
-                       sched={"AAA": week, "BBB": week[:1] + week[3:], "XXX": week},
-                       inj={"Twin C": {"status": "O", "note": "Ankle.", "return": "2026-11-03"},
-                            "Twin D": {"status": "O", "note": "Knee.", "return": "2026-10-30"}})
+    # come Twin A's way. Twin A's week (Oct 26, 28, 30, Nov 1) is half of each stretch. At ROOM 36 (A9d #7 raised it to
+    # 40, where Twin C's share no longer fills the room)
+    old_room, model.ROOM = model.ROOM, 36
+    try:
+        two = model.League(snap, pd.concat([base, twins]), pd.concat([cur, twins]), today=model.date(2026, 10, 26),
+                           sched={"AAA": week, "BBB": week[:1] + week[3:], "XXX": week},
+                           inj={"Twin C": {"status": "O", "note": "Ankle.", "return": "2026-11-03"},
+                                "Twin D": {"status": "O", "note": "Knee.", "return": "2026-10-30"}})
+    finally:
+        model.ROOM = old_room
     ta = two.lift.xs("twin a", level="key").groupby(level="from").sum()
-    assert list(ta.index) == ["2026-10-26", "2026-10-30"] and np.allclose(ta.MIN, model.ROOM - no.p_week.at["twin a", "MIN"])
+    assert list(ta.index) == ["2026-10-26", "2026-10-30"] and np.allclose(ta.MIN, 36 - no.p_week.at["twin a", "MIN"])
     assert ta.PTS.iloc[0] > ta.PTS.iloc[1] > 0
     assert np.allclose(gap(two.p_week, no.p_week, "twin a"), (ta[model.RAW].iloc[0] + ta[model.RAW].iloc[1]) / 2)
     assert [(x["by"], x["games"]) for x in two.player("twin a")["lift"]] == [("Twin C", 4)]  # Twin D's: no minutes
@@ -1255,6 +1267,11 @@ def test_all():
     assert np.allclose(on.week_vec(["twin a"]), off.week_vec(["twin a"]) * f["BBB"])
     d0, old_k = week[0], model.OPP_K
     assert np.allclose(on._week_plan("Them")["one"][d0, "twin a"], off._week_plan("Them")["one"][d0, "twin a"] * f["BBB"])
+    # A9d #5: a later week (_sched_week: playoffs, weeks ahead, the season sim) counts it too; nobody else's moves
+    i, F = on._ix["twin a"], on._opp_week(week[0], week[-1])
+    assert np.allclose(F[i], f["BBB"]) and np.allclose(np.delete(F, [on._ix[k] for k in on._ix if on.nba.get(k) == "AAA"], 0), 1)
+    w_on, w_off = on._sched_week(week[0], week[-1])[0][i], off._sched_week(week[0], week[-1])[0][i]
+    assert (w_on > w_off).all()
     try:
         model.OPP_K = None  # off
         assert model.opp_factors(bo) == {}
@@ -1663,6 +1680,15 @@ def test_all():
                                                                        {**u0, "player 150": "2026-10-29"}))
     c_tw = c1.this_week()
     assert all(x["name"] != "Player 150" for x in c_tw["streams"]) and c_tw["adds"]["left"] == c0.this_week()["adds"]["left"] - 1
+    # Q38: the claim holding your last add gives no streams; ignoring it (withdrawn today) frees the add from now, Player
+    # 120 back on waivers and Player 150 kept; with no claim there's nothing to ignore
+    c_cap = mk({**c_ap, "settings": {**c_ap["settings"], "max_adds": c1.adds()["used"]}}, {})
+    c_tf, c_nc = c_cap.this_week(), c_cap._no_claims()
+    assert c_cap.adds()["left"] == 0 and not c_tf["streams"] and c_nc.adds()["left"] == 1 and not c_nc._claims
+    assert "player 120" in c_nc.fa and "player 120" not in c_nc.rosters["Me"] and "player 150" in c_nc.rosters["Me"] and "player 150" not in c_nc.fa
+    c_ig = c_cap.this_week(claims=False)
+    assert c_ig["claims_ignored"] == [{"add": "Player 120", "clears": "2026-10-30"}] and c_ig["adds"]["left"] == 1
+    assert c_ig["streams"] == c_nc.this_week()["streams"] and c0._no_claims() is None and "claims_ignored" not in c0.this_week(claims=False)
     # B21: a drop costs the season his worth over the best healthy free agent, every matchup week left (none without a
     # schedule); streams, the quick plan, the deep search and late news pick net of it, and the pool is who costs least.
     # pool = your own pick of who may go: all of them, charged nothing, everyone else kept
@@ -1795,6 +1821,13 @@ def test_all():
     p_try = pm.add_drop(p_top)
     assert p_try["parks"] == ["Twin A"] and p_try["drop"] == [] and p_try["week"] == p_hand.add_drop(p_top)["week"]
     assert "parks" not in pm.add_drop(p_top, "Twin A")  # dropping him frees the spot on its own
+    # Nov 25 (LaMelo hurt in tonight's game): one whose game today has tipped off is still parked, from tomorrow, so the
+    # add into his spot waits for tomorrow (Yahoo locks him for the day)
+    pl = mk(psn, pinj)
+    pl.tipped = {pl.nba["twin a"]}
+    pl_w = pl.this_week()
+    assert pl._parkable() == ["twin a"] and pl_w["parks"] == ["Twin A"]
+    assert all(s["day"] > pl.today for s in pl_w["streams"] if s["drop"] is None) and any(s["drop"] is None for s in pl_w["streams"])
     # a park picked, not made: Yahoo hasn't tagged him, so with nothing on ESPN he reads as healthy, stuck in his IL slot
     p_plan = model.moved(psn, [{"me": "Me", "park": ["Twin A"], "plan": True, "id": "p", "at": "2026-10-26T10:00:00"}])[0]
     assert mk(p_plan, iinj)._stuck() == ["twin a"]
