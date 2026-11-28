@@ -1216,6 +1216,12 @@ def test_all():
                         sched={"AAA": week[1:], "BBB": week, "XXX": week},
                         inj={"Twin C": {"status": "O", "note": "Ankle.", "return": "2026-10-27"}})
     assert len(gone.lift) and not gone.lifted and not gap(gone.p_week, no.p_week, "twin a").any()
+    # B23 (AI GM note, Nov 25): a what-if out lifts his teammates exactly as ESPN listing him to that date does (season
+    # line, This week, the card's list), and a what-if healthy takes ESPN's lift away
+    wl = lambda **k: model.League(snap, pd.concat([base, twins]), pd.concat([cur, twins]), today=model.date(2026, 10, 26), sched=sl.sched, **k)
+    wo, wh = wl(what={"Twin C": {"health": "out", "until": "2026-11-03"}}), wl(inj=sl.inj, what={"Twin C": {"health": "healthy"}})
+    assert wo.lift.equals(sl.lift) and wo.p[model.RAW].equals(sl.p[model.RAW]) and wo.p_week[model.RAW].equals(sl.p_week[model.RAW])
+    assert wo.lifted == sl.lifted and len(wl(inj=sl.inj).lift) and not len(wh.lift) and not gap(wh.p_week, no.p_week, "twin a").any()
     # two out at once: Twin D (AAA) is out until Oct 30 too, so until then Twin C's and Twin D's minutes go to the
     # AAA players left, and from Oct 30 Twin D takes his share of Twin C's. The twins play 31.6, so Twin C (first of
     # two equal) fills Twin A's room both times and Twin D's minutes go to the bench, but his unreplaced shots still
@@ -1610,6 +1616,14 @@ def test_all():
     assert pk._timed(b_act, "twin e", [c[0]], b_po, b_s0, block=set(model.span("2026-10-26", "2026-11-01")))[0] == float("-inf")  # no day left to add on
     assert pk._timed(b_act, "twin e", [c[0]], b_po, b_s0, block=set(model.span("2026-10-29", "2026-11-01")))[1] <= "2026-10-28" < "2026-10-31"
     assert b_w["block"] == {"2026-11-01"} and b_tw["blocked"] == [{"player": "Twin C", "from": "2026-11-01", "to": "2026-11-01", "parked": True}]
+    # A9d #10: never today. He's still O on the snapshot (else he's stuck, Q30), so an add made now goes through: due
+    # back today and left parked, he blocks adds from tomorrow (here past the week's end), and the last add day is today
+    pt = model.League(bsn, pd.concat([base, tw]), pd.concat([cur, tw]), today=model.date(2026, 11, 1), sched=sl.sched, inj=iinj)
+    pt.p_week.loc["twin c", model.RAW] = 0.0
+    pt.__dict__.pop("_pw", None)
+    pt_w = pt._week_mine()
+    assert pt_w["held"][0]["parked"] and pt_w["block"] == frozenset() and pt_w["by"] == {"day": "2026-11-01", "player": "twin c"}
+    assert pt._back_day("twin c") == "2026-11-01" and pt._tag_off("twin c") == "2026-11-02" and pk._tag_off("twin c") == "2026-11-01"
     # B20 (Yahoo SLN6863): healthy in his IL slot he blocks every add until he's moved, also while he waits to be
     # counted in on a later day. Twin C is back Friday (a what-if date) but counted in Sunday (5% to play Friday), so
     # Friday and Saturday take no add: no plan or path uses them, an add whose game is then goes in Thursday
@@ -1649,7 +1663,9 @@ def test_all():
     assert qw._claim_block(q_a, q_bl) == {"2026-10-31"} and qw._claim_block("twin e", q_bl) == q_bl
     q_all = frozenset(model.span("2026-10-26", "2026-10-29"))  # no day to put the claim in: the day it clears is shut too
     assert qw._claim_block(q_a, q_all) == q_all | {"2026-10-30"} and qw._submit_by("2026-10-30", q_all) is None
-    assert qw._claim_note(q_a, q_bl) == {"claim": "2026-10-30", "submit_by": "2026-10-29"} and qw._claim_note(q_a, frozenset()) == {}
+    assert qw._claim_note(q_a, q_bl) == {"claim": "2026-10-30", "submit_by": "2026-10-29"} and qw._claim_note("twin e", q_bl) == {}
+    # A9d #10: any add on waivers is a claim (a team ahead in the waiver order can take him first), block or not
+    assert qw._claim_note(q_a, frozenset()) == {"claim": "2026-10-30"}
     q_po = qw._their_week("Them")[2]
     q_k, q_s, q_u = qw._week_side("Me")
     q_g = qw._timed(q_k, q_a, ["player 150"], q_po, float(qw._wscore(q_po(qw.week_vec(q_k, q_s, q_u)))), q_s, q_u, q_u, q_bl)
@@ -2129,7 +2145,9 @@ def test_all():
                                       pd.concat([cur, twins]), today=model.date(2026, 10, 27), sched=sl.sched, inj={"Twin C": sl.inj["twin c"]})
     c2 = capped(adds={"Me": 1})
     assert c2.adds() == {"used": 2, "max": 4, "left": 2, "counted": 2, "listed": 1, "claims": 0, "week_start": "2026-10-26",
-                         "resets": "2026-11-02"}
+                         "resets": "2026-11-02", "priority": None}
+    # A9d #10: your place in the waiver order (a claim goes to the team highest on it), for the claim labels
+    assert capped(adds={"Me": 1}, waiver_order=["Them", "Me"]).adds()["priority"] == 2
     assert c2.adds("Them")["used"] == 1 and c2.state()["adds"]["left"] == 2 and c2.planner()["adds"]["left"] == 2
     assert len(c2.this_week()["plan"]["moves"]) <= 2
     assert capped(adds={"Me": 3}, pulled="2026-10-25T23:00:00-07:00").adds()["used"] == 2  # last week's count
@@ -2303,11 +2321,22 @@ def test_all():
     # rate, the rest half-covered at the waiver level
     out = model.League(two, base, cur, today=model.date(2026, 11, 1), sched={"AAA": gd(2, 3), "BBB": gd(2, 3)},
                        inj={"Player 100": {"status": "O", "note": "", "return": day(15)}})
-    wk2, bk2, _ = out._sched_week(day(14), day(20))
+    wk2, bk2, *_ = out._sched_week(day(14), day(20))
     i = out._ix["player 100"]
     assert np.isclose(bk2[i], 2 / 3) and out._sched_week(day(14), day(20))[1] is bk2  # cached
     assert bk2[out._ix["player 104"]] == 1 and np.allclose(wk2[i], 2 * out.rate["player 100"] * out.p.loc["player 100", model.RAW].to_numpy(float)
                                                           + (3 - 2 * out.rate["player 100"]) * model.FILL * out._fill_line)
+    # A9d #9: a playoff week's games (week 4 here) count at LATE x his rate (teams rest and shut players down late), a
+    # regular week's at his rate; the playoffs' totals (_po_wk) and weeks ahead (_capped) read the same week
+    lw = model.League(two, base, cur, today=model.date(2026, 11, 1), sched={t: gd(3, 3) + gd(4, 3) for t in ("AAA", "BBB")})
+    j, r = lw._ix["player 104"], lw.rate["player 104"]
+    ln = lw.p.loc["player 104", model.RAW].to_numpy(float)
+    wk = lambda x: x * r * ln + (3 - x * r) * model.FILL * lw._fill_line
+    assert model.LATE < 1 and lw._late_season(day(21)) == 1 and lw._late_season(day(28)) == model.LATE
+    assert np.allclose(lw._sched_week(day(21), day(27))[0][j], wk(3)) and np.allclose(lw._sched_week(day(28), day(34))[0][j], wk(3 * model.LATE))
+    assert lw._po_wk(0)[0] is lw._sched_week(day(28), day(34))[0]
+    few = lw.rosters["Me"][:5]
+    assert np.allclose(lw._capped(few, "Me", day(28), day(34))[0], lw.vec(few, team="Me", wk=lw._sched_week(day(28), day(34))))
     # the live week: its totals so far count (Me 900 PTS up by Tuesday), only once its dates match the snapshot's
     live = {"matchup": {"opponent": "Them", "week_start": "2026-11-02", "week_end": "2026-11-08"},
             "matchups": [{"teams": ["Me", "Them"], "totals": {"Me": {"PTS": 900}, "Them": {"PTS": 100}}}]}
@@ -2701,10 +2730,10 @@ def test_freshness(lg):
                 (d / name[k]).write_text("{}")
                 os.utime(d / name[k], (now - hours_ago * 3600,) * 2)
             got = {x["key"]: x for x in model.freshness(now)}
-            assert list(got) == ["stats", "logs", "schedule", "opponents", "injuries", "projections", "news", "live"]
+            assert list(got) == ["stats", "logs", "schedule", "opponents", "injuries", "projections", "fantasypros", "news", "live"]
             assert {k: x["status"] for k, x in got.items()} == {"stats": "ok", "logs": "stale", "schedule": "ok", "opponents": "missing",
-                                                                "injuries": "ok", "projections": "missing", "news": "missing",
-                                                                "live": "missing"}
+                                                                "injuries": "ok", "projections": "missing", "fantasypros": "missing",
+                                                                "news": "missing", "live": "missing"}
             assert got["logs"]["age"] == 13 and got["projections"]["fetched"] == "" and got["projections"]["lost"]
             assert got["stats"]["fetched"].endswith("Z") and got["stats"]["hours"] == 12
             # a refresh that fails keeps the old copy, flagged "failed" with the reason; the next good one clears it
@@ -3276,10 +3305,189 @@ def test_checks():
     assert live(21)["games"] is False and live(pts=23.0)["totals"] and live(pts=24.0)["totals"] is False  # PTS: within 3
 
 
+def test_covers():
+    """M31: model.covers() on three days of lineups and box scores (a missed game covered by an IL move with the
+    active spots full or by a full lineup anyway; one who hadn't played yet left out; shrunk toward FILL; the league's
+    names by roster), and each team's season numbers at its own rate: a team at FILL is today's league exactly, a
+    team's totals move by its rate over FILL x its active players' missed games at the waiver line (average week and
+    schedule week), and trade() and search() still agree, IL slots and open spots included."""
+    teams = {"Parker": [["A B", "X", "PG", "PG"], ["C D", "X", "C", "C"], ["E F", "X", "C", "IL"]],
+             "Lax": [["G H", "Y", "PG", "PG"], ["I J", "Y", "C", "C"], ["K L", "Y", "C", "BN"], ["M N", "Y", "PG", "BN"]]}
+    days = dict.fromkeys(("2026-11-01", "2026-11-02", "2026-11-03"), teams)
+    who = {"2026-11-01": "ab cd ef gh ij kl", "2026-11-02": "ab cd ij kl", "2026-11-03": "cd kl"}  # who played (M N never)
+    logs = pd.DataFrame([{"GAME_DATE": pd.Timestamp(d), "key": f"{p[0]} {p[1]}", "TEAM_ABBREVIATION": "X" if p < "g" else "Y"}
+                         for d, ps in who.items() for p in ps.split()])
+    st = {"roster": 2, "slots": ["PG", "C"]}
+    m = model.missed(days, logs, st)
+    # Nov 2: E F parked with both active spots playing (covered), G H out on a day I J and K L fill the lineup
+    # (covered); Nov 3: A B out with only C D playing, E F parked again (his 2nd straight), G H and I J out with only K L
+    assert len(m) == 6 and m.covered.sum() == 3 and m.il.sum() == 2 and m.full.sum() == 1 and m.run.max() == 2
+    c = model.covers(days, logs, st, k=0)
+    assert c == {"Parker": {"f": 2 / 3, "covered": 2, "games": 3}, "Lax": {"f": 1 / 3, "covered": 1, "games": 3}}
+    assert model.covers(days, logs, st)["Lax"]["f"] == (1 + model.COVER_K * model.FILL) / (3 + model.COVER_K)
+    assert model.covers(days, logs, st, until="2026-11-02", k=0)["Lax"] == {"f": 1.0, "covered": 1, "games": 1}
+    assert model.covers(days, logs, st, {"Mine": ["a b", "e f"], "Other": ["i j"]}, k=0) == {"Mine": c["Parker"], "Other": c["Lax"]}
+    assert model.covers({}, logs, st) == {} and model.covers(days, None, st) == {}
+
+    lg, base, cur = league()
+    hurt = model.keyed(pd.DataFrame([line("Hurt Guy", 196), line("Sore Guy", 193)]))
+    snap = {**lg.snap, "settings": {**lg.snap["settings"], "il": 2}, "teams": {
+        "Me": lg.snap["teams"]["Me"] + [{"name": "Hurt Guy", "pos": "", "status": "O", "slot": "IL"}],
+        "Them": lg.snap["teams"]["Them"][:-1] + [{"name": "Sore Guy", "pos": "", "status": "O", "slot": "BN"}]}}
+    sched = {"XXX": ["2026-11-03", "2026-11-05", "2026-11-07"]}
+    mk = lambda cover: model.League(snap, pd.concat([base, hurt]), pd.concat([cur, hurt.assign(GP=5)]),
+                                    today=model.date(2026, 11, 2), sched=sched, cover=cover)
+    lg0, half, lg = mk(None), mk({"Me": {"f": model.FILL}, "Them": {"f": model.FILL}}), mk({"Me": {"f": 0.9, "covered": 9, "games": 10}, "Them": {"f": 0.1, "covered": 0, "games": 5}})
+    deals = [(["Player 194"], ["Player 195"]), (["Player 150"], ["Sore Guy"]), (["Hurt Guy"], ["Player 195"]),
+             (["Player 194"], ["Player 195", "Player 191"]), (["Player 194", "Player 190"], ["Player 151"])]
+    assert all((half.vecs[t] == lg0.vecs[t]).all() for t in lg0.rosters)  # at FILL: today's numbers exactly
+    assert all(half.trade(*d, free=False) == lg0.trade(*d, free=False) for d in deals)
+    # Them at 0.1: its totals lose 0.4 of its active players' missed games at the waiver line, each week
+    act = lg._playing(lg.rosters["Them"])
+    miss = sum(1 - lg.avail[k] for k in act) * model.GAMES_WEEK * lg._fill_line
+    assert np.allclose(lg.vecs["Them"] - lg0.vecs["Them"], -0.4 * miss) and (lg.vecs["Me"] > lg0.vecs["Me"]).all()
+    assert lg.profile()["cover"]["Them"] == {"rate": 0.1, "covered": 0, "games": 5} and lg0.profile()["cover"] == {}
+    sw, sw0 = lg._sched_week("2026-11-02", "2026-11-08"), lg0._sched_week("2026-11-02", "2026-11-08")
+    games = sum(3 - 3 * lg.rate[k] for k in act) * lg._fill_line
+    assert np.allclose(lg.vec(act, team="Them", wk=sw) - lg0.vec(act, team="Them", wk=sw0), -0.4 * games)
+    # a player who misses games is worth more to the team that covers them: his week on your roster less on theirs
+    # is 0.8 of his missed games at the waiver line, more for Sore Guy (out) than for a healthier Player 150
+    gap = lambda k: lg._rows("Me")[k] - lg._rows("Them")[k]
+    assert np.allclose(gap("sore guy"), 0.8 * (1 - lg.avail["sore guy"]) * model.GAMES_WEEK * lg._fill_line)
+    assert (gap("sore guy") > gap("player 150")).all() and lg._rows(None) is lg._rows("Me") and lg0._rows("Them") is lg0.rows
+    tiers = dict(model.TIERS)
+    model.TIERS["hard"] = (-99, -99, -np.inf, np.inf)  # every deal
+    try:
+        for deal in deals:  # search() scores each deal at both sides' own rates, as trade() does
+            r = lg.trade(*deal, free=False)
+            x = [y for y in lg.search(*deal, size=2, tier="hard", free=False, limit=500)
+                 if sorted(y["give"]) == sorted(deal[0]) and sorted(y["get"]) == sorted(deal[1])]
+            assert [(x[0]["net"], x[0]["their_net"], x[0]["market"])] == [(r["net"], r["their_net"], r["market"])], (deal, x, r)
+    finally:
+        model.TIERS.update(tiers)
+
+
+@quiet
+def test_fantasypros():
+    """P1: fp_table() reads FantasyPros' page (totals, GP = games left, its player id), fp_line() makes per-game lines
+    (makes = its % x the model's attempts), fp_w() shrinks its weight with this season's games, and a League blends it
+    into p and p_week for the players it projects only, never MIN, before the what-ifs. fantasypros() goes page ->
+    API -> the old copy (in FAILED) or none, says when the copy came from the API (freshness()'s `backup`), and tries
+    the API once a day, 10 ids a call, FP_CALLS calls at most, keeping what came before a failed call. No network:
+    urlopen is stubbed."""
+    import json, os, tempfile, time, urllib.error, urllib.request
+    from pathlib import Path
+    cells = lambda pts, gp: (f"{pts:,}", 200, 100, 20, 30, ".500", ".800", 60, gp, "1,500", 80)
+    row = lambda i, name, pts=1250, gp=50: (
+        f'<tr class="mpb-player-{i}"><td class="player-label"><a href="/nba/players/x.php" class="player-name '
+        f'fp-player-link fp-id-{i}" fp-player-name="{name}">{name}</a> <small>(XXX - PG)</small></td>'
+        + "".join(f'<td class="center">{v}</td>' for v in cells(pts, gp)) + "</tr>")
+    head = "".join(f"<th>{h}</th>" for h in ("Player", "PTS", "REB", "AST", "BLK", "STL", "FG%", "FT%", "3PM", "GP", "MIN", "TO"))
+    page = lambda rows: f'<div><table id="data"><thead><tr>{head}</tr></thead><tbody>{"".join(rows)}</tbody></table></div>'
+    tab = model.fp_table(page([row(150, "Player 150"), row(9, "Rookie Guy", 500), row(8, "Nobody Here", 100, 10),
+                               row(7, "Gone Guy", 0, 0)]))
+    assert tab["Player 150"] == {"PTS": 1250, "REB": 200, "AST": 100, "BLK": 20, "STL": 30, "FG%": 0.5, "FT%": 0.8,
+                                 "3PM": 60, "GP": 50, "MIN": 1500, "TO": 80, "fpid": 150} and len(tab) == 4
+    assert model.fp_w(0) == 0.3 and model.fp_w(20) == 0.15 and np.allclose(model.fp_w([5, 40]), [0.24, 0.1])
+    m, f = np.array([[1.0, 2.0], [3.0, 4.0]]), np.array([[5.0, 6.0], [7.0, 8.0]])
+    assert (model.fp_blend(m, f, 0) == m).all() and np.allclose(model.fp_blend(m, f, [0.5, 0.25]), [[3, 4], [4, 5]])
+
+    lg0, base, cur = league()
+    lg = model.League(lg0.snap, base, cur, fpros=tab)
+    k, w = "player 150", 0.3 * 20 / (20 + 5)  # 5 games this season
+    for a, b in ((lg.p, lg0.p), (lg.p_week, lg0.p_week)):
+        x, y = a.loc[k], b.loc[k]
+        assert np.isclose(x.PTS, (1 - w) * y.PTS + w * 1250 / 50) and np.isclose(x.TOV, (1 - w) * y.TOV + w * 80 / 50)
+        assert np.isclose(x.FG3M, (1 - w) * y.FG3M + w * 60 / 50) and x.FGA == y.FGA and x.MIN == y.MIN
+        assert np.isclose(x.FGM, (1 - w) * y.FGM + w * 0.5 * y.FGA)  # its FG% on the model's attempts
+        assert np.isclose(a.at["rookie guy", "PTS"], (1 - 0.3 * 20 / 23) * b.at["rookie guy", "PTS"] + 0.3 * 20 / 23 * 10)
+        rest = a.index.difference(["player 150", "rookie guy"])  # unprojected (and the unmatched / 0-game rows): as before
+        assert a.loc[rest].equals(b.loc[rest])
+    assert (lg.z.loc[k] != lg0.z.loc[k]).any() and model.League(lg0.snap, base, cur, fpros={}).p.equals(lg0.p)
+    wf = model.League(lg0.snap, base, cur, fpros=tab, what={"Player 150": {"line": "season"}})  # a what-if wins
+    assert np.allclose(wf.p.loc[k, ["MIN"] + model.RAW].to_numpy(float), cur.loc[k, ["MIN"] + model.RAW].to_numpy(float))
+
+    # page -> API -> old copy / none
+    class Reply(io.BytesIO):
+        def __enter__(self):
+            return self
+        def __exit__(self, *a):
+            self.close()
+    asked, html = [], {"now": page([row(i, f"Player {i}") for i in range(150, 162)])}
+    html["page"] = html["now"]
+    def urlopen(req, timeout=None):
+        url = req.full_url
+        asked.append("page" if url == model.FP_PAGE else "api")
+        if url == model.FP_PAGE:
+            if html["now"] is None:
+                raise urllib.error.URLError("page down")
+            return Reply(html["now"].encode())
+        assert req.get_header("X-api-key") == "test-key" and "/nba/2026/projections?type=ros" in url
+        if html.get("api") == "429" or html.get("api") == "429 later" and asked.count("api") > 1:
+            raise urllib.error.HTTPError(url, 429, "Too Many Requests", {}, None)
+        ids = url.split("fpIds=")[1].split(",")
+        assert len(ids) <= 10  # the free tier's cap
+        return Reply(json.dumps({"player": [{"fpid": int(i), "name": f"Player {i}", "points": 25.0, "rebounds": 4.0,
+                                             "assists": 2.0, "blocks": 0.4, "steals": 0.6, "field_goals_pct": 0.5,
+                                             "free_throws_pct": 0.8, "three_points_made": 1.2, "games_played": 50,
+                                             "minutes": 30.0, "turnovers": 1.6, "field_goals_att": 99} for i in ids]}).encode())
+    old = (model.DATA, dict(model.FAILED), model.FP_MIN, os.environ.get("FANTASYPROS_API_KEY"), urllib.request.urlopen,
+           time.sleep, model.FP_CALLS)
+    with tempfile.TemporaryDirectory() as d:
+        model.DATA, model.FP_MIN, urllib.request.urlopen, time.sleep = Path(d), 5, urlopen, lambda s: None
+        os.environ["FANTASYPROS_API_KEY"] = "test-key"
+        try:
+            model.FAILED.clear()
+            fp_row = lambda: next(x for x in model.freshness() if x["key"] == "fantasypros")
+            assert fp_row()["status"] == "missing"
+            got = model.fantasypros()
+            assert got["source"] == "page" and len(got["players"]) == 12 and asked == ["page"] and "backup" not in fp_row()
+            assert (Path(d) / f"fp_ros_{model.date.today()}.json").exists()  # the day's copy kept
+            html["now"] = page([row(150, "Player 150")])  # under FP_MIN players: a bad copy, so the API
+            got = model.fantasypros(force=True)
+            assert got["source"] == "api" and "listed 1 players" in got["error"] and asked == ["page", "page", "api", "api"]
+            assert got["players"]["Player 150"] == {"PTS": 1250, "REB": 200, "AST": 100, "BLK": 20, "STL": 30, "FG%": 0.5,
+                                                    "FT%": 0.8, "3PM": 60, "GP": 50, "MIN": 1500, "TO": 80, "fpid": 150}
+            assert np.allclose(model.fp_line(got["players"], lg.p).loc[k], model.fp_line(tab, lg.p).loc[k])  # same line
+            x = fp_row()
+            assert x["status"] == "ok" and "listed 1 players" in x["backup"]  # the sidebar's alert
+            assert json.loads((Path(d) / "fp_api.json").read_text()) == {"day": str(model.date.today()), "calls": 2}
+            html["now"], n = None, len(asked)  # page down again the same day: no second API try, the old copy
+            assert model.fantasypros(force=True)["source"] == "api" and asked[n:] == ["page"]
+            assert "already today" in model.FAILED["fp_ros.json"] and fp_row()["status"] == "failed"
+            (Path(d) / "fp_api.json").write_text('{"day": "2026-01-01", "calls": 2}')  # a new day, the API down too
+            html["api"], n = "429", len(asked)
+            assert model.fantasypros(force=True)["source"] == "api" and asked[n:] == ["page", "api"]  # one call, no retry
+            assert "page down" in model.FAILED["fp_ros.json"] and "429" in model.FAILED["fp_ros.json"]
+            (Path(d) / "fp_ros.json").write_text(json.dumps({"source": "page", "players": model.fp_table(html["page"])}))
+            (Path(d) / "fp_api.json").write_text('{"day": "2026-01-01", "calls": 1}')  # its 2nd call fails: keep the 1st's
+            html["api"], asked[:] = "429 later", []
+            got = model.fantasypros(force=True)
+            assert sorted(got["players"]) == [f"Player {i}" for i in range(150, 160)] and asked == ["page", "api", "api"]
+            assert "stopped at 10 of 12 players (call 2: HTTP Error 429" in got["error"] and "fp_ros.json" not in model.FAILED
+            model.FP_CALLS, asked[:] = 1, []  # at most FP_CALLS calls: the first 10 ids
+            (Path(d) / "fp_api.json").write_text('{"day": "2026-01-01", "calls": 2}')
+            html["api"] = None
+            assert len(model.fantasypros(force=True)["players"]) == 10 and asked == ["page", "api"]
+            for f in Path(d).glob("fp_ros*.json"):
+                f.unlink()
+            assert model.fantasypros(force=True) == {} and fp_row()["status"] == "missing"  # nothing: the model alone
+        finally:
+            model.DATA, model.FP_MIN, urllib.request.urlopen, time.sleep, model.FP_CALLS = old[0], old[2], old[4], old[5], old[6]
+            model.FAILED.clear()
+            model.FAILED.update(old[1])
+            if old[3] is None:
+                os.environ.pop("FANTASYPROS_API_KEY", None)
+            else:
+                os.environ["FANTASYPROS_API_KEY"] = old[3]
+
+
 if __name__ == "__main__":
+    test_fantasypros()
     test_checks()
     test_all()
     test_habits()
+    test_covers()
     test_live()
     test_json()
     test_notes()

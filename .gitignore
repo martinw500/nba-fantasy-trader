@@ -14,6 +14,7 @@ data/*
 # plus your own inputs.
 !data/injuries_*.json
 !data/projections_*.json
+!data/fp_ros_*.json
 !data/injury_notes.jsonl
 !data/history.jsonl
 !data/offers.json
@@ -25,3 +26,4 @@ data/*
 data/projections_2026-27.json
 data/stats_2026-27.csv
 data/gamelogs_2026-27.csv
+.worktrees/

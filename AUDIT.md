@@ -1,3 +1,74 @@
+# Each player's own volatility in This week's odds (Nov 26, M32, measured, not shipped)
+
+**Why:** Martin, Nov 17 and Nov 24 (Coulibaly, "sometimes good games sometimes stinkers"): behind in a close category you want the swingy player, ahead the steady one, and `cat_probs()` takes every player's spread as one league-wide `DISPERSION` × his mean.
+
+**Data and method:** `python backtest.py volatility` (~15 s; the full tables are in ROADMAP M32). Box scores 2021-22 to 2025-26. Step 1: each player's game-to-game variance / mean per counting stat, a season's halves and last season against this one, against the pool's ratio. Step 2: `build("schedule")`'s weekly replay (33,000 matchups a season, what was known each Monday), each side's variance summed from its players' shrunk ratios, 28 runs against today's, each season held out on the other three.
+
+**Measured:**
+- **It repeats a little for points and rebounds:** correlation 0.43 / 0.44 from last season to this one (0.30 / 0.26 within a season), squared error −21 / −18% shrunk by 80 games toward a line on his average. AST and 3PM barely (−4 to −8%), STL, BLK, TO, FG% and FT% not at all. Coulibaly: 3PM swingier than 92% of the 156 biggest scorers, PTS 72%, steals average.
+- **It doesn't move a week's odds:** a team's game-level variance is within ±2–4% of today's (10–13 players × 3–4 games average it out, and `SCHED_CV` carries most of a week's variance). With the league-wide level kept, every run is within ±0.00004 of today's category and matchup log loss in every season (better in 1–2 of 4). Held out, categories / matchups vs today: 2022-23 +0.00002 / +0.00011, 2023-24 +0.00001 / +0.00000, 2024-25 today, 2025-26 +0.00001 / +0.00001. Each category on its own run: categories −0.0002 to −0.0003 but matchups worse in 3 of 4. Calibration within 0.2 points in every bin.
+- **In a decision:** a week's last day, behind by 10 points with 120 to come each, swingiest tenth of scorers over the steadiest with the same average: PTS 37.55% → 37.67%.
+
+**Verdict: not shipped.** No model code changed; `DISPERSION` stays league-wide, no "swingy" / "steady" tag. Seen on the way and left to Martin: `DISPERSION`'s level (fitted on 2025-26 alone) reads high for AST and REB and low for STL on all four seasons (AST × 0.8 −0.0023 to −0.0041 AST log loss, REB × 0.8 −0.0006 to −0.0026, STL × 1.1 −0.0005 to −0.0011; matchups ±0.0002). A four-season refit would be its own item.
+
+# This week's add block and claims vs the waiver order (Nov 26, A9d #10: block kept, never today; claims labelled)
+
+**Why:** two ways This week could suggest a move Yahoo rejects (A9b's #10): adds planned while one of yours sits healthy in an IL slot, and claims counted as sure when a team ahead in the waiver order could take the player.
+
+**Data:** every snapshot Oct 26 – Nov 26 (28 text, 4 API pulls: slot and Yahoo tag per player), `data/yahoo_lineups.json` (each day's slots; every add and drop with its time), this season's box scores, and `model.replay()` of each snapshot for `_back_day()`. Scratch scripts, not a `backtest.py` mode.
+
+**The block's rule holds.** 53 snapshot-intervals had a team with a not-O player in an IL slot (mchc: only O is IL-eligible). 44 had no add. The other 9: 8 adds right after the team moved or dropped him (John Ball dropped Marshall 01:54, added 01:55, Oct 28; dropped Grayson Allen and added Washington the same minute, Nov 21; Toronto benched Giannis, then added Risacher, Nov 24; kobe benched Jalen Smith, then added three, Nov 17; Shanghai, Toronto Nov 6, and your Suggs Nov 16 and Ingram Nov 23 the same way) and kobe's Shead claim, put in while Miller was still eligible (Q35).
+
+**Its first day.** Returns where the tag left O while he sat in the slot: 15. Before `_back_day()` in 10 (1–4 days: Q the day before his game, or GTD while still out), on it in 1, the day after in 4 (each with `_back_day()` today). As a forecast, 152 (an O player in an IL slot due back within 7 days), scored as if left parked over the next 7 days:
+
+| day vs `_back_day()` | −3 | −2 | −1 | 0 | +1 | +2 | +3 | +4 |
+|---|---|---|---|---|---|---|---|---|
+| Yahoo blocked | 15/78 | 20/82 | 23/89 | 26/97 | 34/99 | 31/81 | 32/66 | 28/46 |
+
+| block starts | blocked days left open | open days blocked |
+|---|---|---|
+| `_back_day()` (before) | 70 | 272 |
+| `_back_day()`, never today (shipped) | 71 | 258 |
+| the day before `_back_day()`, never today | 48 | 324 |
+| the day before his 1st game from ESPN's date, never today | 10 | 444 |
+| his 1st game from ESPN's date | 23 | 399 |
+
+ESPN's dates slip (Ingram's six times), so no day this week is likelier blocked than not; starting earlier saves a few rejected adds for many more lost add days. **Shipped:** never today (`_tag_off()`): he's O on the snapshot, so an add made now goes through. No plan changed on the 32 snapshots.
+
+**Claims.** The order is a rolling list with 2-day waivers; you went 12th after your Oct 26 and 28 claims and are 6th now. In-season to Nov 25: 96 drops, 10 claims (2 yours), 100 free-agent adds. Waiver players seen on a snapshot and cleared, by Yahoo-wide % rostered, claimed by another team: 40%+ 6 of 20, 20–39% 2 of 27, under 20% 0 of 24 (winners 1st, 2nd, 2nd, 4th, 5th, 6th, 8th, 11th). This week replayed on 31 snapshots named 11 waiver players with cleared waivers: 10 unclaimed, Keegan Murray (62%, Nov 25) to Birds that I hate, 5th when you were 7th. You never lost a claim in the record. Not enough to model who claims whom. **Shipped:** every plan move and stream on a waiver player carries `claim`, `adds()` has `priority`, and the page's claim tag says you're 6th of 12 and that a team ahead that claims him gets him. The plan already waited for the claim to clear (`_clears()`).
+
+**Real league, Nov 26:** This week unchanged: 59.0%, no adds left (Morant's claim). With the claim ignored, the plan is still Porter Jr. Saturday into the open spot, +2.4. Hyland (waivers until Nov 27) now carries `claim`. `python test_model.py` ok.
+
+# Late-season rest in the playoff weeks (Nov 26, A9d #9, shipped `LATE` 0.89)
+
+**Why:** the playoff weeks (Mar 22 – Apr 11, the NBA's last three) counted every scheduled game at each player's usual rate, while teams rest players and shut them down then (A9b's #9).
+
+**Measured** (`python backtest.py late`; 2021-22 to 2025-26, the 200 best each Monday who played their team's last game; games played / `availability()`'s guess):
+
+| | 2021-22 | 2022-23 | 2023-24 | 2024-25 | 2025-26 |
+|---|---|---|---|---|---|
+| Mondays 1–19, last three weeks | 0.895 | 0.923 | 0.891 | 0.870 | 0.876 |
+| Mondays 1–19, before them | 1.008 | 1.077 | 1.058 | 1.015 | 1.017 |
+| bottom 8 by record that Monday | 0.759 | 0.881 | 0.623 | 0.592 | 0.715 |
+| top 8 | 0.949 | 0.935 | 0.998 | 0.948 | 0.989 |
+| top 50 by value | 0.861 | 0.884 | 0.923 | 0.822 | 0.847 |
+| March Mondays 19–20, last three weeks | 0.968 | 0.954 | 0.943 | 0.931 | 0.952 |
+| March, bottom 8 / middle / top 8 | 0.747 / 1.025 / 1.007 | 0.802 / 1.013 / 0.975 | 0.613 / 1.030 / 1.011 | 0.601 / 1.016 / 0.951 | 0.663 / 1.037 / 0.965 |
+
+Held out (each season on the other four), squared error ×10⁻³ summed over the five: Mondays 1–19 none 568.0, one factor 532.0 (5 of 5 better; fits 0.883–0.896), by tier 532.2, by record 510.7 (loses 2022-23: 96.1 vs 90.3); March Mondays none 411.7, one 402.9, by tier 403.7, by record 362.2 (5 of 5, 2022-23 a tie). Shipped the one factor; the record split waits for March (ROADMAP Waiting on data).
+
+**`python backtest.py playoffs`** (real schedule, 0.35 / 0.6; LATE 1 is a same-process replay of today's code, LATE 0.89 the mode itself, which the replay matches to the digit):
+
+| | 2022-23 | 2023-24 | 2024-25 | 2025-26 |
+|---|---|---|---|---|
+| playoff-week counting totals, real / predicted, LATE 1 → 0.89 | 0.919 → 1.033 | 0.913 → 1.026 | 0.846 → 0.950 | 0.846 → 0.951 |
+| playoffs log loss (both) | 0.4059 | 0.3605 | 0.3551 | 0.3042 |
+| title log loss | 0.2597 → 0.2597 | 0.2587 → 0.2589 | 0.2571 → 0.2569 | 0.2596 → 0.2587 |
+
+Average-week mode (no `LATE`): playoffs 0.4259 / 0.3704 / 0.3574 / 0.3318, title 0.2674 / 0.2616 / 0.2585 / 0.2656. These differ from the Nov 25 numbers recorded at A9d #5 (real schedule 0.3854 / 0.3751 / 0.3261 / 0.3300): the line under them changed since (A9d #6–#7), so today's are the baseline.
+
+**Real league, Nov 26, same data at LATE 1 and 0.89:** standings 36.8–60.8% and playoff odds unchanged; title odds fatty zhou 24.8 → 26.3, John Ball 22.7 → 23.1, Toronto 10.5 → 9.9, Umbrella 8.3 → 9.4, kobe 8.1 → 7.8, Mumbai 8.4 → 7.7, Birds 5.6 → 6.1, Shanghai 5.7 → 5.0, Kerala 2.8 → 2.4, Wesburn 1.7 → 1.2, Langangsters 1.4 → 1.1, Mathmagicians 0.1 → 0.0. Title finder: same best deal (+17.8 title points). `python backtest.py`: unchanged.
+
 # Playoff planning and Aim for the title (Nov 24, M30, shipped)
 
 **Why:** Martin, Nov 24: "i want to be able to decide to do things whether i wanna win title or win regular season ... if punting FG gives me more title odds I wanna be able to see that". Title odds existed per build and per trade (Q23, Q24), but every pick ranked on win %, and the title finder only re-scored each team's best deals on win %.

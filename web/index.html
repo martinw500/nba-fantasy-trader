@@ -226,7 +226,7 @@ details > summary { cursor: pointer; margin-top: 10px; color: var(--muted); }
 /* trade */
 .picker { display: flex; flex-direction: column; gap: 10px; }
 .plist { display: flex; flex-direction: column; max-height: 360px; overflow: auto; border: 1px solid var(--line); border-radius: 6px; }
-.pitem, .phead { display: grid; grid-template-columns: 18px 1fr 26px 44px 20px; align-items: center; gap: 10px; padding: 6px 10px; border-bottom: 1px solid var(--line); }
+.pitem, .phead { display: grid; grid-template-columns: 18px 1fr 66px 44px 20px; align-items: center; gap: 10px; padding: 6px 10px; border-bottom: 1px solid var(--line); }
 .pitem { cursor: pointer; }
 .pitem .n, .phead .n { text-align: right; }
 .phead { position: sticky; top: 0; z-index: 1; background: var(--panel); padding-top: 7px; padding-bottom: 7px; font-size: 12px; font-weight: 600; color: var(--muted); }
@@ -459,7 +459,7 @@ const S = {
   move: { add: "", drop: "", day: "", result: null, busy: false },  // Waivers' add/drop evaluator (Q7); result is dropped on punt / team / refresh
   wv: { pos: store.get("wvPos", ""), q: "", sort: store.get("wvSort", ""), goal: store.get("wvGoal", []), data: null, for: null },  // Q32: Waivers' filters, sort and Play for (data: /api/waivers for the goal, on S.state `for`)
   compare: { names: store.get("compare", []), line: "ros" },  // + data, busy, error; data is dropped on punt / team / refresh
-  pool: null,  // every rostered player and free agent, for Compare's search
+  everyone: null,  // every rostered player and free agent, for Compare's search
   offers: null,  // Trades' Offers sent (data/offers.json), loaded on first view
   chat: store.get("chat", []), chatBusy: false, gmDraft: "", chatSession: store.get("chatSession", null),
   chatId: store.get("chatId", null), chats: null,  // the open conversation's id in data/chats.json, and the History list
@@ -529,7 +529,8 @@ const every = x => (x.hours < 1 ? `${x.hours * 60} minutes` : `${x.hours} hours`
 const freshTitle = x => ({ missing: `${x.label}: couldn't be fetched, so the model runs without ${x.lost}.`,
   failed: `${x.label}: the last refresh failed${x.error ? ` (${x.error})` : ""}, so this is the copy fetched ${stop(when(x.fetched))}`,
   stale: `${x.label}: fetched ${when(x.fetched)}, past its refresh (every ${every(x)}). Press Refresh to update it.`,
-  ok: `${x.label}: fetched ${stop(when(x.fetched))} Refreshes every ${every(x)}.` })[freshness(x)];
+  ok: `${x.label}: fetched ${stop(when(x.fetched))} Refreshes every ${every(x)}.` })[freshness(x)]
+  + (x.backup ? ` From FantasyPros' API, the backup (${x.backup}).` : "");  // P1: the page didn't load
 const oddsColor = v => v > 0.6 ? "var(--pos)" : v < 0.35 ? "var(--neg)" : "var(--faint)";  // fills (dots, bars)
 const oddsInk = v => v > 0.6 ? "var(--pos-ink)" : v < 0.35 ? "var(--neg-ink)" : "var(--muted)";  // the same scale as text (4.5:1)
 // the instant tip (DESIGN.md): a label with a dotted underline whose explanation shows under it at once on hover, tap or
@@ -605,7 +606,7 @@ function playerTable(players, { extra = [], empty = "No players.", dim = [], not
     <td><button class="rowbtn" data-act="card" data-name="${esc(p.name)}" data-t="${t}" aria-expanded="${open}" title="${open ? "Close" : "Open"} his player card">${esc(p.name)}</button>${statusTag(p)}${liftTag(p)}${p.pos ? ` <span class="muted small">${esc(p.pos)}</span>` : ""}${note?.(p) || ""}</td>
     ${extra.map(x => `<td class="${x.cls ?? "n"}">${x.v(p)}</td>`).join("")}
     ${wk ? `<td class="n ${p.games >= 4 ? "pos" : p.games <= 1 ? "neg" : ""}">${p.games ?? ""}</td>` : ""}
-    ${po ? (g => `<td class="n ${g == null ? "" : g >= 12 ? "pos" : g <= 8 ? "neg" : "muted"}"${g == null ? "" : ` title="Rounds 1 to 3: ${p.playoff_games.join(" · ")}"`}>${g ?? ""}</td>`)(p.playoff_games && poGames(p)) : ""}
+    ${po ? (g => `<td class="n ${g == null ? "" : g >= 12 ? "pos" : g <= 8 ? "neg" : "muted"}"${g == null ? "" : ` title="Rounds 1 to 3: ${p.playoff_games.join(" · ")}"`}>${g ?? ""}${g == null ? "" : ` <span class="muted small">${p.playoff_games.join("-")}</span>`}</td>`)(p.playoff_games && poGames(p)) : ""}
     <td class="n muted"${gpNote(p)}>${p.gp}</td>
     <td class="n ${p.avail < 0.6 ? "neg" : "muted"}">${pct(p.avail)}</td>
     <td class="n val"${p.form == null ? "" : ` title="${formNote(p)}"`}>${trendTag(p)}${Number(p.value).toFixed(isPoints() ? 1 : 2)}</td>
@@ -718,9 +719,9 @@ function showCard(name) {
 }
 async function pickGlobal(q, exact) {
   if (!S.state) return;
-  if (!S.pool) loadPool();
-  await S.poolLoad;
-  const p = matchPlayer(S.pool, q, exact); if (!p) return;
+  if (!S.everyone) loadPool();
+  await S.everyoneLoad;
+  const p = matchPlayer(S.everyone, q, exact); if (!p) return;
   $("#top-player").value = "";
   showCard(p.name);
 }
@@ -1049,12 +1050,12 @@ function viewWeek() {
   const back = (b, who) => b?.in.length ? `${who} ${and(b.in.map(x => `${esc(x.name)} (${esc(dayName(x.day))})`))}${b.cut.length ? ` for ${and(b.cut.map(x => esc(x.name)))}` : ""}` : "";
   const il = [back(w.back?.you, "yours:"), back(w.back?.them, esc(w.opponent) + "'s:")].filter(Boolean);
   const addOn = { h: `<span title="The best day to make the add: your drop plays his games until then">Add on</span>`,
-    v: p => when(p.day) + (p.waiver ? `<span class="tag" title="On waivers: he only counts from the day the claim clears">claim by ${esc(p.waiver)}</span>` : "") };
+    v: p => when(p.day) + claimTag(w, p) };
   const goalW = w.goal?.length ? `your ${and(w.goal.map(lab))} odds (Play for: only them)` : w.weights ? "this week's categories, leaning as set (Play for)" : "";
   const streamCols = [{ h: `<span title="${goalW ? `Change in ${goalW}` : oneWin() ? "Change in your chance to win this week" : "Change in your share of this week's categories"}">This week</span>`, v: p => `<span class="val ${tone(p.gain)}">${delta(p.gain, "win%")}</span>` },
     { h: `<span title="Your real chance to win the week with him (now ${Math.round(w.win)}%)">Win</span>`, v: p => p.win == null ? "" : `<span class="${tone(p.win - w.win)}">${Math.round(p.win)}%</span>` },
     { h: `<span title="The categories whose odds he moves most this week, now → with him (his starts against the drop's)">Gives</span>`, cls: "small", v: p => gives(p.cats) + (p.games != null && p.drop ? ` <span class="muted">· ${plural(p.games, "start")} for ${esc(p.drop)}'s ${p.kept}</span>` : "") },
-    { h: "Drop", v: p => (p.drop ? esc(p.drop) : `<span class="muted" title="${thenBack(p.then) || "No drop: he takes your open roster spot"}">${freed(w)}</span>`) + claimTag(w, p) }, { h: `<span title="Change in your season-long ${WIN().of} if you keep him">Season</span>`, v: p => `<span class="${tone(p.season)}">${delta(p.season, "win%")}</span>` }, addOn];
+    { h: "Drop", v: p => (p.drop ? esc(p.drop) : `<span class="muted" title="${thenBack(p.then) || "No drop: he takes your open roster spot"}">${freed(w)}</span>`) }, { h: `<span title="Change in your season-long ${WIN().of} if you keep him">Season</span>`, v: p => `<span class="${tone(p.season)}">${delta(p.season, "win%")}</span>` }, addOn];
   streamCols.push({ h: "", v: p => skipBtn(p.name) });
   // the Score panel's method sits in the You column's tip; its footer keeps the advice and who's back from IL slots
   const youTip = `${w.live ? "So far → projected final." : "Projected final."} Projected = ${w.live ? "the score so far plus " : ""}each player's games left × his per-game line × his chance of playing. Players in IL slots sit until they're back, then start in place of who's cut (yours on the day that wins the week most, or not this week).`
@@ -1064,7 +1065,7 @@ function viewWeek() {
   const hb = w.habit && Math.abs(w.habit.factor - 1) >= 0.005 ? `${esc(w.opponent)} usually banks ${w.habit.banked}% of its best lineup's games (league ${w.habit.league}%), so its rest of the week counts ${w.habit.factor > 1 ? "a little more" : "a little less"}.` : "";
   const foot = [advice, yg && `Games played so far: ${yg.you.played} vs ${yg.them.played}.`, il.length && `Back from IL slots: ${il.join("; ")}.`, hb].filter(Boolean).join(" ");
   const scorePanel = `<div class="panel" id="score"><div class="panel-h"><div class="verdict"><span class="pill ${verdict[0]}" style="text-transform:none">${verdict[1]}</span>
-      <dl class="side-by">${oneWin() ? winOdds + score : score + winOdds}${games}</dl></div></div>${assumed(w)}
+      <dl class="side-by">${oneWin() ? winOdds + score : score + winOdds}${games}</dl></div></div>${assumed(w)}${streamSwitch(w)}
       <div class="tw"><table><thead><tr><th>Category</th><th class="n">${tip("You", youTip)}</th><th class="n">${esc(w.opponent)}</th>
         <th class="n" title="Chance you win the category this week">Your odds</th><th>Call</th></tr></thead><tbody>
       ${cats.map(([c, d]) => `<tr class="${punted(c) ? "punted-col" : ""}"><td class="pname">${lab(c)}</td><td class="n">${side(c, d.you)}</td><td class="n">${side(c, d.them)}</td>
@@ -1143,11 +1144,25 @@ function dayTable(w, N) {
   return `<div class="panel-b small muted" style="border-bottom:1px solid var(--line)">After each day: the games each side starts that day, then the score and your chance to win if the week ended there (the last row is the week). A big drop in Win marks a day to stream for.</div>
     <div class="tw"><table><thead><tr><th>After</th><th class="n" title="Games each side starts that day">Games</th><th class="n">Score</th><th class="n">Win</th>
     ${cats.map(c => `<th class="n ${punted(c) ? "punted-col" : ""}">${lab(c)}</th>`).join("")}</tr></thead><tbody>
-    ${N.days.map((d, i) => { const dw = i ? d.win - N.days[i - 1].win : 0;
-      return `<tr><td>${d.date === w.today ? "Today" : esc(dayName(d.date))}</td><td class="n">${d.games[0]}<span class="muted">–${d.games[1]}</span></td><td class="n">${d.score[0].toFixed(1)}–${d.score[1].toFixed(1)}</td>
+    ${N.days.map((d, i) => { const dw = i ? d.win - N.days[i - 1].win : 0, open = S.week.dayOpen === d.date;
+      return `<tr class="pick${open ? " sel" : ""}" data-act="day-open" data-date="${d.date}"><td><button class="rowbtn" data-act="day-open" data-date="${d.date}" aria-expanded="${open}" title="Who plays that day, for both sides">${d.date === w.today ? "Today" : esc(dayName(d.date))}</button></td><td class="n">${d.games[0]}<span class="muted">–${d.games[1]}</span></td><td class="n">${d.score[0].toFixed(1)}–${d.score[1].toFixed(1)}</td>
       <td class="n val">${Math.round(d.win)}%${Math.abs(dw) >= 3 ? ` <span class="small ${tone(dw)}">${sign1(dw)}</span>` : ""}</td>
       ${cats.map(c => { const [a, b, o] = d.cats[c], f = v => v == null ? "—" : c.endsWith("%") ? v.toFixed(1) : Math.round(v);
-        return `<td class="n ${punted(c) ? "punted-col" : ""}" title="You ${f(a)}, ${esc(w.opponent)} ${f(b)}"><span class="dot" style="background:${oddsColor(o / 100)}"></span>${chance(o / 100)}</td>`; }).join("")}</tr>`; }).join("")}</tbody></table></div>`;
+        return `<td class="n ${punted(c) ? "punted-col" : ""}" title="You ${f(a)}, ${esc(w.opponent)} ${f(b)}"><span class="dot" style="background:${oddsColor(o / 100)}"></span>${chance(o / 100)}</td>`; }).join("")}</tr>
+      ${open && d.players ? `<tr><td colspan="${4 + cats.length}" style="white-space:normal">${dayPlayers(d.players, w)}</td></tr>` : ""}`; }).join("")}</tbody></table></div>`;
+}
+// a day's players for both sides (Martin, Nov 28): starters, then who sits; an expected add (M20) tagged
+function dayPlayers(P, w) {
+  const side = (ps, who) => `<div><b>${who}</b> <span class="muted small">${ps.filter(p => p.start).length} start</span><br>${ps.length ? ps.map(p =>
+    `<span class="${p.start ? "" : "muted"}" style="white-space:nowrap">${nameBtn(p.name)} <span class="muted small">${esc(p.nba || "")}${p.start ? "" : " · sits"}</span>${p.add ? `<span class="tag" title="Not on their roster: a free agent the model expects them to stream into their open spot. Turn it off in the score panel">expected add</span>` : ""}</span>`).join("<br>") : `<span class="muted">Nobody</span>`}</div>`;
+  return `<div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;padding:6px 0">${side(P[0], "You")}${side(P[1], esc(w.opponent))}</div>`;
+}
+// M20 (Martin, Nov 28: "cant i select whether they stream or not"): their open spot streamed, or not
+function streamSwitch(w) {
+  const st = w.back?.them?.stream || [], off = store.get("weekNoStream", false);
+  if (off) return `<div class="panel-b small" style="border-bottom:1px solid var(--line)"><b>Not counting a stream for ${esc(w.opponent)}.</b> Only the players on their roster count. <button class="btn ghost" data-act="streams-toggle" style="padding-block:0">Count their stream</button></div>`;
+  if (!st.length) return "";
+  return `<div class="panel-b small muted" style="border-bottom:1px solid var(--line)">This counts ${esc(w.opponent)} streaming ${and(st.map(x => `<b>${esc(x.name)}</b> from ${esc(dayName(x.from))}`))} into ${st.length > 1 ? "their open spots" : "their open spot"} (they have adds left). <button class="btn ghost" data-act="streams-toggle" style="padding-block:0">They won't stream</button></div>`;
 }
 // Q29: a player stuck in an IL slot is counted in for whoever This week cuts, a move not made yet: say so
 function assumed(w) {
@@ -1284,7 +1299,11 @@ function gives(cs) {
   return [up.map(one).join(", "), down.length && `costs ${down.map(one).join(", ")}`].filter(Boolean).join("; ") || `<span class="muted">nothing moves much</span>`;
 }
 // Q35: a claim that clears once your player back from injury blocks adds: Yahoo checks it when it's put in, so put it in first
-const claimTag = (w, x) => x.submit_by ? `<span class="tag" title="He's on waivers until ${esc(dayName(x.claim))}. Yahoo checks a claim when you put it in, not when it clears. Once ${esc((w.blocked?.[0] || w.add_by)?.player || "your player back from injury")} is healthy in his IL slot, Yahoo takes no new claim until he's moved.">claim by ${x.submit_by === w.today ? "today" : esc(dayName(x.submit_by))}</span>` : "";
+// A9d #10: any add off waivers is a claim, and a team ahead of you in the waiver order (a rolling list) can take him first
+const orderNote = () => { const p = S.state.adds?.priority;
+  return `${p ? `You're ${ord(p)} of ${S.state.teams.length} in the waiver order, so a` : "A"} team ahead of you that claims him too gets him, and your add stays unused.`; };
+const claimTag = (w, x) => x.submit_by ? `<span class="tag" title="He's on waivers until ${esc(dayName(x.claim))}. Yahoo checks a claim when you put it in, not when it clears. Once ${esc((w.blocked?.[0] || w.add_by)?.player || "your player back from injury")} is healthy in his IL slot, Yahoo takes no new claim until he's moved. ${orderNote()}">claim by ${x.submit_by === w.today ? "today" : esc(dayName(x.submit_by))}</span>`
+  : x.claim ? `<span class="tag" title="On waivers until ${esc(dayName(x.claim))}: put in a claim. He counts from the day it clears. ${orderNote()}">claim</span>` : "";
 function streamPlan(w) {
   const A = w.adds, P = w.plan, m = P?.moves || [];
   const on = d => d === w.today ? "today" : "on " + esc(dayName(d));
@@ -1318,7 +1337,7 @@ function streamPlan(w) {
 const weekBody = () => { const cs = focusCats();
   return { pool: S.pool, skip: S.skip, weights: S.focus.only ? {} : Object.fromEntries(cs.map(c => [c, 2])), cats: S.focus.only ? cs : [],
     choose: store.get("weekPick", ""), adds: store.get("weekAdds", null), deep: store.get("weekDeep", false),
-    ignore_claims: store.get("weekNoClaim", false) }; };
+    ignore_claims: store.get("weekNoClaim", false), no_streams: store.get("weekNoStream", false) }; };
 async function loadWeek(opponent) {
   const W = S.week; W.loading = true; W.streamBusy = !!W.data;
   let r;
@@ -1511,7 +1530,7 @@ function viewTrades() {
   const item = (p, set) => {
     const on = set.has(p.name), lk = S.locks.has(p.name);
     return `<label class="pitem ${on ? "on" : ""}"><input type="checkbox" data-pick="${set === T.give ? "give" : "get"}" value="${esc(p.name)}" ${on ? "checked" : ""}>
-    <span>${esc(p.name)}${statusTag(p)}</span><span class="n small muted"${p.playoff_games ? ` title="NBA games in the fantasy playoff weeks: ${p.playoff_games.join(" · ")}"` : ""}>${p.playoff_games ? poGames(p) : ""}</span><span class="n small ${tone(p.value)}">${Number(p.value).toFixed(isPoints() ? 1 : 2)}</span>
+    <span>${esc(p.name)}${statusTag(p)}</span><span class="n small muted"${p.playoff_games ? ` title="NBA games in the fantasy playoff weeks, rounds 1 to 3: ${p.playoff_games.join(" · ")}"` : ""}>${p.playoff_games ? `${poGames(p)}<span style="font-size:11px;margin-left:6px;opacity:.7">${p.playoff_games.join("-")}</span>` : ""}</span><span class="n small ${tone(p.value)}">${Number(p.value).toFixed(isPoints() ? 1 : 2)}</span>
     ${isPoints() ? "<span></span>" : `<button class="lock" data-act="lock" data-name="${esc(p.name)}" aria-pressed="${lk}" aria-label="Lock ${esc(p.name)}" title="${lk ? "Locked: the finder never trades him" : "Lock so the finder never trades him"}"><svg class="i"><use href="#i-lock"/></svg></button>`}</label>`;
   };
   // Value to you, both lists (Martin, Nov 7: the per-player win % against the best free agent read as noise, and on a
@@ -1982,8 +2001,8 @@ function bestAvailable(w, odds, tryCol) {
 const MV_VERDICT = { accept: "Worth it", decline: "Not worth it", "toss-up": "Toss-up" };
 function movePanel() {
   const M = S.move, r = M.result, st = S.state;
-  if (!S.pool) loadPool();
-  const fas = (S.pool || []).filter(p => p.team === "FA");
+  if (!S.everyone) loadPool();
+  const fas = (S.everyone || []).filter(p => p.team === "FA");
   const mine = [...st.roster].sort((a, b) => a.value - b.value);  // weakest first: the usual drops
   const days = [], [d0, d1] = st.matchup_days || [];  // this week's days left, for the day the move is made (Q11)
   for (let d = d0 && new Date(d0 + "T00:00Z"); !isPoints() && st.adds?.left !== 0 && d && d.toISOString().slice(0, 10) <= d1; d.setUTCDate(d.getUTCDate() + 1)) days.push(d.toISOString().slice(0, 10));
@@ -2010,7 +2029,7 @@ function moveResult(r) {
     add.parks && `He's injured, so he goes into a free IL slot, no drop, and plays from his return (this week too, if he's back in time).`,
     r.parks?.length && `This moves ${and(r.parks.map(esc))} to a free IL slot first (out, as This week counts ${r.parks.length > 1 ? "them" : "him"}), so the add takes that spot.`,
     r.open && `This leaves ${plural(r.open, "active spot")} open. Filling ${r.open > 1 ? "them is more adds" : "it is another add"}: try that move too.`,
-    wk?.claim && `He's on waivers: he counts from ${mdy(wk.claim)}, when the claim clears.`,
+    wk?.claim && `He's on waivers: he counts from ${mdy(wk.claim)}, when the claim clears. ${orderNote()}`,
     wk?.day && wk.day > (wk.claim || wk.today) && `This week it's ${S.move.day ? "made" : "best made"} on ${esc(dayName(wk.day))}${wk.games?.kept ? `: ${and(gone.map(x => esc(x.name)))} ${gone.length > 1 ? "start" : "starts"} ${plural(wk.games.kept, "more game")} first` : ", his first game"}.`,
     r.capped && `You've used all ${r.adds.max} adds this week, so the move waits until ${esc(dayName(r.adds.resets))}: the season number still counts, this week's doesn't.`,
     r.add && r.adds && !r.capped && (r.adds.left === 1 ? `It's your last add this week.` : `It uses 1 of your ${r.adds.left} adds left this week.`),
@@ -2056,7 +2075,7 @@ async function evalMove() {
   if (S.view === "waivers") render();
 }
 function pickMove(q, exact) {
-  const p = matchPlayer((S.pool || []).filter(x => x.team === "FA"), q, exact, "No free agent matches"); if (!p) return;
+  const p = matchPlayer((S.everyone || []).filter(x => x.team === "FA"), q, exact, "No free agent matches"); if (!p) return;
   Object.assign(S.move, { add: p.name, result: null, ask: null }); render();
   $("#mv-drop")?.focus();
 }
@@ -2083,12 +2102,12 @@ function viewMovers() {
 const CMP_LINES = { ros: "Rest of season", season: "This season", last30: "Last 30 days", last14: "Last 14 days", last7: "Last 7 days" };
 function viewCompare() {
   const C = S.compare, n = C.names.length, d = C.data;
-  if (!S.pool) loadPool();
+  if (!S.everyone) loadPool();
   if (n >= 2 && !d && !C.busy && !C.error) loadCompare();
   const full = n >= 4;
   const head = `<div class="head"><div><h1>Compare</h1><p class="sub">Two to four players side by side on your build: who to keep, start or trade for. Add players from any player card, or search here.</p></div>
       <input type="search" class="input" id="cmp-player" list="cmp-players" placeholder="${full ? "Remove a player to add another" : "Add any player"}" aria-label="Add a player to compare" autocomplete="off" style="width:240px;max-width:100%" ${full ? "disabled" : ""}>
-      <datalist id="cmp-players">${(S.pool || []).filter(p => !C.names.includes(p.name)).map(p => `<option value="${esc(p.name)}">${esc(p.team === "FA" ? "Free agent" : p.team)}</option>`).join("")}</datalist></div>`;
+      <datalist id="cmp-players">${(S.everyone || []).filter(p => !C.names.includes(p.name)).map(p => `<option value="${esc(p.name)}">${esc(p.team === "FA" ? "Free agent" : p.team)}</option>`).join("")}</datalist></div>`;
   const picked = n ? `<div class="toolbar"><span class="muted small">Comparing</span>${C.names.map(x => `<span class="pname">${esc(x)}</span><button class="btn ghost" data-act="cmp-remove" data-name="${esc(x)}" aria-label="Remove ${esc(x)}">Remove</button>`).join("")}
       ${n > 1 ? `<button class="btn ghost" data-act="cmp-clear">Clear all</button>` : ""}</div>` : "";
   if (n >= 2 && S.view === "compare") history.replaceState(null, "", "#compare?players=" + C.names.map(encodeURIComponent).join(","));
@@ -2137,10 +2156,10 @@ function compareTable(d) {
     </tbody></table></div></div>`;
 }
 function loadPool() {  // every rostered player and free agent: Compare's search and the top bar's
-  const mine = S.pool = [];
+  const mine = S.everyone = [];
   return S.poolLoad = api("/api/players", { fa: true }).then(pool => {
-    if (S.pool !== mine) return;  // team switch or Refresh since: a newer list is on its way
-    S.pool = pool;
+    if (S.everyone !== mine) return;  // team switch or Refresh since: a newer list is on its way
+    S.everyone = pool;
     $("#top-players").innerHTML = pool.map(p => `<option value="${esc(p.name)}">${esc(p.team === S.state?.me ? "Your team" : p.team === "FA" ? "Free agent" : p.team)}</option>`).join("");
     if (S.view === "compare") render();
   }).catch(e => toast(e.message));
@@ -2169,7 +2188,7 @@ function addCompare(name, go) {
   render();
 }
 function pickCompare(q, exact) {
-  const p = matchPlayer(S.pool || [], q, exact); if (!p) return;
+  const p = matchPlayer(S.everyone || [], q, exact); if (!p) return;
   addCompare(p.name, false);
   $("#cmp-player")?.focus();
 }
@@ -2254,7 +2273,7 @@ function renderShell() {
   $("#refresh").title = st.api ? "Sync with Yahoo now (it also syncs every 15 minutes)" : "Reload the imported snapshot and refetch injuries, stats and live scores";
   $("#fetched").innerHTML = synced +
     (st.sources?.length ? `<div class="fresh">${st.sources.map(x => { const f = freshness(x);
-      return `<span title="${esc(freshTitle(x))}">${esc(x.label)}</span><span class="${f === "ok" ? "" : "warn"}" title="${esc(freshTitle(x))}">${f === "missing" ? "none" : f === "failed" ? "old copy, " + howOld(x.fetched) : ago(x.fetched)}</span>`; }).join("")}</div>` : "");
+      return `<span title="${esc(freshTitle(x))}">${esc(x.label)}</span><span class="${f === "ok" && !x.backup ? "" : "warn"}" title="${esc(freshTitle(x))}">${f === "missing" ? "none" : f === "failed" ? "old copy, " + howOld(x.fetched) : (x.backup ? "backup, " : "") + ago(x.fetched)}</span>`; }).join("")}</div>` : "");
   const aim = st.profile?.playoffs ? `<span>Aim for</span><span class="seg sm" role="group" aria-label="Aim for">${[["season", "Season", "Rate builds, trades and pickups on your regular-season win %: the share of categories you'd win in a typical week"], ["title", "Title", "Rate builds, trades and pickups on your chance to win the title: the three playoff weeks decide it, each one matchup won on 5 of 9 categories. This week stays about this week"]].map(([k, h, t]) => `<button data-aim="${k}" aria-pressed="${S.aim === k}" title="${t}">${h}</button>`).join("")}</span><span class="gap"></span>` : "";
   $("#punts").innerHTML = st.mode === "points" ? "" : `${aim}<span>Punt</span>${st.cats.map(c => `<button class="chip" data-punt="${c}" aria-pressed="${punted(c)}" title="${punted(c) ? "Stop punting" : "Punt"} ${lab(c)}">${lab(c)}</button>`).join("")}`;
 }
@@ -2273,7 +2292,7 @@ function render() {
   // or live scores (only on game nights: This week says when its scores are from, the sidebar flags them)
   const bad = (st.sources || []).filter(x => !["news", "live"].includes(x.key) && ["failed", "missing"].includes(x.status));
   const old = bad.filter(x => x.status === "failed"), none = bad.filter(x => x.status === "missing");
-  const lower = x => x.label.toLowerCase();
+  const lower = x => x.label.replace(/^[A-Z](?=[a-z ]*$)/, c => c.toLowerCase());  // "box scores", "FantasyPros"
   const offline = bad.length ? `<div class="notice">${old.length ? `Couldn't refresh ${and(old.map(x => `${esc(lower(x))} (using the copy from ${when(x.fetched)})`))}. ` : ""}${none.length ? `No ${and(none.map(x => esc(lower(x))))}, so the numbers leave out ${none.map(x => esc(x.lost)).join("; ")}. ` : ""}Press Refresh to try again.</div>` : "";
   TBL = 0;
   const card = S.card.t === -1 ? `<div class="panel card-panel" role="region" aria-label="Player card">${playerCard()}</div>` : "";
@@ -2428,6 +2447,8 @@ document.addEventListener("click", async e => {
   }
   if (act === "week-retry") { S.week = {}; return render(); }
   if (act === "sit-day") { S.week.day = t.dataset.date; return render(); }
+  if (act === "day-open") { S.week.dayOpen = S.week.dayOpen === t.dataset.date ? null : t.dataset.date; return render(); }
+  if (act === "streams-toggle") { store.set("weekNoStream", !store.get("weekNoStream", false)); store.set("weekPick", ""); return loadWeek(); }  // M20 on / off
   if (act === "days-toggle") { S.week.days = !S.week.days; return render(); }
   if (act === "recap-toggle") { S.recapOpen = t.getAttribute("aria-expanded") !== "true"; return render(); }
   if (act === "sched-retry") { S.sched = {}; return render(); }
@@ -2536,7 +2557,7 @@ document.addEventListener("change", async e => {
     try {
       S.state = await api("/api/me", { team: t.value });
       Object.assign(S.trade, { give: new Set(), get: new Set(), team: null, roster: null, result: null, ask: null });
-      S.find.list = S.find.ask = null; S.improve = { kind: null, list: null }; S.saved.evals = {}; S.league.data = null; S.players = null; S.week = {}; S.sched = {}; S.news = {}; S.strategy = {}; S.card = {}; S.pool = null; setCompare(S.compare.names);
+      S.find.list = S.find.ask = null; S.improve = { kind: null, list: null }; S.saved.evals = {}; S.league.data = null; S.players = null; S.week = {}; S.sched = {}; S.news = {}; S.strategy = {}; S.card = {}; S.everyone = null; setCompare(S.compare.names);
       S.move = { add: "", drop: "", day: "", result: null, busy: false };
       toast(`You're ${t.value} now`);
     } catch (err) { toast(err.message); }
@@ -2567,7 +2588,7 @@ document.addEventListener("input", e => {
   // the top bar opens a card as soon as a name is picked or pasted, not while one is typed ("Player 1" on the way to "Player 15")
   if (e.target.id === "top-player" && !/^(insertText|insertCompositionText|delete)/.test(e.inputType || "")) pickGlobal(e.target.value, true);
 });
-document.addEventListener("focusin", e => { if (e.target.id === "top-player" && !S.pool && S.state) loadPool(); });
+document.addEventListener("focusin", e => { if (e.target.id === "top-player" && !S.everyone && S.state) loadPool(); });
 document.addEventListener("submit", e => {
   if (e.target.id !== "chat-form") return;
   e.preventDefault(); const i = $("#chat-in"); const text = i.value; i.value = S.gmDraft = ""; ask(text);
@@ -2580,7 +2601,7 @@ document.addEventListener("keydown", e => {
   if (e.target.matches("span[role=button]") && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); e.target.click(); }  // nameBtn
 });
 // new numbers in S.state (Refresh, or the server's own injury refetch): drop every view's cached answers
-const fresh = st => { S.state = st; S.drops = {}; S.recap = {}; S.league.data = null; S.league.ahead = {}; S.trade.roster = null; S.find.list = S.find.ask = null; S.saved.evals = {}; S.players = null; S.week = {}; S.sched = {}; S.news = {}; S.strategy = {}; S.card = {}; S.pool = null; setCompare(S.compare.names); S.move.result = S.move.ask = null; S.loaded = Date.now(); };
+const fresh = st => { S.state = st; S.drops = {}; S.recap = {}; S.league.data = null; S.league.ahead = {}; S.trade.roster = null; S.find.list = S.find.ask = null; S.saved.evals = {}; S.players = null; S.week = {}; S.sched = {}; S.news = {}; S.strategy = {}; S.card = {}; S.everyone = null; setCompare(S.compare.names); S.move.result = S.move.ask = null; S.loaded = Date.now(); };
 $("#refresh").addEventListener("click", async e => {
   const b = e.currentTarget; b.classList.add("busy"); b.disabled = true;
   try {

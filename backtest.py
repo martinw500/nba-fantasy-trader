@@ -24,6 +24,8 @@ python backtest.py playoffs [2025-26]: each Monday's playoff and title odds vs w
 average one and then from the real schedule (M2, scheduled()) (fits SEASON_SD, WEEK_SD).
 python backtest.py corr: how a week's category misses move together, and matchup log loss and calibration by the
 shared factor's load (M9: fits WEEK_LOAD), 2022-23 to 2025-26, both modes.
+python backtest.py volatility: each player's own game-to-game variance / mean, whether it repeats and whether This
+week's odds get better with it, 2022-23 to 2025-26 (M32, Nov 26: they don't; DISPERSION stays league-wide).
 python backtest.py lineups: whose games count on a night the snapshot was pulled before tip-off: the guess vs the
 snapshot's lineup, against the next snapshot's totals (B8), and This week's expected starts for that night.
 python backtest.py league: the real league's weeks end to end: each pre-tip snapshot's rest-of-week totals and category
@@ -34,8 +36,10 @@ Nov 23). Add pos (the real slots), opp (the opponent streams), held (mid-week ne
 (the whole week's plan searched), adds (adds a week): STREAM_RUNS.
 python backtest.py habits: each team's lineup and streaming habits from Yahoo's daily lineups (yahoo.lineups()), then
 the opponent's rest of This week with and without them on this league's finished weeks (fits HABIT_K: Y5, Nov 24).
-python backtest.py fill: the real league's missed games, and how many were covered by an IL move or a full lineup
-(checks FILL, league-wide and by team; rerun as snapshots pile up).
+python backtest.py fill: the real league's missed games on Yahoo's daily lineups, and how many were covered by an IL
+move or a full lineup (checks FILL, league-wide and by team; fits COVER_K held out: M31, Nov 26; rerun as lineups pile up).
+python backtest.py fp: FantasyPros' rest-of-season projections (every Internet Archive copy, 2014-15 to 2024-25)
+against the model's season line, alone and blended, by group: few games, back from an absence, rookies, ... (P1).
 python backtest.py recency: replay's error by minutes shrink and recent games' weight, 2022-23 to 2025-26 (fits
 MIN_SHRINK, RECENT).
 python backtest.py season: the season line's rest-of-season error by its minutes shrink and share of had() netted,
@@ -50,9 +54,13 @@ Prints calibration (predicted vs actual win rates), log loss and Brier score for
 (categories independent, and with M9's shared factor, model.WEEK_LOAD, which This week uses on the real schedule).
 """
 import itertools
+import json
 import random
 import re
 import sys
+import time
+import urllib.error
+import urllib.request
 
 import numpy as np
 import pandas as pd
@@ -60,7 +68,7 @@ import pandas as pd
 import model
 
 ARGS = [a for a in sys.argv[1:]
-        if a not in ("replay", "teammates", "onoff", "minor", "backups", "usage", "bench", "rookies", "yahoo", "experts", "trend", "rates", "availability", "playoffs", "recency", "gameday", "news", "ahead", "lineups", "corr", "returns", "season", "league", "fill", "stream", "habits", "opponent", "offers", "replacement", "surplus",
+        if a not in ("replay", "teammates", "onoff", "minor", "backups", "usage", "bench", "rookies", "yahoo", "experts", "trend", "rates", "availability", "late", "playoffs", "recency", "gameday", "news", "ahead", "lineups", "corr", "returns", "season", "league", "fill", "stream", "habits", "opponent", "offers", "replacement", "surplus", "fp", "volatility",
                      "base", "pos", "opp", "held", "beam", "adds")]
 SEASON = ARGS[0] if ARGS else "2025-26"
 PREV, PREV2 = (f"{int(SEASON[:4]) - n}-{int(SEASON[2:4]) - n + 1:02d}" for n in (1, 2))
@@ -152,14 +160,16 @@ def guess(out, monday, rng):
             for k, r in out.items()}
 
 
-def team_weeks(games="fixed", leagues=LEAGUES, info=None, season=False):
+def team_weeks(games="fixed", leagues=LEAGUES, info=None, season=False, disp=None):
     """Each week w: (w, every simulated team's expected totals, the model's view that Monday, and its real totals).
     Teams are league-major (league l's are l * TEAMS + 0..11). Regulars out that Monday (sat()) sit until a noisy
     return (guess()), as League does with ESPN's dates: this week's games from then on (schedule, like This week), or
     the share of his team's remaining games after it (fixed, like League.avail). info: a list that gets each Monday's
     {w, M: availability x per-game line per player, team, back: {player: return}, R: rosters, days: each NBA team's
     game dates, week1} (playoffs()' schedule mode, M2). season: each Monday's line is the season one (League.p,
-    season_line(): A6/A7, its known lifts from those returns), not This week's fast un-netted one (playoffs())."""
+    season_line(): A6/A7, its known lifts from those returns), not This week's fast un-netted one (playoffs()).
+    disp(w, keys, line): a list of per-player variance / mean arrays (keys x RAW); each week then also yields, for
+    each, every team's sum of them x its players' expected totals (M32, volatility())."""
     g, base, pre, keys, weeks, actual, team_games, first_team = season_setup()
     ex = experts(g, base) if season else None
     idx = {k: i for i, k in enumerate(keys)}
@@ -220,7 +230,8 @@ def team_weeks(games="fixed", leagues=LEAGUES, info=None, season=False):
             for k, back in backs.items():  # one out at Monday: the games from his return (League._gm: the games he's in)
                 F[idx[k]] = mean(team[k], [d for (u, d) in f if u == team[k] and d >= back])
             # ponytail: his games weighed alike, not by his chance to play each (fresh_plays, RAMP) as League._gm is
-        yield w, R @ (played_n[:, None] * line[model.RAW].to_numpy() * F), R @ actual[w]
+        X = played_n[:, None] * line[model.RAW].to_numpy() * F
+        yield (w, R @ X, R @ actual[w]) + ((([R @ (X * D) for D in disp(w, keys, line)]),) if disp else ())
 
 
 def build(games="fixed"):
@@ -329,6 +340,160 @@ def corr(seasons=("2022-23", "2023-24", "2024-25", "2025-26"), grid=(0, 0.35, 0.
             print(f"  {s}: fitted on the others {grid[b]} -> {T[i, b]:.4f}, at {model.WEEK_LOAD} "
                   f"{T[i, grid.index(model.WEEK_LOAD)]:.4f}, independent {T[i, 0]:.4f}")
 
+
+VOL = model.COUNTING  # M32: the counting stats (FG% / FT%'s makes given attempts don't repeat: step 1)
+
+
+def spreads(g):
+    """Each player's game-to-game spread per counting stat over these box scores (the games he played, M32): games n,
+    totals, the sum of squares about his own mean (res) and his total x (n - 1) / n (den), so res / den is his
+    variance / mean; two seasons' add up (pooled(): each about its own season's mean)."""
+    gp = g[g.MIN > 0].groupby("key")
+    n, tot = gp.size(), gp[VOL].sum()
+    return {"n": n, "tot": tot, "res": gp[VOL].var(ddof=1).mul(n - 1, axis=0).fillna(0), "den": tot.mul((n - 1) / n, axis=0)}
+
+
+def pooled(a, b):
+    return {k: a[k].add(b[k], fill_value=0) for k in a}
+
+
+def own_spread(s, keys, x, K=None, curve=False):
+    """(each player's variance / mean per counting stat, keys x VOL; the pool's, per stat): his own (s: spreads())
+    shrunk by K games toward the pool's (K None: the pool's alone), or with curve toward the pool's line on a player's
+    per-game average x (keys x VOL), a + b x, fitted on players with 10+ games weighted by volume, kept in 0.5-2x the pool's."""
+    n, res, den = (s[k].reindex(keys).fillna(0).to_numpy() for k in ("n", "res", "den"))
+    pool = s["res"].sum().to_numpy() / s["den"].sum().to_numpy()
+    prior = np.broadcast_to(pool, den.shape)
+    if curve:
+        ok = (s["n"] >= 10).to_numpy()
+        r, d, m = (s["res"] / s["den"]).to_numpy()[ok], s["den"].to_numpy()[ok], s["tot"].div(s["n"], axis=0).to_numpy()[ok]
+        ab = np.array([np.linalg.lstsq(np.c_[np.ones(f.sum()), m[f, i]] * np.sqrt(d[f, i])[:, None],
+                                       r[f, i] * np.sqrt(d[f, i]), rcond=None)[0] for i in range(len(VOL)) if (f := d[:, i] > 0).any()])
+        prior = np.clip(ab[:, 0] + ab[:, 1] * x, 0.5 * pool, 2 * pool)
+    if K is None:
+        return prior, pool
+    n = np.where(den > 0, n[:, None], 0)
+    return (n * np.where(den > 0, res / np.where(den > 0, den, 1), 0) + K * prior) / (n + K), pool
+
+
+def odds_v(A, B, VA, VB):
+    """cat_probs() with each side's counting-stat variance from its own players (VA, VB: each player's variance / mean
+    x his expected total, summed; DISPERSION x the total is today's) plus SCHED_CV's as now (M32)."""
+    P = model.cat_probs(A, B, model.CATS)
+    for j, c in enumerate(model.CATS):
+        if c in VOL:
+            i = model.RAW.index(c)
+            var = VA[:, i] + VB[:, i] + (model.SCHED_CV * A[:, i]) ** 2 + (model.SCHED_CV * B[:, i]) ** 2
+            P[:, j] = model.phi((B[:, i] - A[:, i] if c == "TOV" else A[:, i] - B[:, i]) / np.sqrt(var + 1e-12))
+    return P
+
+
+VOL_KS = (20, 80, 320)
+VOL_RUNS = ([("today", None, False, "x")] + [(f"curve {f}", None, True, f) for f in "x+"]
+            + [(f"{'curve' if c else 'pool'} K{k} {f}", k, c, f) for c in (False, True) for k in VOL_KS for f in "x+"])
+
+
+def volatility(seasons=("2022-23", "2023-24", "2024-25", "2025-26")):
+    """M32: does each player's own game-to-game variance / mean (by counting stat) repeat, and do This week's odds get
+    better with it? Step 1, each season: a player's ratio from weeks 0-7 against weeks 8-15, and from last season's games
+    against this season's: correlation (15+ games both), and the squared error (weighted by volume, his share of a
+    team's variance) of the pool's ratio, a line on his average (curve), and his own shrunk by K games toward either.
+    Step 2, the weekly matchups on the real schedule (build("schedule")): each side's variance = sum over its players of
+    his ratio (last season's games and this one's before Monday, shrunk) x his expected total, either scaling
+    DISPERSION (x: DISPERSION x his / the pool's) or adding to it (+: DISPERSION + his - the pool's); `today` is
+    DISPERSION x the total, exactly; each also with the week's variance over all teams kept at today's ("="), so only
+    which team has more moves (rostered players run steadier than the pool, so the plain runs shrink every team's).
+    Each run's category and matchup log loss by season, then each season scored with the run (and with each category's
+    run) that fits the other three best (held out). Nov 26: no run gains 0.0002 anywhere; not shipped (docs/MODEL.md 1)."""
+    st1 = {}
+    for season in seasons:
+        use(season)
+        g, prev = logs(season), model.gamelogs(PREV)
+        for src, (a, b) in {"within": (g[g.week <= 7], g[(g.week >= 8) & (g.week <= 15)]), "across": (prev, g)}.items():
+            s1, s2 = spreads(a), spreads(b)
+            keys = s2["n"].index[s2["n"] >= 5]
+            y, w = (s2["res"] / s2["den"]).reindex(keys).to_numpy(), s2["den"].reindex(keys).to_numpy()
+            x = s1["tot"].div(s1["n"], axis=0).reindex(keys).fillna(0).to_numpy()
+            n1 = s1["n"].reindex(keys).fillna(0).to_numpy()
+            both = (n1 >= 15) & (s2["n"].reindex(keys).to_numpy() >= 15)
+            r1 = (s1["res"] / s1["den"]).reindex(keys).to_numpy()
+            for i, c in enumerate(VOL):
+                ok = np.isfinite(y[:, i]) & (w[:, i] > 0)
+                f = both & np.isfinite(r1[:, i]) & np.isfinite(y[:, i])
+                err = lambda p: (w[ok, i] * (p[ok, i] - y[ok, i]) ** 2).sum() / w[ok, i].sum()
+                e = {"pool": err(own_spread(s1, keys, x)[0]), "curve": err(own_spread(s1, keys, x, curve=True)[0])}
+                e.update({f"{'C' if cv else 'P'}{k}": err(own_spread(s1, keys, x, k, cv)[0]) for cv in (False, True) for k in VOL_KS})
+                st1.setdefault((src, c), []).append((np.corrcoef(r1[f, i], y[f, i])[0, 1], e))
+    print("\n== M32 step 1: does a player's variance / mean repeat? (squared error vs the pool's, %, mean of 4 seasons) ==")
+    for (src, c), rows in st1.items():
+        e = {k: np.mean([r[1][k] for r in rows]) for k in rows[0][1]}
+        best = min(e, key=e.get)
+        print(f"  {src:6} {c:4} corr {np.mean([r[0] for r in rows]):+.2f} ({' '.join(f'{r[0]:+.2f}' for r in rows)}); "
+              + " ".join(f"{k} {100 * (v / e['pool'] - 1):+.1f}" for k, v in e.items() if k != "pool") + f"; best {best}")
+
+    T, names = {}, [r[0] for r in VOL_RUNS] + [r[0] + " =" for r in VOL_RUNS[1:]]
+    for season in seasons:
+        use(season)
+        g, prev = logs(season), spreads(model.gamelogs(PREV))
+
+        def disp(w, keys, line):
+            s, x = pooled(prev, spreads(g[g.week < w])), line[VOL].to_numpy()
+            out, base, at = [], np.array([model.DISPERSION.get(c, 1.0) for c in VOL]), [model.RAW.index(c) for c in VOL]
+            for _, k, cv, form in VOL_RUNS:
+                own, pool = own_spread(s, keys, x, k, cv)
+                D = np.zeros((len(keys), len(model.RAW)))
+                D[:, at] = base * own / pool if form == "x" else base + own - pool
+                out.append(D)
+            out[0][:, at] = base  # today, exactly
+            return out
+
+        pairs = [(l * TEAMS + a, l * TEAMS + b) for l in range(LEAGUES) for a, b in itertools.combinations(range(TEAMS), 2)]
+        I, J = np.array(pairs).T
+        A, B, Y, VA, VB, share = [], [], [], [], [], []
+        for _, exp, act, V in team_weeks("schedule", disp=disp):
+            if act.sum():  # "=": the same, with each stat's variance summed over the week's teams kept at today's
+                V = V + [v * (V[0].sum(0) / np.maximum(v.sum(0), 1e-12)) for v in V[1:]]
+                A.append(exp[I]); B.append(exp[J]); Y.append(outcome(act[I], act[J]))
+                VA.append(np.stack([v[I] for v in V])); VB.append(np.stack([v[J] for v in V]))
+                share.append(np.stack([v / np.maximum(V[0], 1e-12) for v in V]))
+        A, B, Y, VA, VB = np.concatenate(A), np.concatenate(B), np.concatenate(Y), np.concatenate(VA, 1), np.concatenate(VB, 1)
+        share = np.concatenate(share, 1)[..., [model.RAW.index(c) for c in VOL]]
+        won = (Y.sum(-1) > len(model.CATS) / 2) + 0.5 * (Y.sum(-1) == len(model.CATS) / 2)
+        assert np.abs(odds_v(A, B, VA[0], VB[0]) - model.cat_probs(A, B, model.CATS)).max() < 1e-9  # today is today
+        print(f"\n== {season}, real schedule: {len(A)} matchups; log loss categories / matchups (shared factor) vs today ==")
+        for r, name in enumerate(names):
+            P = odds_v(A, B, VA[r], VB[r])
+            T[season, name] = (score(P.ravel(), Y.ravel())["logloss"], score(model.match_prob(P, model.CATS, model.WEEK_LOAD), won)["logloss"],
+                               [score(P[:, j], Y[:, j])["logloss"] for j in range(len(model.CATS))])
+            c0, m0, _ = T[season, "today"]
+            print(f"  {name:16} {T[season, name][0]:.4f} ({T[season, name][0] - c0:+.5f}) / {T[season, name][1]:.4f} ({T[season, name][1] - m0:+.5f})"
+                  + ("" if r else f"   [teams' game-level variance vs today's, {names[5]}: mean / sd "
+                     + " ".join(f"{c} {share[5, :, i].mean():.2f}/{share[5, :, i].std():.2f}" for i, c in enumerate(VOL)) + "]"))
+        T[season, "data"] = (A, B, Y, VA, VB, won)
+    print("\n== pooled over seasons: log loss gap vs today, categories / matchups (seasons better of 4); by category ==")
+    for n in names[1:]:
+        dc, dm = ([T[s, n][i] - T[s, "today"][i] for s in seasons] for i in (0, 1))
+        print(f"  {n:16} {np.mean(dc):+.5f} / {np.mean(dm):+.5f} ({sum(x < 0 for x in dc)} / {sum(x < 0 for x in dm)});  "
+              + " ".join(f"{c} {np.mean([T[s, n][2][j] - T[s, 'today'][2][j] for s in seasons]):+.5f}"
+                         for j, c in enumerate(model.CATS) if c in VOL))
+    print("\n== held out: each season scored with what fits the other three best ==")
+    for s in seasons:
+        others, (A, B, Y, VA, VB, won) = [o for o in seasons if o != s], T[s, "data"]
+        c0, m0, _ = T[s, "today"]
+        pick = min(names, key=lambda n: np.mean([T[o, n][1] for o in others]))  # one run, on matchup log loss
+        c1, m1, _ = T[s, pick]
+        P = odds_v(A, B, VA[names.index(pick)], VB[names.index(pick)])
+        print(f"  {s}: one run ({pick}): categories {c0:.4f} -> {c1:.4f} ({c1 - c0:+.5f}), matchups {m0:.4f} -> {m1:.4f} ({m1 - m0:+.5f})")
+        print("    category calibration:", calibration(P.ravel(), Y.ravel()))
+        print("    matchup calibration:", calibration(model.match_prob(P, model.CATS, model.WEEK_LOAD), won))
+        P, picks = odds_v(A, B, VA[0], VB[0]), []  # each category its own run, on that category's log loss
+        for j, c in enumerate(model.CATS):
+            if c in VOL:
+                n = min(names, key=lambda n: np.mean([T[o, n][2][j] for o in others]))
+                P[:, j] = odds_v(A, B, VA[names.index(n)], VB[names.index(n)])[:, j]
+                picks.append(f"{c} {n}")
+        c2, m2 = score(P.ravel(), Y.ravel())["logloss"], score(model.match_prob(P, model.CATS, model.WEEK_LOAD), won)["logloss"]
+        print(f"    by category ({', '.join(picks)}): categories {c2:.4f} ({c2 - c0:+.5f}), matchups {m2:.4f} ({m2 - m0:+.5f})")
 
 def replay(weights=(0, 0.25, 0.5, 0.6, 0.75, 1)):
     """Each Monday's rest-of-season line (ros() on prior() at each expert weight; 0 = the baseline alone) vs what
@@ -860,11 +1025,13 @@ def mondays_played(season):
     """Each Monday from week 1 to 4 weeks from the end, the 200 best players on that Monday's line: games in his better
     past season (best, of 82) and each of the last three, games so far (played, of `games`: his team's, as League
     does), how many of his team's games in a row he's sat (out: 0 if he played the last one) and the share of
-    his team's games left (y) and this week's (wk) he played."""
+    his team's games left (y) and this week's (wk) he played; the share of its games in the season's last three weeks
+    (late, of late_n) and his team's record rank that Monday (rec, 1 = best win %) for late() (A9d #9)."""
     prev, prev2, prev3 = (f"{int(season[:4]) - n}-{int(season[2:4]) - n + 1:02d}" for n in (1, 2, 3))
     g, last, older, T = logs(season), model.fetch(prev), model.fetch(prev2), "TEAM_ABBREVIATION"
     base, first, rows = model.baseline(last, older), g.sort_values("GAME_DATE").groupby("key")[T].first(), []
     third = model.fetch(prev3).GP
+    late, res = g[g.week >= g.week.max() - 2], g.drop_duplicates([T, "GAME_ID"])
     for w in range(1, int(g.week.max()) - 3):
         past, fut, nxt = g[g.week < w], g[g.week >= w], g[g.week == w]
         cur = per_game(past)
@@ -880,7 +1047,10 @@ def mondays_played(season):
                                   "games": team[on].map(past.groupby(T).GAME_DATE.nunique()),
                                   "out": [(days[team[k]] > seen.get(k, pd.Timestamp.min)).sum() for k in on],
                                   "left": team[on].map(fut.groupby(T).GAME_ID.nunique()), "y": share(fut),
-                                  "wk": share(nxt).fillna(0), "wk_n": team[on].map(nxt.groupby(T).GAME_ID.nunique())}))
+                                  "wk": share(nxt).fillna(0), "wk_n": team[on].map(nxt.groupby(T).GAME_ID.nunique()),
+                                  "late": share(late), "late_n": team[on].map(late.groupby(T).GAME_ID.nunique()),
+                                  "rec": team[on].map((res[res.week < w].WL == "W").groupby(res[T]).mean()
+                                                      .rank(ascending=False, method="first"))}))
     return pd.concat(rows)
 
 
@@ -927,6 +1097,39 @@ def availability(seasons=("2022-23", "2023-24", "2024-25", "2025-26")):
     print(f"\n== sat his team's last game: games played / availability(), by games in a row sat ==")
     print(pd.concat([sat.groupby(pd.cut(sat.out, [0, 1, 2, 5, 10, 999], labels=["1", "2", "3-5", "6-10", "11+"]),
                                  observed=True).apply(ratio).T, ratio(sat).rename("all")], axis=1).round(3).to_string())
+
+
+def late(seasons=("2021-22", "2022-23", "2023-24", "2024-25", "2025-26")):
+    """A9d #9: late-season rest. Players who played their team's last game (mondays_played()) play what share of the
+    season's last three weeks (the fantasy playoffs) against availability()'s guess, and of the games before them:
+    the factor by season (fits model.LATE), each season held out on the others (squared error by player weighted by
+    his team's games then: none, one factor, one by value tier, one by the team's record that Monday: bottom 8 / middle
+    / top 8 of 30), from Mondays 1-19 (the trade deadline's side, LATE's fit) and from March (19-20: the record split
+    ROADMAP leaves for March)."""
+    d = pd.concat(map(mondays_played, seasons), ignore_index=True)
+    d = d[(d.out == 0) & (d.late_n > 0)].copy()
+    d["p"] = model.availability(d.best, d.played, d.games)
+    d["tier"] = pd.cut(d.groupby(["season", "week"]).cumcount(), [-1, 49, 119, 199], labels=["top 50", "51-120", "121-200"])
+    d["record"] = np.where(d.rec > 22, "bottom 8", np.where(d.rec <= 8, "top 8", "middle"))
+    fit = lambda x: (x.late * x.late_n).sum() / (x.p * x.late_n).sum()
+    err = lambda x, f: float((x.late_n * (x.p * f - x.late) ** 2).sum() / x.late_n.sum())
+    for label, x in (("Mondays 1-19", d[d.week <= 19]), ("March, Mondays 19-20", d[d.week >= 19])):
+        before = lambda z: (z.y * z.left - z.late * z.late_n).sum() / (z.p * (z.left - z.late_n)).sum()
+        print(f"\n== late-season rest, {label}: {len(x)} player-Mondays; games played / availability() ==")
+        print(pd.DataFrame({s: {"last 3 weeks": fit(z), "before them": before(z), **z.groupby("record").apply(fit),
+                                **z.groupby("tier", observed=True).apply(fit)}
+                            for s, z in x.groupby("season")}).round(3).to_string())
+        rows = {}
+        for s in seasons:
+            tr, te = x[x.season != s], x[x.season == s]
+            L = fit(tr)
+            rows[s] = {"factor": L, "none": err(te, 1.0), "one": err(te, L),
+                       **{by: err(te, te[by].map(tr.groupby(by, observed=True).apply(fit)).astype(float).fillna(L))
+                          for by in ("tier", "record")}}
+        t = pd.DataFrame(rows).T
+        t.loc["sum"] = t.sum().where(t.columns != "factor")
+        print(f"each season held out (fit on the others), squared error x1000:\n"
+              f"{t.assign(**{c: t[c] * 1000 for c in t.columns if c != 'factor'}).round(3).to_string()}")
 
 
 def news(seasons=("2022-23", "2023-24", "2024-25", "2025-26")):
@@ -1325,46 +1528,40 @@ def lineups():
 
 
 def fill():
-    """FILL on the real league (Nov 16; Martin: "if he gets injured i can js ir him and pick pj up after"): every game
-    a rostered player missed on a snapshot's day (his NBA team played, he didn't, box scores), as his team stood that
-    morning: parked in an IL slot with the active spots full (his replacement plays), in an active slot on a night 10
-    of his active teammates played (the lineup was full anyway), or not covered. Players who hadn't played yet this
-    season are left out: they were parked before any prediction, which vec() counts exactly. Prints the covered share
-    overall, by his n-th straight missed game and by team. Nov 16 (19 snapshot days, 245 missed games): 0.47 covered
-    (0.36 by an IL move, 0.11 lineup full), so FILL 0.5 holds league-wide; 0.20 of first missed games, 0.76 from the
-    6th on; by team 0.11 (Mathmagicians) to 0.93 (fatty zhou, 14 of 15).
-    ponytail: the morning's roster (a park made later that day isn't seen, so first games read low); positions aren't
-    checked for the full lineup; the replacement is taken to be waiver level"""
-    import unicodedata
-    import yahoo
-    strip = lambda n: "".join(c for c in unicodedata.normalize("NFD", n) if unicodedata.category(c) != "Mn").replace(".", "").lower()
-    g = model.gamelogs(model.CUR)
-    g = g.assign(d=g.GAME_DATE.dt.strftime("%Y-%m-%d"), nm=g.PLAYER_NAME.map(strip))
-    team_days, played = g.groupby("TEAM_ABBREVIATION").d.apply(set).to_dict(), g.groupby("nm").d.apply(set).to_dict()
-    team_of, rows = g.sort_values("d").groupby("nm").TEAM_ABBREVIATION.last().to_dict(), []
-    for f in map(str, model.snapshots()):
-        s, d = yahoo.parse_text(open(f, encoding="utf-8").read()), f[-14:-4]
-        if d > g.d.max():
-            continue
-        for t, ps in s["teams"].items():
-            il = [x for x in ps if (x.get("slot") or "") in model.IL_SLOTS]
-            n_act = len(ps) - len(il)
-            n_play = sum(d in played.get(strip(x["name"]), ()) for x in ps if x not in il)
-            for x in ps:
-                nm = strip(x["name"])
-                nba, before = team_of.get(nm) or x.get("nba"), [y for y in played.get(nm, ()) if y < d]
-                if d in team_days.get(nba, ()) and d not in played.get(nm, ()) and before:
-                    rows.append({"team": t, "run": sum(max(before) < y <= d for y in team_days[nba]),
-                                 "il": x in il and n_act >= s["settings"].get("roster", 13),
-                                 "full": x not in il and n_play >= s["settings"].get("starters", 10)})
-    m = pd.DataFrame(rows)
-    m["covered"] = m.il | m.full
-    print(f"\n== FILL on the real league: {len(m)} missed games ==")
+    """FILL and each team's own cover rate (M31) on the real league: every game a rostered player missed on Yahoo's
+    daily lineups (model.missed(): his NBA team played, he didn't, he'd played before; covered when parked in an IL slot
+    with the active spots full, or active on a day the team's active players who played fill the starting slots).
+    Prints the covered share overall, by his n-th straight missed game and by team, with model.covers()' shrunk rate,
+    then the held-out check behind COVER_K: split at every day from Nov 1 to a week before the last, each team's rate
+    through the split, shrunk toward FILL by K games, predicts its rate after it (squared error weighted by its games),
+    against one rate (FILL) for every team.
+    Nov 16 (19 snapshot days, 245 missed games): 0.47 covered, by team 0.11 to 0.93. Nov 26 (daily lineups Oct 23 -
+    Nov 25, 432 missed games): 0.47 (0.41 an IL move, 0.06 a full lineup); 0.27 of first missed games, 0.76 from the 6th
+    on; held out over 18 splits, K 15-25 best, K 20 0.0443 vs one rate 0.0610 (27% under; Nov 25's one split, to Nov 8,
+    now through Nov 25: 0.0487 vs 0.0619).
+    ponytail: positions aren't checked for the full lineup; a player dropped when hurt drops out of the count"""
+    import json
+    days, g = model.lineup_days(), model.gamelogs(model.CUR)
+    st = json.loads((model.DATA / "league.json").read_text(encoding="utf-8"))["settings"]
+    m = model.missed(days, g, st)
+    print(f"\n== FILL on the real league: {len(m)} missed games, {m.day.min()} to {m.day.max()} (Yahoo's daily lineups) ==")
     print(f"covered {m.covered.mean():.3f} (IL move {m.il.mean():.3f}, lineup full anyway {m.full.mean():.3f}); model.FILL = {model.FILL}")
     by = pd.cut(m.run, [0, 1, 2, 3, 5, 999], labels=["1st", "2nd", "3rd", "4-5th", "6th+"])
     print("by his n-th straight missed game (games, covered):", {k: (int(x.size), round(float(x.mean()), 2)) for k, x in m.groupby(by, observed=True).covered})
-    print("by team (games, covered):", {t: (int(x.size), round(float(x.mean()), 2)) for t, x in m.groupby("team").covered})
-
+    c = model.covers(days, g, st)
+    print(f"by team (games, covered, rate shrunk by COVER_K {model.COVER_K}):",
+          {t: (x["games"], round(x["covered"] / x["games"], 2), round(x["f"], 2)) for t, x in sorted(c.items(), key=lambda x: x[1]["f"])})
+    Ks, err = (0, 5, 10, 15, 20, 25, 30, 40, 60, 80), {}
+    for s in pd.date_range("2026-11-01", pd.Timestamp(m.day.max()) - pd.Timedelta(days=7)).strftime("%Y-%m-%d"):
+        a, b = m[m.day <= s].groupby("team").covered.agg(["sum", "size"]), m[m.day > s].groupby("team").covered.agg(["mean", "size"])
+        a = a.reindex(b.index).fillna(0)
+        for K in (*Ks, None):
+            pred = model.FILL if K is None else (a["sum"] + K * model.FILL) / (a["size"] + K)
+            e = err.setdefault(K, [0.0, 0.0])
+            e[0], e[1] = e[0] + float(((pred - b["mean"]) ** 2 * b["size"]).sum()), e[1] + float(b["size"].sum())
+    one = err[None][0] / err[None][1]
+    print(f"held out (each split predicts the days after it), squared error: one rate {one:.4f};",
+          {K: f"{e / n:.4f} ({100 * (1 - e / n / one):+.0f}%)" for K, (e, n) in err.items() if K is not None})
 
 def league():
     """The real league's weeks, end to end (Nov 9): every snapshot pulled before its day's first tip-off, as the app
@@ -2207,7 +2404,8 @@ def scheduled(v, spans):
     """M2: each span's expected totals per simulated team from Monday v's view (team_weeks' info): each player's NBA
     games in the span's weeks (from his return date, if he's out) x availability x per-game line, as League.playoffs
     does with the real schedule, times his NBA team's opponents' mean factor in the span (opp_factors() on the box
-    scores before Monday v: League._opp_week(), A9d #5). -> [(teams, RAW)] per span."""
+    scores before Monday v: League._opp_week(), A9d #5). A playoff span's games count at model.LATE (League._late_season(),
+    A9d #9: the last three weeks). -> [(teams, RAW)] per span."""
     week = lambda w: (v["week1"] + pd.Timedelta(weeks=w), v["week1"] + pd.Timedelta(weeks=w + 1))
     cnt = {}
     for t, d in v["days"].items():
@@ -2224,6 +2422,7 @@ def scheduled(v, spans):
         by = {t: np.mean([v["fac"].get(v["vs"].get((t, d)), one) for d in ds[(ds >= span[0]) & (ds < span[1])]] or [one], 0)
               for t, ds in v["days"].items()}
         F = np.array([by.get(t, one) for t in v["team"]])
+        n = n * (model.LATE if ws[0] >= SPANS[REGULAR_WEEKS][0] else 1.0)
         out.append(v["R"] @ (n[:, None] * v["M"] * F))
     return out
 
@@ -2283,6 +2482,146 @@ def playoffs(grid=((0, 0), (0.35, 0), (0, 0.6), (0.25, 0.6), (0.35, 0.6), (0.45,
         print("    title calibration:", calibration(p["title"], y["title"], 5))
 
 
+# P1: the page's parser, the per-game line and the blend are model.py's (fp_table(), fp_line(), fp_w(), fp_blend()),
+# so what ships is what's measured here
+FP_PAGE, fp_table, fp_line = model.FP_PAGE, model.fp_table, model.fp_line
+
+
+def fp_captures(season):
+    """{day: fp_table()} of every Internet Archive copy of FantasyPros' rest-of-season page from October to May of
+    `season`, fetched once into data/fp_ros_<season>.json (one copy a day)."""
+    cache = model.DATA / f"fp_ros_{season}.json"
+    if cache.exists():
+        return json.loads(cache.read_text(encoding="utf-8"))
+    y, out = int(season[:4]), {}
+    rows = model._json(f"https://web.archive.org/cdx/search/cdx?url={FP_PAGE.split('//')[1]}&output=json"
+                       f"&filter=statuscode:200&from={y}10&to={y + 1}05")[1:]
+    for ts in [r[1] for r in rows]:
+        day = f"{ts[:4]}-{ts[4:6]}-{ts[6:8]}"
+        if day in out:
+            continue
+        req = urllib.request.Request(f"https://web.archive.org/web/{ts}id_/{FP_PAGE}", headers={"User-Agent": "Mozilla/5.0"})
+        for wait in (30, 60, 120, 0):  # the archive answers 429 to a quick run of fetches
+            try:
+                with urllib.request.urlopen(req, timeout=90) as r:
+                    html = r.read().decode("utf-8", "replace")
+                break
+            except urllib.error.HTTPError as e:
+                if e.code != 429 or not wait:
+                    raise
+                time.sleep(wait)
+        if tab := fp_table(html):
+            out[day] = tab
+        time.sleep(4)
+    model._write(cache, json.dumps(out, ensure_ascii=False))
+    return out
+
+
+# every season the Internet Archive has FantasyPros' rest-of-season page in (weekly: 2015-16, 2021-22, 2022-23)
+FP_SEASONS = ("2014-15", "2015-16", "2016-17", "2017-18", "2019-20", "2020-21", "2021-22", "2022-23", "2024-25")
+NO_ESPN = ("2014-15", "2015-16", "2016-17")  # ESPN serves no preseason file before 2017-18: the model runs on
+                                             # baseline() alone there, weaker than the app's
+
+
+def fp_rows(s, stale=9):
+    """Each player-Monday of season s (week 1 to 4 before the end, an archived copy at most `stale` days old) that
+    FantasyPros projects with 10+ games left: the season line (M_), FantasyPros' (F_), what he did after (A_), each
+    stat's average over everyone with 10+ games left (S_), and what marks him out that Monday: this season's games
+    (gp), his team's games he missed (missed), no NBA history (rookie), another team than last season's (moved),
+    minutes this season less his prior's (dmin)."""
+    use(s)
+    caps, last, T = fp_captures(s), int(logs(s).week.max()) - 4, "TEAM_ABBREVIATION"
+    days, prev, rows = sorted(caps), model.keyed(model.fetch(PREV))[T], []
+    for w, m in enumerate(mondays(), 1):
+        if w > last:
+            break
+        day = max((d for d in days if d <= str(m["monday"].date())), default=None)
+        if day is None or (m["monday"] - pd.Timestamp(day)).days > stale:
+            continue
+        left = per_game(m["rest"]).query("GP >= 10")
+        dates = m["rest"].drop_duplicates([T, "GAME_DATE"]).groupby(T).GAME_DATE.apply(lambda d: np.sort(d.to_numpy())).to_dict()
+        line = season_line(m["pre"], *season_parts(m["pre"], m["past"], m["monday"], m["line"], m["team"], m["out"],
+                                                    m["expert"], m["rookies"], dates))
+        f = fp_line(caps[day], line)
+        k = f.index.intersection(left.index)
+        gp = m["cur"].GP.reindex(k).fillna(0)
+        team = m["team"].reindex(k)
+        played = m["past"].groupby(T).GAME_DATE.nunique()
+        d = pd.DataFrame({"season": s, "week": w, "gp": gp, "missed": team.map(played).fillna(0) - gp,
+                          "rookie": m["pre"].GP.reindex(k).fillna(0) == 0,
+                          "moved": prev.reindex(k).notna() & (prev.reindex(k) != team),
+                          "dmin": m["cur"].MIN.reindex(k).fillna(0).where(gp > 0) - m["pre"].MIN.reindex(k)}, index=k)
+        for c in model.RAW:
+            d["M_" + c], d["F_" + c], d["A_" + c], d["S_" + c] = line[c].reindex(k).fillna(0), f.loc[k, c], left.loc[k, c], left[c].mean()
+        rows.append(d)
+        print(f"  {s} week {w} ({m['monday'].date()}, FantasyPros of {day}): {len(k)} of {len(left)} players", flush=True)
+    return pd.concat(rows) if rows else pd.DataFrame()
+
+
+def fp_err(d, w):
+    """Each row's rest-of-season error at FantasyPros weight w (a number or one per row) on the shipped blend
+    (model.fp_blend()): replay()'s, each stat's miss over its average, averaged over the stats."""
+    M, F, A, S = (d[[x + c for c in model.RAW]].to_numpy() for x in ("M_", "F_", "A_", "S_"))
+    return (np.abs(model.fp_blend(M, F, w) - A) / S).mean(axis=1)
+
+
+FP_GROUPS = {"everyone": lambda d: d.gp >= 0, "0-5 games this season": lambda d: d.gp <= 5,
+             "6-15 games": lambda d: d.gp.between(6, 15), "16+ games": lambda d: d.gp >= 16,
+             "missed 10+ of his team's games (Ingram)": lambda d: d.missed >= 10,
+             "missed 10+, 1-5 games back": lambda d: (d.missed >= 10) & d.gp.between(1, 5),
+             "rookies": lambda d: d.rookie, "changed teams": lambda d: d.moved & ~d.rookie,
+             "minutes up 6+ on his prior": lambda d: d.dmin >= 6, "minutes down 6+": lambda d: d.dmin <= -6}
+
+
+def fp(seasons=FP_SEASONS, grid=np.round(np.arange(0, 1.01, 0.1), 1)):
+    """P1: FantasyPros' rest-of-season line against the model's season line (season_line()), blended
+    w x FantasyPros + (1 - w) x the model's, on every player-Monday fp_rows() finds, by group (FP_GROUPS: few games,
+    back from an absence, rookies, ...). The verdict uses the seasons with ESPN's preseason file (2017-18 on, as the app
+    runs): each season's w fit on the others (held out). Then w shrinking with this season's games, W x K / (K + gp)."""
+    r = pd.concat([fp_rows(s) for s in seasons])
+    E = pd.DataFrame({x: fp_err(r, x) for x in grid}, index=r.index).assign(season=r.season.values)
+    live = ~r.season.isin(NO_ESPN).to_numpy()
+    print(f"\n== FantasyPros vs the model's season line, rest-of-season error, {len(r)} player-Mondays "
+          f"({', '.join(f'{s} {n}' for s, n in r.season.value_counts().sort_index().items())}) ==")
+    print("  w: FantasyPros' weight (0 = the model alone). Held out: each season at the w fit on the other seasons with"
+          " ESPN's file; 'wins' = seasons where that beats w 0.")
+    for g, f in FP_GROUPS.items():
+        on = f(r).to_numpy()
+        e = E[on & live].groupby("season")[list(grid)].agg(["sum", "count"])
+        tot, n = e.xs("sum", axis=1, level=1), e.xs("count", axis=1, level=1)[0]
+        held, base, wins = 0.0, 0.0, 0
+        for s in tot.index:
+            other = tot.drop(s).sum() / n.drop(s).sum() if len(tot) > 1 else tot.sum() / n.sum()
+            x = other.idxmin()
+            held, base, wins = held + tot.loc[s, x], base + tot.loc[s, 0], wins + (tot.loc[s, x] < tot.loc[s, 0])
+        pooled = tot.sum() / n.sum()
+        old = E[on & ~live][list(grid)].mean()
+        print(f"  {g:<40} n {int(n.sum()):>6}: model {pooled[0]:.4f}, FantasyPros alone {100 * (pooled[1.0] / pooled[0] - 1):+5.1f}%,"
+              f" best w {pooled.idxmin()} {100 * (pooled.min() / pooled[0] - 1):+.2f}%, held out {100 * (held / base - 1):+.2f}%"
+              f" ({wins} of {len(tot)} seasons win)"
+              + (f" | no ESPN (2014-17, n {int((on & ~live).sum())}): alone {100 * (old[1.0] / old[0] - 1):+.1f}%,"
+                 f" best w {old.idxmin()} {100 * (old.min() / old[0] - 1):+.2f}%" if (on & ~live).any() else ""))
+    L, gp = r[live], r.gp[live].to_numpy()
+    decay = {(W, K): fp_err(L, model.fp_w(gp, W, K)) for W in grid[1:] for K in (1, 3, 5, 10, 20, 40)}
+    base_ = pd.Series(fp_err(L, 0), index=L.index).groupby(L.season.values).agg(["sum", "count"])
+    tot = pd.DataFrame({k: pd.Series(v, index=L.index).groupby(L.season.values).sum() for k, v in decay.items()})
+    held, wins = 0.0, 0
+    for s in tot.index:
+        x = (tot.drop(s).sum() / base_["count"].drop(s).sum()).idxmin()
+        held, wins = held + tot.loc[s, x], wins + (tot.loc[s, x] < base_.loc[s, "sum"])
+    best = (tot.sum() / base_["count"].sum()).idxmin()
+    print(f"\n  w = W x K / (K + games this season): best W {best[0]}, K {best[1]} "
+          f"{100 * (tot[best].sum() / base_['sum'].sum() - 1):+.2f}%, held out {100 * (held / base_['sum'].sum() - 1):+.2f}% "
+          f"({wins} of {len(tot)} seasons win)")
+    ship = fp_err(L, model.fp_w(gp))
+    print(f"  shipped (model.FP_W {model.FP_W}, FP_K {model.FP_K}): {100 * (np.nansum(ship) / np.nansum(fp_err(L, 0)) - 1):+.2f}%")
+    for g, f in FP_GROUPS.items():
+        on = f(L).to_numpy()
+        print(f"    {g:<40} at the best W, K: {100 * (np.nansum(decay[best][on]) / np.nansum(fp_err(L[on], 0)) - 1):+.2f}%, "
+              f"shipped {100 * (np.nansum(ship[on]) / np.nansum(fp_err(L[on], 0)) - 1):+.2f}%")
+    return r
+
+
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")
     if "replay" in sys.argv:
@@ -2293,6 +2632,8 @@ if __name__ == "__main__":
         season()
     elif "availability" in sys.argv:
         availability()
+    elif "late" in sys.argv:
+        late()
     elif "playoffs" in sys.argv:
         for games in ("fixed", "schedule"):
             playoffs(games=games, grid=((0.25, 0.6), (0.35, 0.6), (0.45, 0.6), (0.35, 0.5), (0.35, 0.7)))
@@ -2322,6 +2663,8 @@ if __name__ == "__main__":
         returns()
     elif "corr" in sys.argv:
         corr()
+    elif "volatility" in sys.argv:
+        volatility()
     elif "news" in sys.argv:
         news()
     elif "ahead" in sys.argv:
@@ -2338,6 +2681,8 @@ if __name__ == "__main__":
         expert_ab()
     elif "yahoo" in sys.argv:
         yahoo_lines()
+    elif "fp" in sys.argv:
+        fp()
     elif "minor" in sys.argv:
         minor()
     elif "backups" in sys.argv:

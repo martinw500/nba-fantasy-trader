@@ -195,8 +195,11 @@ WEAK = 0.35                                        # a "weak spot" / punt hint: 
                                                    # weeks (about the bottom 10% of team-categories once odds are calibrated)
 FILL = 0.5                                         # share of a sat-out player's games your bench/streamers cover
 # (`python backtest.py fill`, Nov 16: 0.47 of 245 missed games on the real league, 0.36 by an IL move and a pickup, 0.11 a
-# full lineup anyway; by team 0.11 to 0.93, fatty zhou's: one number for every team, ROADMAP M31)
+# full lineup anyway; by team 0.11 to 0.93). Since M31 (Nov 26) each team's season numbers cover at its own rate
+# (covers(), _arrs()); FILL is what that rate is shrunk toward, and player tables and z-scores keep it
                                                    # (not in backtest.py: its rosters never change, so nobody fills in)
+COVER_K = 20  # M31 (Nov 26): missed games each team's own cover rate is shrunk toward FILL by (covers(); python
+# backtest.py fill on Yahoo's daily lineups: predicting each team's later games from its earlier ones, 15-25 best)
 HABIT_K = 180  # Y5 (Nov 24): ideal starts of the league's rate each team's own lineup habit is shrunk toward (habits();
 # ~4 weeks of a team's: 0, 60, 600 all won out of sample too, python backtest.py habits)
 # A status tag with no ESPN return date, on a player who sat his team's last game: the share of availability() he
@@ -230,6 +233,15 @@ LISTED = listed(["probable", "questionable", "doubtful", "game-time decision"])
 # share of games left that players who were playing then suited up for). Past games barely predict it (correlation
 # 0.04-0.18, this season's 0.26), and the worse past season adds nothing, so one lost season isn't fragility.
 AVAIL_PAST, AVAIL_K, AVAIL_T = 0.2, 50, 0.7
+# Late-season rest (A9d #9, Nov 26): in the NBA's last three weeks teams rest players and shut them down, so a player
+# plays fewer of those games than availability() says, which is fit on all the games left. 2021-22 to 2025-26, the 200
+# best each Monday 1-19 who played their team's last game (python backtest.py late): 0.870-0.923 of the guess in the
+# last three weeks a season, 1.01-1.08 before them. Each season held out on the other four: 0.883-0.896, squared error
+# better in all five (-6.3% pooled). The fantasy playoffs are those weeks (Mar 22-Apr 11), so their games count at
+# LATE x rate (_late_season()). Not by value tier (no gain held out). By the team's record it holds only from March (Mondays
+# 19-20: bottom 8 of 30 0.60-0.80, middle 1.01-1.04, top 8 0.95-1.01, -10% held out; from Mondays 1-19 it loses
+# 2022-23): ROADMAP's Waiting on data
+LATE = 0.89
 # Late news (M17): a player who played his team's last game is ruled out for the next one at HAZARD x (1 - his
 # availability) a game, and ONE_GAME of those absences last only that game (else he misses the rest of the week).
 # 2022-23 to 2025-26, the 156 best players each Monday (python backtest.py news, Nov 3): 7.2% of games, 5.4% in the
@@ -465,6 +477,8 @@ SOURCES = [("stats", "Stats", f"stats_{CUR}.csv", 12, "this season's stats"),
             "game at the player's own line)"),
            ("injuries", "Injuries", "injuries.json", 3, "ESPN's injury notes and return dates (Yahoo's tags still count)"),
            ("projections", "Projections", f"projections_{CUR}.json", 24, "ESPN's projections (Yahoo's still count)"),
+           ("fantasypros", "FantasyPros", "fp_ros.json", 24, "FantasyPros' rest-of-season projections (the model's own "
+            "line runs alone, as before Nov 26)"),
            ("news", "News", "news_index.json", 3, "ESPN's news"),
            ("live", "Live scores", "live.json", 0.5, "tonight's games: the score waits for tomorrow's box scores and "
             "games under way still count as to play")]
@@ -645,6 +659,154 @@ def espn(season=CUR):
     return _cached(DATA / f"projections_{season}.json", 24 if season == CUR else np.inf, get)
 
 
+# P1 (Nov 26): FantasyPros' rest-of-season projections, blended into both lines (League.p, p_week) at w = FP_W x FP_K /
+# (FP_K + games this season) (fp_w(), fp_blend()). python backtest.py fp, 6 seasons with ESPN's preseason file (2017-18
+# to 2024-25, 18,394 player-Mondays): rest-of-season error -0.54% in-sample, -0.26% held out (W, K fit on the other five
+# seasons; 4 of 6 better), 0-5 games this season -1.90%, back from 10+ missed with 1-5 played (Ingram) -0.69%. Alone it's
+# 6-26% worse than the model's own line in every group, so it only tops up players with few games
+FP_W, FP_K = 0.3, 20
+FP_PAGE = "https://www.fantasypros.com/nba/projections/ros-overall.php"
+FP_API = "https://api.fantasypros.com/public/v2/json/nba/{yr}/projections?type=ros&stype=avg&stat_values=precise&fpIds="
+FP_COLS = {"PTS": "PTS", "REB": "REB", "AST": "AST", "BLK": "BLK", "STL": "STL", "3PM": "FG3M", "TO": "TOV", "MIN": "MIN"}
+FP_MIN = 300  # a page copy with fewer players is a bad one: the API instead (493 on Nov 26)
+# the API's free tier answers 10 players a call, ~100 calls a day by its terms, yet a 429 came at the day's 51st call
+# (Nov 26, the backup's real test: 45 answered a second apart). One backup try a day, at most this many calls, 1.5 s
+# apart: the page's first 400 players (it lists them best first)
+FP_CALLS = 40
+FP_STALE = 9  # days: an older copy isn't blended (backtest.py fp measured copies up to 9 days old)
+BROWSER = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36"
+
+
+def fp_table(html):
+    """FantasyPros' projections page (its table id="data", 2014 to now) -> {name: {its column: number}}, totals as
+    printed (GP = games left), plus `fpid` (its player id, from the link's fp-id-NNNN) where the page has one: the
+    API backup asks by id (fp_api())."""
+    i = html.find('id="data"')
+    t = html[i:html.find("</table>", i)] if i >= 0 else ""
+    head = re.findall(r"<th[^>]*>([^<]*)</th>", t[:t.find("<tbody")])
+    out = {}
+    for row in re.findall(r"<tr[^>]*>(.*?)</tr>", t[t.find("<tbody"):], re.S):
+        name = re.search(r'href="/nba/players/[^"]*"[^>]*>([^<]+)</a>', row)
+        cells = re.findall(r"<td[^>]*>([^<]*)</td>", row)
+        if name and len(cells) == len(head) - 1:
+            out[name.group(1).strip()] = {h: float(c.replace(",", "") or 0) for h, c in zip(head[1:], cells)}
+            if fid := re.search(r"fp-id-(\d+)", row):
+                out[name.group(1).strip()]["fpid"] = int(fid[1])
+    return out
+
+
+def fp_api(ids, season=CUR):
+    """FantasyPros' API (the page's backup): these player ids' rest-of-season lines as fp_table() rows (its per-game
+    numbers x its games, so fp_line() reads both alike: Nov 26, 10 players' matched the page's to its rounding), and
+    why it stopped short ("" when it didn't). FANTASYPROS_API_KEY from .env (never printed). The free tier answers 10
+    players a call, so it's one try a day (data/fp_api.json: the day and its calls), FP_CALLS calls at most, 1.5 s
+    apart; a failed call ends it with the players it has (none: it raises). No retry."""
+    log, today = DATA / "fp_api.json", date.today().isoformat()
+    tried = json.loads(log.read_text(encoding="utf-8")) if log.exists() else {}
+    if tried.get("day") == today:
+        raise ValueError(f"its API was tried already today ({tried.get('calls')} calls)")
+    from dotenv import dotenv_values
+    key = os.environ.get("FANTASYPROS_API_KEY") or dotenv_values(ROOT / ".env").get("FANTASYPROS_API_KEY")
+    if not key or not ids:
+        raise ValueError("no FANTASYPROS_API_KEY in .env" if not key else "no player ids from an earlier copy of the page")
+    out, calls, short, n = {}, 0, "", lambda p, f: float(p.get(f) or 0)
+    try:
+        for i in range(0, min(len(ids), 10 * FP_CALLS), 10):
+            time.sleep(1.5 if calls else 0)
+            calls += 1
+            req = urllib.request.Request(FP_API.format(yr=season[:4]) + ",".join(map(str, ids[i:i + 10])),
+                                         headers={"x-api-key": key, "User-Agent": BROWSER})
+            try:
+                got = _json(req, 30).get("player", ())
+            except Exception as e:
+                if not out:
+                    raise
+                short = f"{len(out)} of {len(ids)} players (call {calls}: {str(e)[:100]})"
+                break
+            for p in got:
+                g = n(p, "games_played")
+                out[p["name"]] = {"PTS": n(p, "points") * g, "REB": n(p, "rebounds") * g, "AST": n(p, "assists") * g,
+                                  "BLK": n(p, "blocks") * g, "STL": n(p, "steals") * g, "FG%": n(p, "field_goals_pct"),
+                                  "FT%": n(p, "free_throws_pct"), "3PM": n(p, "three_points_made") * g, "GP": g,
+                                  "MIN": n(p, "minutes") * g, "TO": n(p, "turnovers") * g, "fpid": p.get("fpid")}
+    finally:
+        _write(log, json.dumps({"day": today, "calls": calls}))
+    return out, short
+
+
+def fantasypros(force=False):
+    """FantasyPros' rest-of-season projections (P1): {source: "page" | "api", error: why the page failed (api only),
+    players: {name: fp_table() row}}, cached a day like espn(), each day's copy kept as data/fp_ros_<date>.json (this
+    season's own record). Its page first (server-rendered, no login; a browser User-Agent); if that fails or lists
+    under FP_MIN players, its API for the ids the last copy listed (fp_api(), its first 10 x FP_CALLS). Both down:
+    the old copy, in FAILED for freshness() (or {}: the model runs alone)."""
+    cache = DATA / "fp_ros.json"
+    def get():
+        try:
+            req = urllib.request.Request(FP_PAGE, headers={"User-Agent": BROWSER, "Accept-Encoding": "gzip"})
+            with urllib.request.urlopen(req, timeout=60) as r:
+                raw = r.read()
+            players = fp_table((gzip.decompress(raw) if raw[:2] == b"\x1f\x8b" else raw).decode("utf-8", "replace"))
+            if len(players) < FP_MIN:
+                raise ValueError(f"the page listed {len(players)} players")
+            out = {"source": "page", "players": players}
+        except Exception as e:
+            page = f"its page: {str(e)[:150]}"
+            print(f"Couldn't read FantasyPros' page ({e}); trying its API.", file=sys.stderr)
+            old = next((f for f in [cache, *sorted(DATA.glob("fp_ros_20??-??-??.json"), reverse=True)] if f.exists()), None)
+            old = json.loads(old.read_text(encoding="utf-8")).get("players", {}) if old else {}
+            try:
+                players, short = fp_api([r["fpid"] for r in old.values() if r.get("fpid")])
+                out = {"source": "api", "error": page + (f"; its API stopped at {short}" if short else ""), "players": players}
+            except Exception as e2:
+                raise RuntimeError(f"{page}; its API: {str(e2)[:150]}") from e2
+        _write(DATA / f"fp_ros_{date.today()}.json", json.dumps(out, ensure_ascii=False))
+        return out
+    return _cached(cache, 24, get, force)
+
+
+def fp_line(tab, line):
+    """FantasyPros' totals (fp_table()) as per-game lines on `line`'s players (match()ed names; a name two rows share is
+    left out): counting stats over its GP, makes = its FG% / FT% x the model's attempts (the page has no FGA / FTA; the
+    API's are left unused, so both sources give the same line). backtest.py fp measured exactly this."""
+    d = pd.DataFrame.from_dict(tab, orient="index")
+    d = d[d.GP > 0] if len(d) else d
+    keys = {n: match(n, line.index) for n in d.index}
+    d = d[[k is not None for k in keys.values()]].rename(index=keys)
+    d = d[~d.index.duplicated(keep=False)]
+    out = pd.DataFrame({m: d[c] / d.GP for c, m in FP_COLS.items()}, index=d.index, dtype=float)
+    out["FGA"], out["FTA"] = line.FGA.reindex(out.index), line.FTA.reindex(out.index)
+    out["FGM"], out["FTM"] = d["FG%"] * out.FGA, d["FT%"] * out.FTA
+    return out
+
+
+def fp_w(gp, W=None, K=None):
+    """FantasyPros' weight in a player's line at `gp` games this season: W x K / (K + gp), FP_W and FP_K unless given
+    (0.3 at none, 0.15 at 20)."""
+    W, K = FP_W if W is None else W, FP_K if K is None else K
+    return W * K / (K + np.asarray(gp, float))
+
+
+def fp_blend(m, f, w):
+    """The model's per-game lines m blended with FantasyPros' f (fp_line(): the same rows, RAW columns, as arrays) at
+    weight w (a number or one per row, fp_w()): w x f + (1 - w) x m for each stat, PTS too. backtest.py fp's error is
+    this. PTS from the blended makes instead (2 FGM + 3PM + FTM over the model's own) measured worse: -0.49% against
+    -0.54%, PTS alone +0.31% against -0.39% (Nov 26): FantasyPros' points carry its own shot volume."""
+    w = np.asarray(w, float).reshape(-1, 1) if np.ndim(w) else w
+    return w * f + (1 - w) * m
+
+
+def fp_on(line, tab):
+    """P1: `line` (a per-game frame with GP_CUR, ros()'s) with each player FantasyPros projects (tab: fp_table() rows)
+    blended in at fp_w(his games this season), in place; everyone else, and MIN (not scored), unchanged."""
+    if not tab:
+        return line
+    f = fp_line(tab, line)[RAW].dropna()
+    k = f.index
+    line.loc[k, RAW] = fp_blend(line.loc[k, RAW].to_numpy(float), f.to_numpy(float), fp_w(line.loc[k, "GP_CUR"]))
+    return line
+
+
 def news_index():
     """{player name: [ESPN id, time of his latest news (UTC ISO) or None]} for ESPN's 1000 most-owned players, cached
     3 hours. ponytail: unofficial endpoint like espn()."""
@@ -800,6 +962,10 @@ def freshness(now=None, data=None, failed=None, times=None):
         out.append({"key": key, "label": label, "hours": hours, "status": status, "error": failed.get(name, ""),
                     "fetched": "" if t is None else datetime.fromtimestamp(t, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
                     "age": None if age is None else round(age, 1), "lost": lost})
+        if key == "fantasypros" and t is not None:  # P1: this copy came from its API, the page's backup: why, for the alert
+            with contextlib.suppress(Exception):
+                if (fp := json.loads((data / name).read_text(encoding="utf-8"))).get("source") == "api":
+                    out[-1]["backup"] = fp.get("error") or "its page failed"
     return out
 
 
@@ -1491,13 +1657,16 @@ def claimed(snap):
 
 
 class League:
+    streams = True  # M20: other teams' open spots streamed this week; no_streams() turns it off
     """A league snapshot (see yahoo.py) joined with NBA stats."""
 
     def __init__(self, snap, base=None, cur=None, sched=None, inj=None, today=None, logs=None, proj=None, news=None,
-                 live=None, now=None, inj_at=None, what=None, habit=None, opps=None):
+                 live=None, now=None, inj_at=None, what=None, habit=None, opps=None, cover=None, fpros=None):
         s = snap["settings"]
         self.opps = opps or {}  # D1: {NBA team: {date: opponent}} (opponents()), for _gm
         self.habit = habit or {}  # Y5: each team's lineup habit on its rest of This week (habits(), _rest())
+        self.cover = cover or {}  # M31: each team's own cover rate for missed games in its season numbers (covers())
+        self._by_team = {}  # _arrs() / _rows() cache: cover rate -> the average week's arrays and rows at it
         self.snap, self.teams_n, self.roster_n = snap, s.get("teams", 12), s.get("roster", 13)
         self.slots = s.get("slots") or []  # starting slots by position (yahoo.py reads them); none = any players start
         self.lineup = len(self.slots) or s.get("starters", 10)  # players whose games count each day
@@ -1515,6 +1684,10 @@ class League:
         self.checked = None  # A9a: checks() as load() ran them (on the pull's rosters and Yahoo's lineups); None: ask
         self._dropc = {}  # drops() and _drop_pick() by punt: This week reads the pick on every call
         self.trades = []  # trades already made on this copy (after_trade)
+        # your players in a trade still pending (yahoo.py's pull, "proposed"): Yahoo won't move them to an IL slot
+        # (Nov 27, Martin: "i cant move dame to il cause hes in a pending trade"), so _parkable() skips them
+        self.offered = {n for t in snap.get("trades") or () if t.get("status") == "proposed"
+                        for n in (t["give"] if t.get("from") == self.me else t["get"] if t.get("to") == self.me else ())}
         base = baseline(fetch(LAST), fetch(OLDER)) if base is None else base
         cur = fetch(CUR, max_age_hours=12) if cur is None else cur
         self.cur, self.logs = cur, logs  # this season's per-game stats and box scores (gamelogs()), for card()
@@ -1573,6 +1746,13 @@ class League:
                     i = {**i, "status": "REST" if (i.get("return") or "") > self.today else ""}  # Yahoo's O or GTD too)
                     if m.get("status", "") in ("", "O", "GTD", "DTD"):
                         m["status"] = i["status"]
+                # Yahoo's O, pulled after ESPN's note, when ESPN has him back by the pull day: out that day's game, back
+                # from the next (Nov 27, Martin: LaMelo Ball out, ESPN still DTD back 11-27, counted at 57%). Snapshots
+                # Nov 4-23: 7 of 7 such players sat that day (Tatum, Hart, Shannon, Powell, Giannis, Claxton, Washington)
+                elif m.get("status") == "O" and i.get("status") != "O" and snap.get("pulled") and i.get("date") and (
+                        pulled := datetime.fromisoformat(snap["pulled"])) > datetime.fromisoformat(i["date"].replace("Z", "+00:00")) and (
+                        i.get("return") or "") <= (day := pulled.astimezone().date().isoformat()):
+                    i = {**i, "return": shift(day)}
                 self.inj[k] = i
                 m["status"] = m.get("status") or i["status"]  # the league's own tag wins
         # ...unless ESPN's feed, fetched after the snapshot was pulled (inj_at, load()), no longer lists him: the tag is
@@ -1663,6 +1843,9 @@ class League:
                                                             names=["key", "by", "from", "until"]))
         self.ahead = ahead = self._boost("9999")  # each player's lift averaged over the rest of the season
         line.loc[ahead.index, ahead.columns] += ahead
+        # P1: FantasyPros' rest-of-season line blended in (fpros: fantasypros()' players, from load()), on the season
+        # line as backtest.py fp measured it (season_line(), lifts ahead included), before the what-ifs; p_week the same
+        fp_on(line, fpros)
         def swap(df):  # what if (Q27): his line as set: one of LINES whole, then +/- %, then his minutes (per-minute rates kept)
             for k, w in self.what.items():
                 if k not in df.index:
@@ -1700,6 +1883,7 @@ class League:
         self.p_week = week[cols].copy()
         wk = self._boost(self.week_end)
         self.p_week.loc[wk.index, wk.columns] += wk
+        fp_on(self.p_week, fpros)  # P1: after this week's lifts, as p's after its lifts ahead
         swap(self.p_week)
         self.rate, self.avail, self.back, self.rate_week, self.fresh = self._availability(base, cur)
         self.games_week = pd.Series({k: len(self.game_days(k, self.week_end)) for k in self.p.index}, dtype=float)
@@ -1744,6 +1928,10 @@ class League:
         self._bk = np.r_[self.back.to_numpy(), 0.0, 0.0, 0.0]
         self._wk = np.vstack([self.week.to_numpy(), np.zeros(len(RAW)), self.level, np.zeros(len(RAW))])
         self._cr = np.vstack([self.week_il.to_numpy(), np.zeros((3, len(RAW)))])
+        # M31: what each row gains per point of a team's cover rate over FILL (_arrs()): his missed games at the waiver
+        # line, in the week and from his return; nobody and open spots none (the level keeps FILL)
+        miss = lambda x: np.vstack([GAMES_WEEK * x[:, None] * fill.to_numpy(), np.zeros((3, len(RAW)))])
+        self._avg = (self._wk, self._bk, self._cr, miss(1 - self.avail.to_numpy()), miss((1 - r[:, 0]) * self.back.to_numpy()))
         # an open roster spot on the trade market: the waiver level's market value, fixed now so a player dropped on a
         # copy (free moves) never prices a pickup at his own rank
         self.spot = float(self.market["value"].reindex(w).mean())
@@ -1930,6 +2118,14 @@ class League:
         g = self.game_days(q, self.week_end)
         j = next(j for j in itertools.count(1) if 1 - late ** j >= 0.5) if (late := self._late(q)) else 1
         return g[j - 1] if len(g) >= j else None
+
+    def _tag_off(self, q):
+        """B20: the first day one of yours back from an IL slot blocks adds there (his Yahoo O tag expected gone,
+        _stuck()'s rule): _back_day(), but never today. He's O now (else he's stuck: Q30), so an add made now goes
+        through (A9d #10, Nov 26: on the snapshots a day up to _back_day() was blocked 19-27% of the time, so the day
+        is kept; docs/MODEL.md 5). None: not back this week."""
+        on = self._back_day(q)
+        return on and max(on, shift(self.today))
 
     @functools.cached_property
     def _ramp(self):
@@ -2346,23 +2542,52 @@ class League:
         return (_return()): into an open active spot first (_open()), then in place of the weakest. Until then another
         team's (`team`, not yours) open spot holds a waiver-level week (self.level); yours holds nothing, so Waivers says
         to fill it. wk: one schedule week's (week, back, from-return) arrays instead of the average week's
-        (_sched_week(), M2)."""
+        (_sched_week(), M2). Missed games are covered at the team's own rate (_arrs(), M31)."""
         il = self._parked if il is None else set(il)
         on, off = [k for k in keys if k not in il], [k for k in keys if k in il]
         S = np.r_[self._ids(on), self._open(team, self.roster_n - len(on))].astype(int)
-        return (self._wk if wk is None else wk[0])[S].sum(0) + self._return(S, self._ids(off), wk=wk)
+        wk = self._arrs(team, wk)
+        return wk[0][S].sum(0) + self._return(S, self._ids(off), wk=wk)
+
+    def _cover(self, team=None):
+        """M31: the share of a missed game `team` covers at the waiver level (yours with None): its own rate
+        (covers()), FILL without one."""
+        return float(self.cover.get(self.me if team is None else team, {}).get("f", FILL))
+
+    def _arrs(self, team=None, wk=None):
+        """vec()'s arrays for `team` (M31): wk (default the average week; _sched_week()'s or _po_wk()'s) with its
+        players' missed games covered at the team's rate instead of FILL (_cover()). A 3-tuple is one team's already
+        and comes back as it is, so nothing counts the rate twice. -> (week, back share, from-return week)"""
+        W, B, C, *M = self._avg if wk is None else wk
+        a = self._cover(team) - FILL
+        if not M or not a:
+            return W, B, C
+        if wk is None:
+            if a not in self._by_team:
+                self._by_team[a] = (W + a * M[0], B, C + a * M[1])
+            return self._by_team[a]
+        return W + a * M[0], B, C + a * M[1]
+
+    def _rows(self, team=None):
+        """rows for `team` (M31): each player's week at its cover rate (_arrs())."""
+        if not (a := self._cover(team) - FILL):
+            return self.rows
+        if ("rows", a) not in self._by_team:
+            self._by_team["rows", a] = dict(zip(self.week.index, self._arrs(team)[0][:len(self.week)]))
+        return self._by_team["rows", a]
 
     def _sched_week(self, start, end):
         """One week of the season schedule as vec()'s arrays (M2), from each player's NBA games from start through end
         (self.sched): his line x games from his return (an ESPN date after today) x his rate, the rest half-covered at
         the waiver level, as `week` does over an average week; parked players' healthy weeks from their return, and the
         share of the week's games that is (_return()'s back); open spots the waiver level's week x days / 7. A player
-        with no NBA team in the schedule keeps his average week x days / 7. Cached per week (copies share it: nothing
-        here reads rosters). -> (week, back share, from-return week)"""
+        with no NBA team in the schedule keeps his average week x days / 7. A playoff week's rate is x LATE (_late_season(),
+        A9d #9). Cached per week (copies share it: nothing here reads rosters). -> (week, back share, from-return week,
+        and the two weeks' missed games at the waiver line for _arrs(), M31)"""
         if (hit := self._weeks.get((start, end))) is not None:
             return hit
         days = (date.fromisoformat(end) - date.fromisoformat(start)).days + 1
-        rate, line = self.rate.reindex(self.p.index).fillna(1.0).to_numpy(), self.p[RAW].to_numpy(float)
+        rate, line = self.rate.reindex(self.p.index).fillna(1.0).to_numpy() * self._late_season(start), self.p[RAW].to_numpy(float)
         cal = {t: np.array(sorted(ds)) for t, ds in self.sched.items() if ds}
         n = lambda t, a, b: max(int(np.searchsorted(cal[t], b, "right") - np.searchsorted(cal[t], a)), 0) if t in cal else np.nan
         team = {t: n(t, start, end) for t in cal}
@@ -2376,10 +2601,21 @@ class League:
         wk = played * line + (np.nan_to_num(g)[:, None] - played) * FILL * self._fill_line
         cr = a[:, None] * (rate[:, None] * line + (1 - rate[:, None]) * FILL * self._fill_line)
         bk = np.where(g > 0, a / np.where(g > 0, g, 1), 0.0)
+        mw = (np.nan_to_num(g)[:, None] - played) * self._fill_line  # M31: the missed games _arrs() covers at a team's rate
+        mc = a[:, None] * (1 - rate[:, None]) * self._fill_line
         wk[no], cr[no], bk[no] = self.week.to_numpy()[no] * days / 7, self.week_il.to_numpy()[no] * days / 7, self.back.to_numpy()[no]
+        mw[no], mc[no] = self._avg[3][:-3][no] * days / 7, self._avg[4][:-3][no] * days / 7
+        z = np.zeros((3, len(RAW)))
         self._weeks[start, end] = out = (np.vstack([wk, np.zeros(len(RAW)), self.level * days / 7, np.zeros(len(RAW))]),
-                                         np.r_[bk, 0.0, 0.0, 0.0], np.vstack([cr, np.zeros((3, len(RAW)))]))
+                                         np.r_[bk, 0.0, 0.0, 0.0], np.vstack([cr, z]), np.vstack([mw, z]), np.vstack([mc, z]))
         return out
+
+    def _late_season(self, start):
+        """A9d #9: LATE for a week in the fantasy playoffs (the NBA's last three weeks, when teams rest and shut players
+        down), else 1. Weeks are whole fantasy weeks, so one starting in the playoffs is all in them.
+        ponytail: keyed on this league's playoffs, which are the NBA's last three weeks; a league whose playoffs start
+        earlier would want the NBA calendar's last three weeks instead"""
+        return LATE if self._po_spans and start >= self._po_spans[0][0] else 1.0
 
     @functools.cached_property
     def _opp_f(self):
@@ -2403,17 +2639,18 @@ class League:
         """Players' rows in _return()'s arrays (anyone unknown, or None: nobody)."""
         return np.array([self._ix.get(k, len(self._ix)) for k in keys], dtype=int)
 
-    def _return(self, S, Q, n=None, wk=None):
+    def _return(self, S, Q, n=None, wk=None, team=None):
         """What players parked in IL slots add, back from injury: each takes the spot of the weakest active player left
         (effective value) from his return (`back`), the best one first, while he beats him (else he's the one cut).
         S / Q: active and parked players (_ids), padded with nobody, any leading dims; n: at most that many parked.
-        -> weekly totals per leading index. wk: a schedule week's arrays (vec()). ponytail: punt-free values pick who
-        goes, and the best one back pushes out the weakest, whoever returns first"""
+        -> weekly totals per leading index. wk: a schedule week's arrays (vec()); team: whose cover rate (_arrs(),
+        M31; yours with None). ponytail: punt-free values pick who goes, and the best one back pushes out the weakest,
+        whoever returns first"""
         n = min(S.shape[-1], Q.shape[-1], n if n is not None else Q.shape[-1])
         S = np.take_along_axis(S, np.argsort(self._ev[S], -1)[..., :n], -1)
         Q = np.take_along_axis(Q, np.argsort(-self._hv[Q], -1)[..., :n], -1)
         on = np.cumprod(self._hv[Q] > self._ev[S], -1).astype(bool)[..., None]
-        W, B, C = (self._wk, self._bk, self._cr) if wk is None else wk
+        W, B, C = self._arrs(team, wk)
         return (on * (C[Q] - B[Q][..., None] * W[S])).sum(-2)
 
     @property
@@ -2493,7 +2730,8 @@ class League:
         opponent or schedule there's nothing to score: M21's rule. Another team keeps M21's too (_week_roster).
         Left parked, his Yahoo tag is gone by the morning after he first plays (TAGS, docs/MODEL.md 5: every return
         in the Oct 26-Nov 16 snapshots, some by that game's own morning), and from then no add goes through until he's moved
-        (_stuck()'s rule), so the plan's adds stop the day before _back_day() (`by`; _timed, _reserve). B20: the same
+        (_stuck()'s rule), so the plan's adds stop the day before _back_day(), today at the earliest (`by`, _tag_off();
+        _timed, _reserve). B20: the same
         holds while he waits to be activated on a later day: no add from _back_day() until the day he comes in
         (`block`: Nov 23, Boozer likelier back than not Friday and counted in Sunday blocks Friday and Saturday's adds).
         ponytail: the choice is made before any add (a late add given up by leaving him parked isn't weighed); a day is
@@ -2549,16 +2787,17 @@ class League:
                              "win": [win(p), win(pb)] if stay else [win(pb), win(p)],  # as counted, then the other way
                              "games": [len(self.game_days(c, self.week_end, d)), len(self.game_days(q, self.week_end, d))],
                              "plays": [round(100 * float(self._plays(q, x))) for x in back[q] if x >= d]})
+                off = self._tag_off(q)  # A9d #10: never today, he's O now
                 if stay:  # his tag is expected gone once he's likelier back than not: adds only before that day
-                    if by is None or prev(on) < by["day"]:
-                        by = {"day": prev(on), "player": q}
+                    if by is None or prev(off) < by["day"]:
+                        by = {"day": prev(off), "player": q}
                 else:
                     keys.append(q)
                     cuts.remove(c)
                     start[q], until[c], pairs[q] = d, day(c, d), c
-                # B20: healthy in his IL slot from `on` (tag gone) until he's activated, he blocks every add then too
-                if (to := self.week_end if stay else prev(d)) >= on:
-                    blocks.append({"player": q, "from": on, "to": to, "parked": stay})
+                # B20: healthy in his IL slot from `off` (tag gone) until he's activated, he blocks every add then too
+                if (to := self.week_end if stay else prev(d)) >= off:
+                    blocks.append({"player": q, "from": off, "to": to, "parked": stay})
         self._dropc[key] = out = {"keys": keys, "start": start, "until": until, "pairs": pairs, "held": held, "by": by,
                                   "blocks": blocks, "block": frozenset(x for b in blocks for x in span(b["from"], b["to"]))}
         return out
@@ -2591,7 +2830,7 @@ class League:
         n = min(room, cap["left"] if cap else room)
         if team == self.me:  # B17: one back from an IL slot plays from the day you activate him (_week_mine)
             return keys, dict(self._week_mine(punt)["start"]), until
-        if not self.sched or n <= 0 or self._stuck(team):  # Nov 24: one not IL-eligible in its IL slot blocks its adds
+        if not self.sched or n <= 0 or self._stuck(team) or not self.streams:  # Nov 24: one not IL-eligible in its IL slot blocks its adds
             return keys, {}, until
         day = lambda d, k: (date.fromisoformat(d) + timedelta(k)).isoformat()
         tom, until = day(self.today, 1), dict(until)
@@ -2647,7 +2886,8 @@ class League:
         keys, base = list(keys), self.vecs[team]
         if not keys:
             return {}
-        V = np.stack([base - self.rows[k] for k in keys])
+        R = self._rows(team)  # his week at this team's cover rate (M31)
+        V = np.stack([base - R[k] for k in keys])
         _, O = self._others(team)
         w = self._score(self._concede(cat_probs(V[:, None], O[None], self.cats), punt)).mean(-1)
         w0 = self.outlook(team, punt=punt)["win"]
@@ -2668,8 +2908,8 @@ class League:
                       and self.meta.get(k, {}).get("status", "") not in OUT), key=lambda k: -float(ev.get(k, -99)))[:20]
         if not keys or not n or not fas:
             return {k: 0.0 for k in keys}
-        base = self.vecs[me]
-        V = np.stack([base - self.rows[d] + self.rows[r] for d in keys for r in fas])
+        base, R = self.vecs[me], self._rows(me)
+        V = np.stack([base - R[d] + R[r] for d in keys for r in fas])
         _, O = self._others(me)
         w = self._score(self._concede(cat_probs(V[:, None], O[None], self.cats), punt)).mean(-1).reshape(len(keys), len(fas)).max(1)
         w0 = self.outlook(me, punt=punt)["win"]
@@ -2827,12 +3067,12 @@ class League:
         schedule names no playoff weeks."""
         spans = self._po_run[1]["spans"]
         if not spans:
-            return self._wk, self._bk, self._cr
+            return self._avg
         s, e = spans[min(r, len(spans) - 1)]
         if self.sched:
             return self._sched_week(s, e)
         d = ((date.fromisoformat(e) - date.fromisoformat(s)).days + 1) / 7
-        return self._wk * d, self._bk, self._cr * d
+        return tuple(x if i == 1 else x * d for i, x in enumerate(self._avg))
 
     @functools.cached_property
     def _po_q(self):
@@ -3009,19 +3249,19 @@ class League:
         21.5% a team, week and stat, 21.8% without the limit).
         ponytail: an IL player back that week is in the lineup next to the player _return() has him replace, so a
         full day reads a start or two tight; another team's open spot (the waiver level's week) isn't capped."""
-        W, B, C = self._sched_week(start, end)
-        n, fit = collections.Counter(), 0
+        W, B, C, MW, MC = self._sched_week(start, end)
+        n, fit, rate = collections.Counter(), 0, self.rate * self._late_season(start)  # a playoff week's rate, as _sched_week's
         for d, ks in self._days(keys, end, start).items():
             fit += len(self._lineup(ks))
-            for k, x in zip(ks, self._subs(ks, [self._plays(k, d, self.rate) for k in ks])):
+            for k, x in zip(ks, self._subs(ks, [self._plays(k, d, rate) for k in ks])):
                 n[k] += x
-        W, C = W.copy(), C.copy()
+        W, C, MW, MC = W.copy(), C.copy(), MW.copy(), MC.copy()
         for k in keys:
-            g = len(self.game_days(k, end, start)) * float(self.rate.get(k, 1.0))
+            g = len(self.game_days(k, end, start)) * float(rate.get(k, 1.0))
             if g > 0 and k in self._ix:
-                W[self._ix[k]] *= min(n[k] / g, 1.0)
-                C[self._ix[k]] *= min(n[k] / g, 1.0)
-        return self.vec(keys, team=team, wk=(W, B, C)), fit
+                for X in (W, C, MW, MC):
+                    X[self._ix[k]] *= min(n[k] / g, 1.0)
+        return self.vec(keys, team=team, wk=(W, B, C, MW, MC)), fit
 
     def _after(self, team, out, inn, punt=(), skip=(), drop=()):
         """Roster after a trade, keeping its number of active players: injured players coming in take its free IL slots
@@ -3382,20 +3622,22 @@ class League:
         nobody, L, ev = len(self._ix), max([self.il_n, *map(len, self.il.values())]), lambda k: self._ev[self._ix[k]]
         pad = lambda ls, w: np.array([[*self._ids(x), *[nobody] * (w - len(x))] for x in ls], dtype=int).reshape(len(ls), w)
 
-        def stack(cs, il):  # summed weekly vectors (active, and as held: parked ones count in _return()), players,
-            # active players, parked ones, summed perceived value and market value as a package
-            return (np.stack([sum(self.rows[k] for k in c) for c in cs]),
-                    np.stack([sum((self.rows[k] for k in c if k not in il), np.zeros(len(RAW))) for c in cs]),
-                    np.array([len(c) for c in cs]), np.array([sum(k not in il for k in c) for c in cs]),
+        def vsum(cs, R, il=()):  # summed weekly vectors at the receiving side's cover rate (R: _rows(), M31): all,
+            # or as held (il: parked ones count in _return())
+            return np.stack([sum((R[k] for k in c if k not in il), np.zeros(len(RAW))) for c in cs])
+
+        def stack(cs, il):  # players, active players, parked ones, summed perceived value and market value as a package
+            return (np.array([len(c) for c in cs]), np.array([sum(k not in il for k in c) for c in cs]),
                     np.array([sum(k in il for k in c) for c in cs]),
                     np.array([sum(vc[k] for k in c) for c in cs]), np.array([package(mv[k] for k in c) for c in cs]))
 
-        def parked(cs):  # per combo: injured players (they take the receiver's free IL slots, as in _after), what
-            # parking the first 0..size of them takes off its active week, and who they are in that order (_ids)
+        def parked(cs, R):  # per combo: injured players (they take the receiver's free IL slots, as in _after), what
+            # parking the first 0..size of them takes off its active week (R: the receiver's _rows()), and who they are
+            # in that order (_ids)
             cut, hurt = np.zeros((len(cs), size + 1, len(RAW))), [sorted(filter(injured, c), key=lambda k: (self.back[k], k)) for c in cs]
             for i, h in enumerate(hurt):
                 for j, k in enumerate(h):
-                    cut[i, j + 1:] += self.rows[k]
+                    cut[i, j + 1:] += R[k]
             return np.array(list(map(len, hurt))), cut, pad(hurt, size)
 
         def side(team, cs):  # per combo, for _return(): the team's weakest active players left (enough to cut `size`
@@ -3416,16 +3658,16 @@ class League:
                                 np.where(j < n_fa[..., None], b(fa_ids), nobody),
                                 np.where(o < n_open[..., None], self._open(team, 1)[0], nobody)], -1)
             S = np.where((S[..., None] == drop[..., None, :]).any(-1), nobody, S)
-            return self._return(S, np.concatenate([b(park), np.where(j < n_park[..., None], b(hurt), nobody)], -1), L, wk)
+            return self._return(S, np.concatenate([b(park), np.where(j < n_park[..., None], b(hurt), nobody)], -1), L, wk, team)
 
-        def low(groups, c):  # per group: the `size` players the team would miss least (padded with inf), vectors,
-            # market, _ids. A trade chip goes last (CHIPPED on top of his value: _after()'s rule, M24)
+        def low(groups, c, R):  # per group: the `size` players the team would miss least (padded with inf), vectors
+            # (R: that team's _rows()), market, _ids. A trade chip goes last (CHIPPED on top of his value: _after()'s rule, M24)
             vals, vecs, mk = (np.full((len(groups), size), np.inf), np.zeros((len(groups), size, len(RAW))),
                               np.zeros((len(groups), size)))
             low = [sorted(g, key=lambda k: (k in chip, c[k]))[:size] for g in groups]
             for i, g in enumerate(low):
                 for j, k in enumerate(g):
-                    vals[i, j], vecs[i, j], mk[i, j] = c[k] + CHIPPED * (k in chip), self.rows[k], mv[k]
+                    vals[i, j], vecs[i, j], mk[i, j] = c[k] + CHIPPED * (k in chip), R[k], mv[k]
             return vals, vecs, mk, pad(low, size)
 
         def drops(A, B, n, inn):  # vector and market value of the n cheapest of A's (per give combo) and B's (per get
@@ -3444,27 +3686,26 @@ class League:
             who = np.where(on, np.take_along_axis(pair(A[3], B[3]), pick, 2), nobody)
             return (on[..., None] * cut).sum(2), (on * mk).sum(2), new.any(-1) | chipped.any(-1), who
 
-        def fills(p, skip=()):  # the best 0..size free agents' vectors summed, for open spots: yours on your build,
-            f, ks = np.zeros((size + 1, len(RAW))), self.best_fa(size, skip=skip, punt=p)  # theirs real; and who
-            for i, k in enumerate(ks):
-                f[i + 1:] += self.rows[k]
-            return f, pad([ks], size)[0]
+        def fills(p, skip=()):  # the best `size` free agents, for open spots: yours on your build, theirs real (_ids)
+            return pad([self.best_fa(size, skip=skip, punt=p)], size)[0]
+        fvec = lambda ids, W: np.concatenate([np.zeros((1, len(RAW))), np.cumsum(W[ids], 0)])  # the first 0..size summed
         # you pick first (as in trade()): theirs after your first j pickups, [j, theirs]. Market: any free agent is worth
         # spot, as many as there are
         mine_fa, j = self.best_fa(size, punt=punt), np.arange(size + 1)
-        (fa_me, fa_me_ids), fs = fills(punt), [fills((), mine_fa[:i]) for i in j]
-        fa, fa_ids = np.stack([f for f, _ in fs]), np.stack([x for _, x in fs])
+        fa_me_ids, fa_ids = fills(punt), np.stack([fills((), mine_fa[:i]) for i in j])
+        R_me = self._rows(me)  # M31: what comes your way counts at your cover rate, what goes theirs at theirs
+        fa_me = fvec(fa_me_ids, self._arrs(me)[0])
         fam_me, fam = np.minimum(j, len(self.fa)) * self.spot, np.minimum(j[None], np.maximum(len(self.fa) - j[:, None], 0)) * self.spot
 
         roster, il_me = self.rosters[me], self.il[me]
         mine = combos(roster, give, vm)
         if not mine:  # everyone you have is locked (or outside=)
             return []
-        GV, GH, gn, ga, gp, gseen, gmk = stack(mine, il_me)
-        g_hurt, g_cut, g_ids = parked(mine)
+        gn, ga, gp, gseen, gmk = stack(mine, il_me)
+        GH, (g_hurt, _, g_ids) = vsum(mine, R_me, il_me), parked(mine, R_me)
         (rest_g, park_g), ok_g = side(me, mine), pad(healthy(mine), size)
-        now_me = self._return(np.r_[self._ids(self._playing(roster)), self._open(me, self._room(me))].astype(int), self._ids(il_me))
-        my_rest = low([[k for k in roster if k not in c and k not in il_me] for c in mine], self._contrib(me, roster, punt))
+        now_me = self._return(np.r_[self._ids(self._playing(roster)), self._open(me, self._room(me))].astype(int), self._ids(il_me), team=me)
+        my_rest = low([[k for k in roster if k not in c and k not in il_me] for c in mine], self._contrib(me, roster, punt), R_me)
         I = np.arange(len(mine))[:, None]
         before = self.outlook(me, punt=punt)
         g0 = c[2] if (c := self._il_cut(punt)) else 0.0  # B13, as in trade()
@@ -3474,7 +3715,7 @@ class League:
             ids = lambda cs, skip=(): pad([[k for k in c if k not in skip] for c in cs], size)
             gv_ids, gh_ids = ids(mine), ids(mine, il_me)
             now_ids = lambda t, ks: (np.r_[self._ids(self._playing(ks)), self._open(t, self._room(t))].astype(int), self._ids(self.il[t]))
-            v_me = [self.vec(roster, team=me, wk=w) - self._return(*now_ids(me, roster), wk=w) for w in WK]
+            v_me = [self.vec(roster, team=me, wk=w) - self._return(*now_ids(me, roster), wk=w, team=me) for w in WK]
             po0 = float(self._po_score(np.stack([self.vec(roster, team=me, wk=w) for w in WK])))
             msk = lambda n: (np.arange(size) < n[:, None])[..., None]
         out = []
@@ -3485,9 +3726,11 @@ class League:
             theirs = combos(keys, get, vg, hurt)
             if not theirs:
                 continue
-            il_t, J = self.il[t], np.arange(len(theirs))[None]
-            RV, RH, rn, ra, rp, rseen, rmk = stack(theirs, il_t)
-            r_hurt, r_cut, r_ids = parked(theirs)
+            il_t, J, R_t = self.il[t], np.arange(len(theirs))[None], self._rows(t)
+            rn, ra, rp, rseen, rmk = stack(theirs, il_t)
+            RV, RH, GV, g_cut = vsum(theirs, R_me), vsum(theirs, R_t, il_t), vsum(mine, R_t), parked(mine, R_t)[1]
+            fa = np.stack([fvec(x, self._arrs(t)[0]) for x in fa_ids])
+            r_hurt, r_cut, r_ids = parked(theirs, R_me)
             (rest_r, park_r), ok_r = side(t, theirs), pad(healthy(theirs), size)
             c_in = self._contrib(me, {k for c in theirs for k in c}, punt)  # what their players would add for you
             c_t = self._contrib(t, set(keys) | {k for c in mine for k in c})
@@ -3500,15 +3743,15 @@ class League:
             n_t = np.where(n_t0 > 0, np.maximum(n_t0 - self._room(t), 0), n_t0)
             took_me, took_t = np.clip(n_me0, 0, self._room(me)), np.clip(n_t0, 0, self._room(t))  # open spots filled
             filled = took_t[..., None] * self.level  # what their open spots held (vec())
-            my_drop, my_drop_m, my_cut, my_who = drops(my_rest, low(healthy(theirs), c_in), n_me, "B")
+            my_drop, my_drop_m, my_cut, my_who = drops(my_rest, low(healthy(theirs), c_in, R_me), n_me, "B")
             their_drop, their_drop_m, their_cut, their_who = drops(
-                low(healthy(mine), c_t), low([[k for k in keys if k not in c and k not in il_t] for c in theirs], c_t), n_t, "A")
+                low(healthy(mine), c_t, R_t), low([[k for k in keys if k not in c and k not in il_t] for c in theirs], c_t, R_t), n_t, "A")
             adds = np.clip(-n_me, 0, size), np.clip(-n_t, 0, size)  # open spots each side fills
             back_me = returns(rest_g[:, None], park_g[:, None], ok_r[None], r_ids[None], to_me, my_who, fa_me_ids, adds[0],
                               me, self._room(me) - took_me)
             back_t = returns(rest_r[None], park_r[None], ok_g[:, None], g_ids[:, None], to_t, their_who, fa_ids[adds[0]],
                              adds[1], t, self._room(t) - took_t)
-            now_t = self._return(np.r_[self._ids(self._playing(keys)), self._open(t, self._room(t))].astype(int), self._ids(il_t))
+            now_t = self._return(np.r_[self._ids(self._playing(keys)), self._open(t, self._room(t))].astype(int), self._ids(il_t), team=t)
             me_after = self.vecs[me] - now_me - GH[:, None] + RV[None] - r_cut[J, to_me] - my_drop + fa_me[adds[0]] + back_me
             them_after = (self.vecs[t] - now_t - RH[None] + GV[:, None] - g_cut[I, to_t] - their_drop + fa[adds] + back_t
                           - filled)
@@ -3552,16 +3795,16 @@ class League:
             G, R = np.nonzero(ok)  # fair, easy: both gain; finesse, hard: likelier to be accepted, then your gain
             if title and len(G):  # M30: both sides' totals in each playoff week after the deal, as me_after /
                 # them_after are built on the average week, for the deals that clear (the playoff-week score)
-                rv_ids, rh_ids, v_t = ids(theirs), ids(theirs, il_t), [self.vec(keys, team=t, wk=w) - self._return(*now_ids(t, keys), wk=w) for w in WK]
+                rv_ids, rh_ids, v_t = ids(theirs), ids(theirs, il_t), [self.vec(keys, team=t, wk=w) - self._return(*now_ids(t, keys), wk=w, team=t) for w in WK]
                 a0, a1, tm, tt, mw, tw = adds[0][G, R], adds[1][G, R], to_me[G, R], to_t[G, R], my_who[G, R], their_who[G, R]
                 pm, pt = [], []
                 for w, vm_, vt_ in zip(WK, v_me, v_t):
-                    W0 = w[0]
+                    W0, W1 = self._arrs(me, w)[0], self._arrs(t, w)[0]  # each side at its cover rate (M31)
                     pm.append(vm_ - W0[gh_ids[G]].sum(1) + W0[rv_ids[R]].sum(1) - (W0[r_ids[R]] * msk(tm)).sum(1) - W0[mw].sum(1)
                               + (W0[fa_me_ids] * msk(a0)).sum(1)
                               + returns(rest_g[G], park_g[G], ok_r[R], r_ids[R], tm, mw, fa_me_ids, a0, me, self._room(me) - took_me[G, R], w))
-                    pt.append(vt_ - W0[rh_ids[R]].sum(1) + W0[gv_ids[G]].sum(1) - (W0[g_ids[G]] * msk(tt)).sum(1) - W0[tw].sum(1)
-                              + (W0[fa_ids[a0]] * msk(a1)).sum(1) - took_t[G, R][:, None] * W0[nobody + 1]
+                    pt.append(vt_ - W1[rh_ids[R]].sum(1) + W1[gv_ids[G]].sum(1) - (W1[g_ids[G]] * msk(tt)).sum(1) - W1[tw].sum(1)
+                              + (W1[fa_ids[a0]] * msk(a1)).sum(1) - took_t[G, R][:, None] * W1[nobody + 1]
                               + returns(rest_r[R], park_r[R], ok_g[G], g_ids[G], tt, tw, fa_ids[a0], a1, t, self._room(t) - took_t[G, R], w))
                 ps = 100 * (self._po_score(np.stack(pm, 1), t, np.stack(pt, 1)) - po0)
                 up = ps > 0  # only deals that help in the playoff weeks
@@ -3663,7 +3906,9 @@ class League:
                 "odds": {c: round(p, 3) for c, p in o["odds"].items()}, "win": round(o["win"], 3),
                 "rank": st[self.me]["rank"], "standings": st, "playoffs": self.playoffs,
                 "punt_suggestions": self.build(self.me), "builds": {t: self.build(t) for t in self.rosters},
-                "strengths": sorted(o["odds"], key=lambda c: -o["odds"][c])[:3], "cheap": self.cheapest()}
+                "strengths": sorted(o["odds"], key=lambda c: -o["odds"][c])[:3], "cheap": self.cheapest(),
+                "cover": {t: {"rate": round(c["f"], 3), "covered": c["covered"], "games": c["games"]}  # M31
+                          for t, c in self.cover.items()}}
 
     def cheapest(self):
         """Categories where one more player-z (a week of games) raises your odds most, averaged over the league: where a
@@ -3927,7 +4172,8 @@ class League:
         offk = [k for k in roster if k in il]
         pk, parks = np.array([self._stash(a, offk) for a in adds]), np.array([k == PARK for k in drops])
         V = self.vec(roster, il, team)  # an add into an open spot replaces what it held
-        D = np.stack([np.zeros(len(RAW)) if k == PARK else self.rows[k] if k else self._wk[spot] for k in drops])
+        W, R = self._arrs(team)[0], self._rows(team)  # at the team's cover rate (M31)
+        D = np.stack([np.zeros(len(RAW)) if k == PARK else R[k] if k else W[spot] for k in drops])
         # who his parked players push out on their return (an open spot first) moves with the swap
         on = np.r_[self._ids(act), self._open(team, self.roster_n - len(act))].astype(int)
         off = self._ids(offk)
@@ -3938,12 +4184,12 @@ class League:
         S = np.concatenate([np.broadcast_to(S, (len(adds), *S.shape)), last[..., None]], -1)
         Q = np.concatenate([np.broadcast_to(off, S.shape[:2] + off.shape),
                             np.where(pk, self._ids(adds), nobody)[:, None, None].repeat(len(drops), 1)], -1)
-        back = self._return(S, Q) - self._return(on, off)
+        back = self._return(S, Q, team=team) - self._return(on, off, team=team)
         _, O = self._others(team)
         idx = [self.cats.index(c) for c in cats]
         score = (lambda p: p[..., idx].mean(-1)) if idx else self._score
         win = lambda X: score(self._concede(cat_probs(X[..., None, :], O, self.cats), punt)).mean(-1)
-        g = 100 * (win(V - D[None] + self._wk[last] + back) - win(V))
+        g = 100 * (win(V - D[None] + W[last] + back) - win(V))
         return np.where(parks[None] == pk[:, None], g, -np.inf)
 
     def free_moves(self, punt=(), keep=(), team=None):
@@ -4046,8 +4292,10 @@ class League:
         # Q35: a pending claim spends an add in the week it clears (Yahoo counts it then); yours only
         claims = sum(start <= c <= self.week_end for _, c in self._claims.values()) if team == self.me else 0
         used = max(counted, listed or 0) + claims
+        order = self.snap.get("waiver_order") or []  # A9d #10: a claim goes to the team highest on it (rolling list)
         return {"used": used, "max": cap, "left": max(cap - used, 0), "counted": counted, "listed": listed, "claims": claims,
-                "week_start": start, "resets": (date.fromisoformat(self.week_end) + timedelta(1)).isoformat()}
+                "week_start": start, "resets": (date.fromisoformat(self.week_end) + timedelta(1)).isoformat(),
+                "priority": order.index(team) + 1 if team in order else None}
 
     @staticmethod
     def _can_add(days, first, block):
@@ -4074,13 +4322,14 @@ class League:
         return d if d >= frm else None
 
     def _claim_note(self, a, block):
-        """Q35, for a plan move or stream adding a: {claim: the day it clears, submit_by: the last day Yahoo takes it}
-        when a is on waivers and a block (one of yours healthy in an IL slot) starts by the day it clears; {} otherwise.
-        Put it in by then: once he's healthy in the slot no new claim goes in until he's moved."""
+        """For a plan move or stream adding a: {claim: the day it clears} when a is on waivers (A9d #10: a claim, which
+        a team ahead in the waiver order can take first, adds()' `priority`; {} for a free agent), plus Q35's
+        submit_by, the last day Yahoo takes it, when a block (one of yours healthy in an IL slot) starts by the day it
+        clears. Put it in by then: once he's healthy in the slot no new claim goes in until he's moved."""
         c = self._clears(a).get(a)
-        if not c or c <= self.today or not block or min(block) > c:
+        if not c or c <= self.today:
             return {}
-        return {"claim": c, "submit_by": self._submit_by(c, block)}
+        return {"claim": c, **({"submit_by": self._submit_by(c, block)} if block and min(block) <= c else {})}
 
     def _claim_block(self, a, block, frm=None):
         """Q35: `block` as it stands for adding a: the day his claim clears is open when the claim can go in before it
@@ -4262,19 +4511,19 @@ class League:
         out = [(k0, s0, u0, mw["block"], None)]
         if len(mw["held"]) == 1 and not self._drop_pick(punt):
             h = mw["held"][0]
-            q, on = h["player"], self._back_day(h["player"])
+            q, on, off = h["player"], self._back_day(h["player"]), self._tag_off(h["player"])
             kb, sb, ub = [k for k in k0 if k != q], {k: v for k, v in s0.items() if k != q}, dict(u0)
             if not h["parked"]:
                 ub.pop(h["cut"], None)
             cut, ev = (self._il_cut(punt) or ((), ()))[1], self.effective(punt)
             cuts = [k for k in self._playing(self.rosters[self.me]) if k in cut]
             if not h["parked"]:
-                out.append((kb, sb, ub, frozenset(span(on, self.week_end)), {"player": q, "parked": True}))
+                out.append((kb, sb, ub, frozenset(span(off, self.week_end)), {"player": q, "parked": True}))
             for d in span(on, self.week_end):
                 if d != h["day"] or h["parked"]:
                     c = min(cuts, key=lambda k: (len(self.game_days(k, self.week_end, d)), ev[k]))
                     out.append(([*kb, q], {**sb, q: d}, {**ub, c: max(shift(d, -1), shift(self._move_day([c]), -1))},
-                                frozenset(span(on, shift(d, -1))), {"player": q, "day": d, "cut": c}))
+                                frozenset(span(off, shift(d, -1))), {"player": q, "day": d, "cut": c}))
         self._dropc[key] = out
         return out
 
@@ -5124,7 +5373,8 @@ class League:
         decide: your players listed probable / questionable / doubtful (M16) or day-to-day with a game today;
         moves: the plan's moves for today, adds: adds left; night (once a game tips): each side's live totals so far
         against the night's expected (every starter tonight at his chance to play), by category;
-        days: each day left, games each side starts that day, the expected running totals, score and win chance if the
+        days: each day left, games each side starts that day (`players`: [yours, theirs], who has a game, starters
+        first, `add` a free agent their open spot is streamed with, M20), the expected running totals, score and win chance if the
         week ended after it, so the last row is This week's headline. week: this_week()'s output for the same opp,
         punt, keep and weights when the caller has it (the page's /api/week), else computed. None in a points league
         or without a schedule.
@@ -5187,12 +5437,20 @@ class League:
         sides = {t: lg._week_side(t, punt) for t in (me, opp)}
         dates = sorted({d for ks, st, un in sides.values() for d in lg._days(ks, lg.week_end, st, un)})
         rows, prev = [], {t: -len(lg._held(ks)) for t, (ks, _, _) in sides.items()}  # tonight's games include tipped ones
+        full = {t: lg._days(ks, lg.week_end, st, un) for t, (ks, st, un) in sides.items()}
+        fa = set(self.fa)
+
+        def who(t, d):  # that day's players with a game: starters first (the Games count), then who sits; add = an M20 stream
+            ks = [k for k in full[t].get(d, ()) if not (d == d0 and self._locked(k))]
+            on = set(lg._lineup(full[t].get(d, [])))
+            return [{"name": name(k), "nba": self.nba.get(k), "start": k in on, **({"add": True} if k in fa else {})}
+                    for k in sorted(ks, key=lambda k: k not in on)]
         for d in dates:
             cut = {t: (ks, st, {k: min(un.get(k, d), d) for k in ks}) for t, (ks, st, un) in sides.items()}
             v = {t: lg.week_vec(*x) * lg._habit(t) for t, x in cut.items()}
             n = {t: sum(lg.starts(*x).values()) for t, x in cut.items()}
             p = cat_probs(v[me], v[opp], self.cats, so_far[me], so_far[opp])
-            rows.append({"date": d, "games": [n[me] - prev[me], n[opp] - prev[opp]],
+            rows.append({"date": d, "games": [n[me] - prev[me], n[opp] - prev[opp]], "players": [who(me, d), who(opp, d)],
                          "score": [round(float(p.sum()), 1), round(len(self.cats) - float(p.sum()), 1)],
                          "win": round(100 * float(match_prob(p, self.cats, WEEK_LOAD)), 1),
                          "cats": {c: [total(so_far[me] + v[me], c), total(so_far[opp] + v[opp], c), round(100 * float(x), 1)]
@@ -5218,6 +5476,13 @@ class League:
             if c["clears"] > self.today and (a := self.find(c["add"], strict=False)) in self.rosters.get(self.me, ()):
                 out[a] = (c.get("drop") and self.find(c["drop"], strict=False), c["clears"])
         return out
+
+    def no_streams(self):
+        """M20 off (Martin, Nov 28: "cant i select whether they stream or not"): the league with no other team's open
+        spot streamed this week, so This week counts only the players they have."""
+        lg = self._copy({}, self.fa)
+        lg.streams = False
+        return lg
 
     def _no_claims(self):
         """Q38 (Martin, Nov 25: "im porbably not ognna get the ja morant anyway ... why cant i js see the reuglar stream
@@ -5780,7 +6045,8 @@ class League:
         pool, n = act + back, len(act) + self._room(me)
         if not back or len(pool) <= n:
             return None
-        W = np.stack([self._cr[self._ix[k]] / self.back[k] if k in back else self.rows[k] for k in pool])  # healthy weeks
+        (_, _, C), R = self._arrs(me), self._rows(me)  # at your cover rate (M31)
+        W = np.stack([C[self._ix[k]] / self.back[k] if k in back else R[k] for k in pool])  # healthy weeks
         keep = np.array(list(itertools.combinations(range(len(pool)), n)))
         _, O = self._others(me)
         win = 100 * self._score(self._concede(cat_probs(W[keep].sum(1)[:, None], O[None], self.cats), punt)).mean(-1)
@@ -5816,8 +6082,9 @@ class League:
         slot), and never a suspension. One whose game today has tipped off is locked for the day, so he's parked from
         tomorrow: the add into his spot waits for it (_fills; Martin, Nov 25: LaMelo hurt in tonight's game, "if lamelo
         is out for the week???? then i can add smo no?", was left in his spot all week)."""
-        me = self.me
-        hurt = [k for k in self._playing(self.rosters[me]) if self.meta.get(k, {}).get("status") in OUT - {"SUSP"}]
+        me, offered = self.me, {self.find(n, strict=False) for n in self.offered}
+        hurt = [k for k in self._playing(self.rosters[me]) if self.meta.get(k, {}).get("status") in OUT - {"SUSP"}
+                and k not in offered]
         hurt.sort(key=lambda k: self.inj.get(k, {}).get("return") or SEASON_OFF, reverse=True)
         return hurt[:max(self.il_n - len(self.il[me]), 0)]
 
@@ -6028,7 +6295,7 @@ class League:
             m, q = max(self.roster_n, *map(len, on)), max(1, *map(len, off))
             S = np.array([[*self._ids(o), *self._open(me, self.roster_n - len(o))] + [nobody] * (m - max(len(o), self.roster_n)) for o in on])
             Q = np.array([[*self._ids(f)] + [nobody] * (q - len(f)) for f in off])
-            W = self._wk[S].sum(1) + self._return(S, Q)
+            W = self._arrs(me)[0][S].sum(1) + self._return(S, Q, team=me)
             return 100 * self._score(self._concede(cat_probs(W[:, None], O[None], self.cats), punt)).mean(-1)
         S = season(rosters) if cands else []
         fa = self.best_fa(1, skip=cands, punt=punt) if stuck and cands else []
@@ -6174,6 +6441,8 @@ def load(path=DATA / "league.json", refetch=(), what=None, made=None):
         hours = min(hours, 0.5)
         logs = gamelogs(CUR, hours)
     inj = injuries("injuries" in refetch)
+    fp = fantasypros().get("players")  # P1: blended only while the copy is at most FP_STALE days old
+    fp = fp if (t := mtime(DATA / "fp_ros.json")) and time.time() - t < FP_STALE * 86400 else None
     raw = positions(json.loads(Path(path).read_text(encoding="utf-8")))
     snap, notes, shown = moved(claimed(raw), made)
     days = lineup_days()
@@ -6182,7 +6451,9 @@ def load(path=DATA / "league.json", refetch=(), what=None, made=None):
     lg = League(snap, cur=fetch(CUR, max_age_hours=hours), sched=schedule(), opps=opponents(),
                 inj=inj, logs=logs, proj=espn(), news=news, live=live, inj_at=mtime(DATA / "injuries.json"), what=what,
                 habit=habits(days, logs, snap["settings"].get("slots"), _keys_of(snap),
-                             (date.today() - timedelta(1)).isoformat()))
+                             (date.today() - timedelta(1)).isoformat()),
+                cover=covers(days, logs, snap["settings"], _keys_of(snap), (date.today() - timedelta(1)).isoformat()),
+                fpros=fp)
     lg.moves = notes
     lg.checked = lg.checks(raw, days)
     log_checks(lg)
@@ -6297,8 +6568,8 @@ def _replay_data(at):
 def replay(path, end=None, bank=False):
     """The league as the app stood at snapshot file `path` (backtest.py league's replay, Nov 9): its rosters and
     totals, box scores before its `from`, the day before's last injury feed (data/injuries_<day>.json: a day's archive
-    keeps its last copy, after the pull), ESPN's projections from that day or before; no live scores, news, what-ifs or
-    saved moves. end: the week counted through that day only (backtest.py league's last snapshot). bank (Q33's final):
+    keeps its last copy, after the pull), ESPN's projections from that day or before, FantasyPros' (P1) from the
+    FP_STALE days up to it; no live scores, news, what-ifs or saved moves. end: the week counted through that day only (backtest.py league's last snapshot). bank (Q33's final):
     the box scores through `end` banked on its totals instead (_so_far(): each day's starters by _counted()), as of the
     next morning."""
     import yahoo
@@ -6316,13 +6587,16 @@ def replay(path, end=None, bank=False):
                                   GP=("GAME_ID", "count"), **{c: (c, "mean") for c in ["MIN"] + RAW})
     inj = DATA / f"injuries_{day(d, -1)}.json"
     ps = sorted(x for x in DATA.glob("projections_20??-??-??.json") if x.name[-15:-5] <= d)
+    fs = [x for x in DATA.glob("fp_ros_20??-??-??.json") if day(d, -FP_STALE) <= x.name[-15:-5] <= d]  # P1, as load()
     if end:
         snap["matchup"] = {**snap.get("matchup", {}), "week_end": day(end, 1) if bank else end}
     return League(snap, base, cur, sched, json.loads(inj.read_text(encoding="utf-8")) if inj.exists() else {},
                   today=date.fromisoformat(day(end, 1) if bank else d),
                   logs=logs[logs.GAME_DATE <= pd.Timestamp(end)] if bank else past,
                   proj=json.loads(ps[-1].read_text(encoding="utf-8")) if ps else {}, opps=opps,
-                  habit=habits(lineup_days(), past, snap["settings"].get("slots"), _keys_of(snap), day(d, -1)))
+                  habit=habits(lineup_days(), past, snap["settings"].get("slots"), _keys_of(snap), day(d, -1)),
+                  cover=covers(lineup_days(), past, snap["settings"], _keys_of(snap), day(d, -1)),
+                  fpros=json.loads(max(fs).read_text(encoding="utf-8")).get("players") if fs else None)
 
 
 LINEUPS = DATA / "yahoo_lineups.json"  # every team's lineup on each past day, yahoo.lineups() (Y5)
@@ -6377,10 +6651,65 @@ def habits(days, logs, slots, rosters=None, until=None, k=HABIT_K):
     if not (e := sum(b for b, _, _ in got.values()) / max(sum(i for _, i, _ in got.values()), 1)):
         return {}
     out = {t: {"f": (b + k * e) / (i + k) / e, "eff": b / max(i, 1), "league": e, "days": n} for t, (b, i, n) in got.items()}
-    if rosters:
-        names = {u: {norm(p[0]) for p in ps} for u, ps in days[last].items()}
-        out = {t: out[u] for t, ks in rosters.items() if (u := max(names, key=lambda u: len(names[u] & set(ks)))) in out}
-    return out
+    return _by_roster(out, days, last, rosters)
+
+
+def _by_roster(out, days, last, rosters):
+    """habits()' and covers()' {lineup team: x} keyed by the league's names: the lineup team sharing the most players
+    with each roster ({team: keys}) on day `last`. As it is without rosters."""
+    if not rosters or not out:
+        return out
+    names = {u: {norm(p[0]) for p in ps} for u, ps in days[last].items()}
+    return {t: out[u] for t, ks in rosters.items() if (u := max(names, key=lambda u: len(names[u] & set(ks)))) in out}
+
+
+def missed(days, logs, settings, until=None):
+    """M31: every game a rostered player missed on Yahoo's daily lineups (days: lineup_days()), as `backtest.py fill`
+    counted them on the snapshot days (Nov 16): his NBA team played that day (his team in the box scores), he didn't,
+    and he'd played before this season (one parked before his first game is counted exactly: vec()). Covered when he's
+    in an IL slot with the active spots full (his replacement plays), or in an active slot on a day the team's active
+    players who played fill the starting slots (the lineup was full anyway). logs: box scores (gamelogs()); settings:
+    the league's (roster, slots); until: the last day counted.
+    ponytail: positions aren't checked for the full lineup; the replacement is taken to be waiver level
+    -> DataFrame (day, team, run: his n-th straight missed game, il, full, covered)"""
+    cols = ["day", "team", "run", "il", "full", "covered"]
+    if not days or logs is None or not len(logs):
+        return pd.DataFrame(columns=cols)
+    g = logs.assign(d=logs.GAME_DATE.dt.strftime("%Y-%m-%d"))
+    team_days, played = g.groupby("TEAM_ABBREVIATION").d.apply(set).to_dict(), g.groupby("key").d.apply(set).to_dict()
+    team_of, last = g.sort_values("d").groupby("key").TEAM_ABBREVIATION.last().to_dict(), g.d.max()
+    spots, starters = settings.get("roster", 13), len(settings.get("slots") or ()) or settings.get("starters", 10)
+    rows = []
+    for d, teams in sorted(days.items()):
+        if d > last or until and d > until:
+            continue
+        for t, ps in teams.items():
+            act = [norm(n) for n, _, _, s in ps if s not in IL_SLOTS]
+            full = sum(d in played.get(k, ()) for k in act) >= starters
+            for n, nba, _, s in ps:
+                k = norm(n)
+                nba, before = team_of.get(k) or nba, [y for y in played.get(k, ()) if y < d]
+                if d in team_days.get(nba, ()) and d not in played.get(k, ()) and before:
+                    il = s in IL_SLOTS
+                    rows.append((d, t, sum(max(before) < y <= d for y in team_days[nba]), il and len(act) >= spots,
+                                 not il and full))
+    m = pd.DataFrame(rows, columns=cols[:-1])
+    return m.assign(covered=m.il | m.full)
+
+
+def covers(days, logs, settings, rosters=None, until=None, k=COVER_K):
+    """M31 (Nov 26): each team's own cover rate for missed games, for its season numbers (_arrs()): the share of its
+    missed games covered (missed()), shrunk toward FILL by k games. Measured on Yahoo's daily lineups Oct 23-Nov 25
+    (python backtest.py fill): 432 missed games, 0.47 covered league-wide; predicting each team's later games from its
+    earlier ones (split every day Nov 1-18) the shrunk rate's squared error is 27% under one rate for every team (k 15-25
+    best). Nov 26: Mathmagicians 0.25 (6 of 44) to fatty zhou 0.71 (20 of 22). rosters / until as habits().
+    -> {team: {f: rate, covered, games}}"""
+    m = missed(days, logs, settings, until)
+    if not len(m):
+        return {}
+    by = m.groupby("team").covered.agg(["sum", "size"])
+    out = {t: {"f": (int(c) + k * FILL) / (int(n) + k), "covered": int(c), "games": int(n)} for t, (c, n) in by.iterrows()}
+    return _by_roster(out, days, max(d for d in days if d <= m.day.max()), rosters)
 
 
 def history_rows(path=None):
@@ -6561,6 +6890,7 @@ def main():
     ap.add_argument("--day", help="move: the day this week to make it, YYYY-MM-DD (default: its best day)")
     ap.add_argument("--no-free", action="store_true", help="trade, search: on today's roster, not after your waiver moves")
     ap.add_argument("--their-free", action="store_true", help="trade, search: the other team after its waiver moves too")
+    ap.add_argument("--no-streams", action="store_true", help="week, today, lineup: other teams don't stream their open spots this week (M20 off)")
     ap.add_argument("--healthy-fa", action="store_true", help="injured free agents off waivers (Waivers' Healthy only)")
     ap.add_argument("--text", default="", help="note: what to write down for Claude Code (none: list the open notes)")
     ap.add_argument("--close", type=int, help="note: close open note N (1 = the first listed), with --text as the reason")
@@ -6593,6 +6923,7 @@ def main():
         moves(undo=a.undo)
     lg, punt = load(what=whatif(), made=moves()), punts(a.punt)
     lg = lg.healthy_fa() if a.healthy_fa else lg
+    lg = lg.no_streams() if a.no_streams else lg
     if a.week and a.cmd in ("week", "move"):  # a later week (the AI GM's Nov 13 note): the schedule-week projection
         a.cmd = "ahead"
     out = {"team": lambda: {**lg.profile(), "roster": lg.team_roster(lg.me, punt), "il_plan": lg.il_plan(punt)},

@@ -20,7 +20,7 @@ import model
 import yahoo
 
 ROOT = Path(__file__).parent
-PORT = 8765
+PORT = int(os.environ.get("PORT", 8765))  # the revamp copy (.worktrees/revamp) runs on 8766
 load_dotenv(ROOT / ".env")
 # every league here is on the saved what-ifs (Q27) and plan picks (Q30)
 load = lambda refetch=(): model.load(refetch=refetch, what=model.whatif(), made=model.moves())
@@ -337,6 +337,7 @@ def api(path, q, body):
             remember(matchup=lg.matchup)
             fl = lg.healthy_fa() if fl is not lg else lg  # the copy was made before the new opponent
         keep, wts, fl = body.get("keep") or (), body.get("weights") or None, fl.without(body.get("skip") or ())  # skip: taken off waivers
+        fl = fl.no_streams() if body.get("no_streams") else fl  # M20 off: they don't stream their open spot
         w = fl.this_week(punt=punt, keep=keep, weights=wts, cats=body.get("cats") or (), choose=body.get("choose") or None,  # Healthy only: no injured free agent as a stream (audit #15); keep: never dropped
                          deep=bool(body.get("deep")), adds=None if body.get("adds") in (None, "") else int(body["adds"]),  # B20: the deep search; how many adds to use
                          pool=body.get("pool"),  # B21: who streams may drop, picked on the page (null: the model's 3)
