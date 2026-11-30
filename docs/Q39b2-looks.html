@@ -1,0 +1,315 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Q39b2 looks · Fantasy GM</title>
+<style>
+/* Q39b2 sketch: the Matchup room (layout A) in two looks. Look 1 = today's tokens cleaned up; Look 2 = the same plus
+   colour that does a job. Base rules are Look 1; everything under .look2 is the colour layer. Throwaway, not the app. */
+:root {
+  --bg: oklch(97.4% 0.004 260); --panel: oklch(100% 0 0); --panel-2: oklch(98.6% 0.003 260);
+  --line: oklch(91.5% 0.006 260); --line-soft: oklch(94.5% 0.005 260); --line-strong: oklch(85% 0.008 260);
+  --text: oklch(23% 0.016 260); --muted: oklch(49% 0.016 260); --faint: oklch(55% 0.012 260);
+  --accent: oklch(51% 0.19 268); --accent-hover: oklch(46% 0.19 268); --accent-soft: oklch(95.5% 0.028 268); --accent-ink: oklch(40% 0.17 268);
+  --pos: oklch(66% 0.15 152); --neg: oklch(63% 0.19 24); --pos-ink: oklch(42% 0.12 152); --neg-ink: oklch(47% 0.17 24);
+  --warn: oklch(76% 0.14 75); --warn-soft: oklch(95% 0.05 85); --warn-ink: oklch(45% 0.1 70);
+  --shadow: 0 1px 2px oklch(30% 0.02 260 / 0.06), 0 4px 12px oklch(30% 0.02 260 / 0.05);
+  /* room hue ramp (Look 2): one L/C per role, the hue from each room's --h */
+  --room-l: 55%; --room-c: 0.15; --room-soft-l: 95.5%; --room-soft-c: 0.035; --room-ink-l: 41%; --room-ink-c: 0.14;
+  color-scheme: light;
+}
+.dark {
+  --bg: oklch(17.5% 0.008 260); --panel: oklch(21% 0.009 260); --panel-2: oklch(23.5% 0.01 260);
+  --line: oklch(29% 0.01 260); --line-soft: oklch(25.5% 0.01 260); --line-strong: oklch(36% 0.012 260);
+  --text: oklch(93% 0.006 260); --muted: oklch(72% 0.012 260); --faint: oklch(64% 0.012 260);
+  --accent: oklch(66% 0.17 268); --accent-hover: oklch(72% 0.15 268); --accent-soft: oklch(30% 0.06 268); --accent-ink: oklch(82% 0.1 268);
+  --pos: oklch(62% 0.14 152); --neg: oklch(60% 0.17 24); --pos-ink: oklch(80% 0.12 152); --neg-ink: oklch(78% 0.13 24);
+  --warn: oklch(72% 0.13 75); --warn-soft: oklch(30% 0.05 80); --warn-ink: oklch(85% 0.09 80);
+  --shadow: 0 1px 2px oklch(0% 0 0 / 0.3), 0 6px 16px oklch(0% 0 0 / 0.25);
+  --room-l: 72%; --room-c: 0.13; --room-soft-l: 30%; --room-soft-c: 0.06; --room-ink-l: 85%; --room-ink-c: 0.09;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: var(--bg); color: var(--text); font: 14px/1.45 "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", sans-serif;
+  font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; }
+::selection { background: var(--accent-soft); color: var(--accent-ink); }
+* { scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+button, input { font: inherit; color: inherit; }
+svg.i { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+
+/* sketch chrome */
+.sk-bar { position: relative; z-index: 50; display: flex; gap: 14px; align-items: center; flex-wrap: wrap; padding: 10px 20px; background: oklch(23% 0.016 260); color: oklch(97% 0 0); font-size: 13px; }
+.sk-bar .seg button { color: inherit; background: transparent; border-color: oklch(45% 0.01 260); }
+.sk-bar .seg { border-color: oklch(45% 0.01 260); }
+.sk-bar .seg button[aria-pressed="true"] { background: oklch(97% 0 0); color: oklch(23% 0.016 260); }
+.sk-bar p { margin: 0; opacity: .8; flex: 1; min-width: 260px; }
+#stage { display: grid; }
+#stage.both { grid-template-columns: 1fr 1fr; }
+#stage.both .pane { zoom: .5; min-width: 0; overflow: hidden; border-right: 1px solid var(--line-strong); }
+.pane-l { position: sticky; top: 0; z-index: 6; padding: 6px 16px; font-size: 13px; font-weight: 650; background: var(--text); color: var(--bg); display: none; }
+#stage.both .pane-l { display: block; }
+
+/* ---------- Look 1: the clean base ---------- */
+.app { display: grid; grid-template-columns: 208px minmax(0, 1fr); min-height: 100vh; background: var(--bg); color: var(--text); }
+.side { background: var(--panel-2); border-right: 1px solid var(--line); padding: 16px 10px; position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column; gap: 2px; }
+.brand { display: flex; align-items: center; gap: 9px; padding: 4px 10px 20px; font-weight: 650; font-size: 15px; }
+.brand-mark { width: 24px; height: 24px; border-radius: 7px; background: var(--accent); color: white; display: grid; place-items: center; }
+.brand-mark svg { width: 15px; height: 15px; stroke-width: 2; }
+.nav { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 6px; border: 0; background: none; text-align: left; color: var(--muted); cursor: pointer; font-weight: 500; transition: background .15s, color .15s; }
+.nav:hover { background: var(--line-soft); color: var(--text); }
+.nav[aria-current="page"] { background: var(--accent-soft); color: var(--accent-ink); font-weight: 600; }
+.nav kbd { margin-left: auto; font: 11px/1 inherit; color: var(--faint); }
+.nav-sep { height: 1px; background: var(--line); margin: 8px 10px; }
+.side-foot { margin-top: auto; padding: 10px; color: var(--faint); font-size: 12px; }
+
+.main { min-width: 0; }
+.top { position: sticky; top: 0; z-index: 5; background: color-mix(in oklch, var(--bg) 92%, transparent); backdrop-filter: blur(8px); border-bottom: 1px solid var(--line); padding: 10px 32px; display: flex; align-items: center; gap: 16px; }
+.league { display: flex; flex-direction: column; line-height: 1.25; }
+.league b { font-size: 15px; font-weight: 650; }
+.league span { color: var(--muted); font-size: 12px; }
+.find { width: 260px; border: 1px solid var(--line-strong); background: var(--panel); border-radius: 6px; padding: 6px 10px; }
+.find::placeholder { color: var(--faint); }
+.punts { display: flex; align-items: center; gap: 4px; margin-left: auto; }
+.punts > span { color: var(--muted); font-size: 12px; margin: 0 4px 0 10px; }
+.chip { border: 1px solid var(--line-strong); background: var(--panel); border-radius: 999px; padding: 2px 9px; font-size: 12px; font-weight: 550; cursor: pointer; }
+.chip:hover { border-color: var(--faint); }
+.seg { display: inline-flex; border: 1px solid var(--line-strong); border-radius: 6px; overflow: hidden; }
+.seg button { border: 0; background: var(--panel); padding: 6px 12px; cursor: pointer; font-weight: 550; color: var(--muted); }
+.seg button + button { border-left: 1px solid var(--line-strong); }
+.seg button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent-ink); }
+.seg.sm button { padding: 2px 9px; font-size: 12px; }
+.btn { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line-strong); background: var(--panel); border-radius: 6px; padding: 5px 12px; font-size: 13px; font-weight: 550; cursor: pointer; white-space: nowrap; transition: background .15s, border-color .15s; }
+.btn:hover { background: var(--panel-2); border-color: var(--faint); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: white; }
+.btn.primary:hover { background: var(--accent-hover); }
+.btn.icon { padding: 6px 8px; }
+.btn.icon svg { width: 16px; height: 16px; }
+
+.content { padding: 28px 32px 48px; display: flex; flex-direction: column; gap: 24px; max-width: 1240px; }
+.head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; }
+.htitle { display: flex; align-items: center; gap: 12px; }
+h1 { font-size: 24px; font-weight: 650; margin: 0; letter-spacing: -0.015em; line-height: 1.2; }
+h2 { font-size: 15px; font-weight: 650; margin: 0; }
+.sub { color: var(--muted); margin: 4px 0 0; font-size: 13.5px; }
+.room-tile { display: none; }
+.jump { display: flex; gap: 6px; flex-wrap: wrap; margin-top: -8px; }
+.jump a { font-size: 12.5px; padding: 4px 11px; border: 1px solid var(--line); border-radius: 999px; color: var(--muted); text-decoration: none; background: var(--panel); }
+.jump a:hover { color: var(--text); border-color: var(--line-strong); }
+.jump a[aria-current="true"] { color: var(--accent-ink); border-color: var(--accent); background: var(--accent-soft); }
+
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: var(--shadow); overflow: hidden; }
+.panel-h { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 16px 20px 12px; }
+.panel-h p { margin: 3px 0 0; color: var(--muted); font-size: 13px; }
+.panel-b { padding: 4px 20px 18px; }
+.muted { color: var(--muted); } .small { font-size: 12.5px; }
+.pos { color: var(--pos-ink); } .neg { color: var(--neg-ink); }
+
+table { width: 100%; border-collapse: collapse; }
+th { text-align: left; font-size: 12px; font-weight: 550; color: var(--muted); padding: 8px 12px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+td { padding: 9px 12px; border-bottom: 1px solid var(--line-soft); white-space: nowrap; }
+th:first-child, td:first-child { padding-left: 20px; } th:last-child, td:last-child { padding-right: 20px; }
+tr:last-child td { border-bottom: 0; }
+tbody tr:hover { background: var(--panel-2); }
+.n { text-align: right; }
+.cat { font-weight: 600; }
+.arrow { color: var(--faint); margin: 0 4px; }
+.odds { font-weight: 600; display: inline-flex; align-items: center; gap: 7px; justify-content: flex-end; }
+.dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
+.track { display: none; }
+.tag { display: inline-block; font-size: 11px; font-weight: 650; padding: 1px 6px; border-radius: 4px; background: var(--line-soft); color: var(--muted); }
+.tag.ahead { background: color-mix(in oklch, var(--pos) 16%, transparent); color: var(--pos-ink); }
+.tag.behind { background: color-mix(in oklch, var(--neg) 14%, transparent); color: var(--neg-ink); }
+.tag.chase { background: var(--line); color: var(--text); }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 20px; padding: 10px 20px; font-size: 12px; color: var(--muted); border-top: 1px solid var(--line-soft); }
+.legend b { color: var(--text); font-weight: 600; }
+
+/* the score line: one big number (win odds), the call, then three supporting numbers in a quieter row */
+.score { display: flex; align-items: center; gap: 28px; padding: 18px 20px; border-bottom: 1px solid var(--line); }
+.win { display: flex; align-items: baseline; gap: 8px; }
+.win b { font-size: 34px; font-weight: 700; letter-spacing: -0.02em; line-height: 1; }
+.win span { color: var(--muted); }
+.pill { display: inline-flex; padding: 3px 10px; border-radius: 999px; font-weight: 650; font-size: 12.5px; background: color-mix(in oklch, var(--neg) 16%, transparent); color: var(--neg-ink); }
+.facts { display: flex; gap: 28px; margin: 0 0 0 auto; }
+.facts dt { color: var(--muted); font-size: 12px; }
+.facts dd { margin: 2px 0 0; font-weight: 600; font-size: 16px; }
+.facts dd small { color: var(--muted); font-weight: 400; font-size: 12.5px; }
+.chase-line { padding: 12px 20px; font-size: 13px; color: var(--muted); border-top: 1px solid var(--line-soft); }
+.chase-line b { color: var(--text); }
+
+.days { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border-top: 1px solid var(--line-soft); border-bottom: 1px solid var(--line-soft); }
+.day { padding: 14px 20px; border: 0; border-right: 1px solid var(--line-soft); background: none; text-align: left; cursor: pointer; display: grid; grid-template-columns: 1fr auto; align-items: end; gap: 2px 12px; }
+.day:last-child { border-right: 0; }
+.day:hover { background: var(--panel-2); }
+.day[aria-pressed="true"] { background: var(--accent-soft); }
+.day .d { font-weight: 600; } .day .d span { color: var(--muted); font-weight: 400; font-size: 12.5px; margin-left: 6px; }
+.day .g { font-size: 20px; font-weight: 650; grid-row: span 2; }
+.day .g span { color: var(--muted); font-weight: 500; }
+.day .w { font-size: 12.5px; color: var(--muted); }
+.lineups { display: grid; grid-template-columns: 1fr 1fr; }
+.lineups > div { padding: 14px 20px 18px; }
+.lineups > div + div { border-left: 1px solid var(--line-soft); }
+.lineups h3 { margin: 0 0 6px; font-size: 13px; font-weight: 650; } .lineups h3 span { color: var(--muted); font-weight: 400; margin-left: 6px; }
+.lineups ul { list-style: none; margin: 0; padding: 0; columns: 2; column-gap: 20px; }
+.lineups li { padding: 3px 0; font-size: 13px; break-inside: avoid; }
+.lineups li.sits { color: var(--muted); }
+.lineups li small { color: var(--muted); font-size: 12px; margin-left: 4px; }
+.lineups .tag { margin-left: 4px; }
+
+.plan { display: flex; align-items: center; gap: 16px; padding: 4px 20px 18px; }
+.plan p { margin: 0; flex: 1; }
+.counts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.counts > div { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 20px; border-top: 1px solid var(--line-soft); }
+.counts > div:nth-child(odd) { border-right: 1px solid var(--line-soft); }
+.counts dt { font-size: 12px; color: var(--muted); } .counts dd { margin: 1px 0 0; }
+.counts .on dd { font-weight: 600; }
+.todo { list-style: none; margin: 0; padding: 0; }
+.todo li { display: grid; grid-template-columns: 112px 1fr auto; gap: 16px; align-items: center; padding: 11px 20px; border-top: 1px solid var(--line-soft); }
+.todo .when { color: var(--muted); font-size: 12.5px; }
+
+/* ---------- Look 2: the colour layer ---------- */
+.look2 .nav { --room: oklch(var(--room-l) var(--room-c) var(--h)); }
+.look2 .nav svg { color: var(--room); }
+.look2 .nav[aria-current="page"] { background: oklch(var(--room-soft-l) var(--room-soft-c) var(--h)); color: oklch(var(--room-ink-l) var(--room-ink-c) var(--h)); }
+.look2 .room-tile { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 9px; background: oklch(var(--room-soft-l) var(--room-soft-c) var(--h)); color: oklch(var(--room-ink-l) var(--room-ink-c) var(--h)); }
+.look2 .room-tile svg { width: 20px; height: 20px; }
+.look2 .jump a[aria-current="true"] { color: oklch(var(--room-ink-l) var(--room-ink-c) var(--h)); border-color: oklch(var(--room-l) var(--room-c) var(--h)); background: oklch(var(--room-soft-l) var(--room-soft-c) var(--h)); }
+.look2 .day[aria-pressed="true"] { background: oklch(var(--room-soft-l) var(--room-soft-c) var(--h)); box-shadow: inset 0 -2px 0 oklch(var(--room-l) var(--room-c) var(--h)); }
+/* the score reads as the odds: big number in its ink, solid pill */
+.look2 .win b.lo { color: var(--neg-ink); } .look2 .win b.hi { color: var(--pos-ink); }
+.look2 .pill { background: var(--neg); color: white; }
+.dark .look2 .pill { color: oklch(17.5% 0.008 260); }
+/* category odds: a bar on the odds scale, and the call as a filled tag; the chase row is the one to act on */
+.look2 .dot { display: none; }
+.look2 .track { display: inline-block; width: 72px; height: 6px; border-radius: 3px; background: var(--line-soft); overflow: hidden; }
+.look2 .track i { display: block; height: 100%; border-radius: 3px; }
+.look2 .tag.ahead { background: color-mix(in oklch, var(--pos) 26%, transparent); }
+.look2 .tag.behind { background: color-mix(in oklch, var(--neg) 22%, transparent); }
+.look2 .tag.chase { background: var(--warn); color: oklch(25% 0.06 70); }
+.look2 tr.chase td { background: color-mix(in oklch, var(--warn) 12%, transparent); }
+.look2 .chase-line b.c { color: var(--warn-ink); }
+/* day strip: who has more games, and the odds after the day, in ink */
+.look2 .day .g .more { color: var(--pos-ink); }
+.look2 .day .w b { font-weight: 650; }
+/* What this counts: a switch that's on (not the default) is highlighted, the rest stay quiet */
+.look2 .counts .on { background: var(--accent-soft); }
+.look2 .counts .on dd { color: var(--accent-ink); }
+/* Do now: tinted by urgency (before tip, now, this week); later rows stay plain */
+.look2 .todo li.u3 { background: color-mix(in oklch, var(--neg) 8%, transparent); }
+.look2 .todo li.u3 .when { color: var(--neg-ink); font-weight: 650; }
+.look2 .todo li.u2 { background: color-mix(in oklch, var(--warn) 12%, transparent); }
+.look2 .todo li.u2 .when { color: var(--warn-ink); font-weight: 650; }
+.look2 .todo li .udot { display: inline-block; }
+.udot { display: none; width: 7px; height: 7px; border-radius: 50%; margin-right: 7px; vertical-align: 1px; }
+.u3 .udot { background: var(--neg); } .u2 .udot { background: var(--warn); } .u1 .udot { background: var(--line-strong); }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<div class="sk-bar">
+  <b>Q39b2 · the look</b>
+  <div class="seg" role="group" aria-label="Look">
+    <button data-look="1">1 · Clean</button><button data-look="2">2 · Clean + colour</button><button data-look="both">Side by side</button>
+  </div>
+  <div class="seg" role="group" aria-label="Theme"><button data-theme="light">Light</button><button data-theme="dark">Dark</button></div>
+  <p id="what"></p>
+</div>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-week" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4M8 14.5h3"/></symbol>
+  <symbol id="i-wire" viewBox="0 0 24 24"><circle cx="10" cy="8" r="3.5"/><path d="M3.5 20c.6-3.6 3.2-5.5 6.5-5.5 1.3 0 2.5.3 3.5.8M18 14v6M15 17h6"/></symbol>
+  <symbol id="i-trade" viewBox="0 0 24 24"><path d="M4 8h14l-3.5-3.5M20 16H6l3.5 3.5"/></symbol>
+  <symbol id="i-plan" viewBox="0 0 24 24"><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="6" r="2.5"/><path d="M8.5 18H15a3 3 0 0 0 0-6H9a3 3 0 0 1 0-6h6.5"/></symbol>
+  <symbol id="i-chat" viewBox="0 0 24 24"><path d="M4 5.5h16v10.5H9.5L5 20v-4H4z"/><path d="M8.5 10.5h7"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3"/><path d="M19.5 4.5v4h-4"/></symbol>
+  <symbol id="i-ball" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5v17M6 6c2.5 2 3.5 4 3.5 6s-1 4-3.5 6M18 6c-2.5 2-3.5 4-3.5 6s1 4 3.5 6"/></symbol>
+</svg>
+<div id="stage"></div>
+<script>
+// Nov 28 data, as in docs/Q39b-sketch.html (fixed; sketch only)
+const CATS = [["FG%", "41.5%", "43.1%", "53.9%", "53.4%", 0, "behind"], ["FT%", "77.9%", "79.0%", "73.5%", "73.4%", 96, "ahead"], ["3PM", 58, 80, 46, 58, 99.6, "ahead"],
+  ["PTS", 451, 645, 505, 692, 13.7, "behind"], ["REB", 157, 222, 228, 311, 0, "behind"], ["AST", 133, 183, 121, 165, 83.5, "ahead"],
+  ["STL", 32, 46, 26, 39, 89.3, "ahead"], ["BLK", 19, 27, 20, 29, 33.5, "chase"], ["TO", 69, 95, 57, 80, 4.4, "behind"]];
+const CALL = { ahead: "Ahead", behind: "Behind", chase: "Chase" };
+const DAYS = [
+  { d: "Today", sub: "Sat Nov 28", g: [4, 4], win: 16,
+    you: [["Egor Dëmin", "@ CHA 4:00"], ["Anthony Black", "@ WAS 3:00", "GTD 48%"], ["Jalen Suggs", "@ WAS 3:00"], ["VJ Edgecombe", "@ HOU 6:30"]],
+    them: [["Amen Thompson", "vs PHI 6:30"], ["Tari Eason", "vs PHI 6:30"], ["Ivica Zubac", "@ CHI 6:00"], ["Moussa Diabaté", "vs BKN 4:00"]] },
+  { d: "Sun", sub: "Nov 29 · last day", g: [9, 9], win: 36,
+    you: [["Nikola Jokić", "DEN"], ["Paul George", "BOS"], ["Walker Kessler", "LAL"], ["Devin Booker", "PHX"], ["Brandin Podziemski", "GSW"], ["Brandon Ingram", "LAC"], ["Jalen Suggs", "ORL"], ["Anthony Black", "ORL"], ["John Collins", "DET", "sits"]],
+    them: [["Bam Adebayo", "MIA"], ["Giannis Antetokounmpo", "MIA"], ["Jaden McDaniels", "MIN"], ["Ausar Thompson", "DET"], ["Ayo Dosunmu", "MIN"], ["Stephon Castle", "SAS"], ["De'Aaron Fox", "SAS"], ["Aaron Gordon", "DEN"], ["Peyton Watson", "CLE", "expected add"]] }];
+const TODO = [[3, "Before 3:00 PM", "Anthony Black and Kyle Kuzma are in today's lineup but out. Set it on Yahoo.", "Start / sit"],
+  [3, "Now", "LaMelo Ball is in an IL slot but not out: no add goes through until he's moved.", "Fix roster"],
+  [3, "Now", "Kyle Kuzma is out in an active spot with an IL slot free. Park him: no drop needed.", "Fix roster"],
+  [2, "Mon Nov 30", "Adds reset (0 of 4 left now). Week 7 runs 14 days, through Dec 13.", "Plan week 7"],
+  [1, "Mar 4", "Trade deadline, 96 days.", "Trades"]];
+const COUNTS = [["Toronto streams Peyton Watson Sun", "Counted", "Don't count", 1], ["Punts", "None", "Punt…"], ["Play for", "All categories", "Pick"],
+  ["Streams may drop", "The model's 3", "Pick"], ["Adds to use", "0 left, resets Mon", ""], ["Your pending claim", "None", ""], ["What-ifs", "None", ""], ["Moves picked, not on Yahoo", "None", ""]];
+const ROOMS = [["Matchup", "i-week", 55], ["Pickups", "i-wire", 190], ["Trades", "i-trade", 300], ["Season", "i-plan", 230], "-", ["AI GM", "i-chat", 340]];
+
+let look = "both", theme = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light", day = 1;
+const ink = o => o >= 60 ? "var(--pos-ink)" : o <= 40 ? "var(--neg-ink)" : "var(--muted)";
+const fill = o => o >= 60 ? "var(--pos)" : o <= 40 ? "var(--neg)" : "var(--warn)";
+const pct = o => o < 1 ? "<1" : o > 99 ? ">99" : Math.round(o);
+const icon = id => `<svg class="i"><use href="#${id}"/></svg>`;
+
+const side = () => `<nav class="side"><div class="brand"><span class="brand-mark">${icon("i-ball")}</span>Fantasy GM</div>`
+  + ROOMS.map((r, i) => r === "-" ? `<div class="nav-sep"></div>` : `<button class="nav" style="--h:${r[2]}"${i === 0 ? ` aria-current="page"` : ""}>${icon(r[1])}<span>${r[0]}</span><kbd>${i > 4 ? i : i + 1}</kbd></button>`).join("")
+  + `<div class="side-foot">Yahoo synced 6 min ago</div></nav>`;
+const topbar = () => `<header class="top"><div class="league"><b>mchc fantasy</b><span>9-cat · 12 teams · fatty zhou</span></div>
+  <input class="find" placeholder="Find a player or a feature  ( / )" aria-label="Find a player or a feature">
+  <div class="punts"><span>Aim for</span><div class="seg sm"><button aria-pressed="true">Season</button><button>Title</button></div><span>Punt</span>
+  ${CATS.map(c => `<button class="chip">${c[0]}</button>`).join("")}</div><button class="btn icon" aria-label="Refresh">${icon("i-refresh")}</button></header>`;
+
+const score = () => `<section class="panel" id="score">
+  <div class="score"><div class="win"><b class="lo">36%</b><span>to win</span></div><span class="pill">Underdog</span>
+    <dl class="facts"><div><dt>Expected score</dt><dd>4.2–4.8</dd></div><div><dt>Games left</dt><dd>13 <small>vs 13</small></dd></div><div><dt>Yahoo games left</dt><dd>12 <small>vs 12</small></dd></div></dl></div>
+  <table><thead><tr><th>Category</th><th class="n">You</th><th class="n">Toronto blue jays</th><th class="n">Your odds</th><th>Call</th></tr></thead><tbody>
+  ${CATS.map(([c, a, a2, b, b2, o, k]) => `<tr class="${k}"><td class="cat">${c}</td><td class="n">${a}<span class="arrow">→</span>${a2}</td><td class="n">${b}<span class="arrow">→</span>${b2}</td>
+    <td class="n"><span class="odds" style="color:${look === "1" ? "inherit" : ink(o)}"><span class="track"><i style="width:${Math.max(o, 2)}%;background:${fill(o)}"></i></span><span class="dot" style="background:${fill(o)}"></span>${pct(o)}%</span></td>
+    <td><span class="tag ${k}">${CALL[k]}</span></td></tr>`).join("")}</tbody></table>
+  <div class="chase-line"><b class="c">Chase BLK.</b> Don't chase FG%, PTS, REB, TO: you're unlikely to catch up. You're ahead in FT%, 3PM, AST, STL.</div>
+  <div class="legend"><span><b>You / Toronto</b> so far → projected final</span><span><b>Your odds</b> chance you take the category</span><span><b>Ahead · Chase · Behind</b> where a move still matters</span></div></section>`;
+
+const who = (ps, t) => `<div><h3>${t}<span>${ps.filter(p => p[2] !== "sits").length} start</span></h3><ul>${ps.map(([n, g, f]) =>
+  `<li class="${f === "sits" ? "sits" : ""}">${n}<small>${g}</small>${f ? `<span class="tag${f.startsWith("GTD") ? " chase" : ""}">${f}</span>` : ""}</li>`).join("")}</ul></div>`;
+const days = () => `<section class="panel" id="days"><div class="panel-h"><div><h2>Day by day</h2><p>Games each side starts, and who. Pick a day.</p></div></div>
+  <div class="days">${DAYS.map((x, i) => `<button class="day" data-day="${i}" aria-pressed="${i === day}"><span class="d">${x.d}<span>${x.sub}</span></span>
+    <span class="g"><span class="${x.g[0] > x.g[1] ? "more" : ""}">${x.g[0]}</span><span>–${x.g[1]}</span></span>
+    <span class="w">games · <b style="color:${look === "1" ? "inherit" : ink(x.win)}">${x.win}%</b> to win after it</span></button>`).join("")}</div>
+  <div class="lineups">${who(DAYS[day].you, "You")}${who(DAYS[day].them, "Toronto blue jays")}</div></section>`;
+
+const plan = () => `<section class="panel" id="plan"><div class="panel-h"><div><h2>Add plan</h2><p>Who to stream and on which day. Sample numbers: you have 0 adds left until Mon.</p></div><button class="btn">All streams</button></div>
+  <div class="plan"><p>Add <b>De'Andre Hunter</b> on Sun for Jalen Suggs: <b class="pos">+4.1</b> win % this week (36 → 40%), costs the season 0.3. <span class="muted small">2 other paths</span></p><button class="btn primary">Use this</button></div></section>`;
+const counts = () => `<section class="panel" id="counts"><div class="panel-h"><div><h2>What this counts</h2><p>Every switch the odds above rest on, and where to change it.</p></div></div>
+  <dl class="counts">${COUNTS.map(([k, v, b, on]) => `<div class="${on ? "on" : ""}"><div><dt>${k}</dt><dd>${v}</dd></div>${b ? `<button class="btn">${b}</button>` : ""}</div>`).join("")}</dl></section>`;
+const todo = () => `<section class="panel" id="todo"><div class="panel-h"><div><h2>Do now</h2><p>Today's lineup, roster fixes and what's coming up.</p></div></div>
+  <ul class="todo">${TODO.map(([u, w, t, b]) => `<li class="u${u}"><span class="when"><span class="udot"></span>${w}</span><span>${t}</span><button class="btn">${b}</button></li>`).join("")}</ul></section>`;
+
+const room = l => `<div class="app look${l}">${side()}<div class="main">${topbar()}<main class="content" style="--h:55">
+  <div class="head"><div class="htitle" style="--h:55"><span class="room-tile">${icon("i-week")}</span><div><h1>Matchup vs Toronto blue jays</h1><p class="sub">Week 6 ends Sun Nov 29 · last day tomorrow</p></div></div></div>
+  <nav class="jump" style="--h:55">${["Score", "Day by day", "Add plan", "What this counts", "Do now", "Start / sit"].map((x, i) => `<a href="#"${i ? "" : ` aria-current="true"`}>${x}</a>`).join("")}</nav>
+  ${score()}${days()}${plan()}${counts()}${todo()}</main></div></div>`;
+
+const WHAT = { 1: "Look 1: today's tokens, cleaned up. Fewer lines, one big number, a calmer table, real buttons, a one-line sync status.",
+  2: "Look 2: Look 1 plus colour that does a job. Each room has its own hue (nav, title, jump row), odds read as bars, the Chase row is lit, Do now is tinted by urgency, a switch that's on is highlighted.",
+  both: "Both looks at half size. Pick one to see it full size. Click a day in Day by day to switch the lineups." };
+function render() {
+  const l = look === "both" ? ["1", "2"] : [look];
+  document.body.classList.toggle("dark", theme === "dark");
+  stage.className = look === "both" ? "both" : "";
+  stage.innerHTML = l.map(x => { const keep = look; look = x; const h = `<div class="pane"><div class="pane-l">${x === "1" ? "1 · Clean" : "2 · Clean + colour"}</div>${room(x)}</div>`; look = keep; return h; }).join("");
+  document.querySelectorAll("[data-look]").forEach(b => b.setAttribute("aria-pressed", b.dataset.look === look));
+  document.querySelectorAll("[data-theme]").forEach(b => b.setAttribute("aria-pressed", b.dataset.theme === theme));
+  what.textContent = WHAT[look];
+}
+document.addEventListener("click", e => {
+  const b = e.target.closest("[data-look],[data-theme],[data-day]"); if (!b) return;
+  if (b.dataset.look) look = b.dataset.look; if (b.dataset.theme) theme = b.dataset.theme; if (b.dataset.day) day = +b.dataset.day;
+  render();
+});
+render();
+</script>
+</body>
+</html>

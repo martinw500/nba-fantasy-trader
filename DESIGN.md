@@ -1,11 +1,12 @@
 ---
 name: Fantasy GM
-description: Data-first fantasy basketball workbench. Dense stat tables, quiet chrome, one accent.
+description: Data-first fantasy basketball workbench. Dense stat tables, quiet chrome, one accent, a hue per room.
 colors:
   bg: "oklch(97.4% 0.004 260)"
   panel: "oklch(100% 0 0)"
   panel-2: "oklch(98.6% 0.003 260)"
   line: "oklch(91.5% 0.006 260)"
+  line-soft: "oklch(94.5% 0.005 260)"
   line-strong: "oklch(85% 0.008 260)"
   text: "oklch(23% 0.016 260)"
   muted: "oklch(49% 0.016 260)"
@@ -18,12 +19,14 @@ colors:
   neg: "oklch(63% 0.19 24)"
   pos-ink: "oklch(42% 0.12 152)"
   neg-ink: "oklch(47% 0.17 24)"
+  warn: "oklch(76% 0.14 75)"
   warn-soft: "oklch(95% 0.05 85)"
   warn-ink: "oklch(45% 0.1 70)"
   bg-dark: "oklch(17.5% 0.008 260)"
   panel-dark: "oklch(21% 0.009 260)"
   panel-2-dark: "oklch(23.5% 0.01 260)"
   line-dark: "oklch(29% 0.01 260)"
+  line-soft-dark: "oklch(25.5% 0.01 260)"
   line-strong-dark: "oklch(36% 0.012 260)"
   text-dark: "oklch(93% 0.006 260)"
   muted-dark: "oklch(72% 0.012 260)"
@@ -36,7 +39,14 @@ colors:
   neg-dark: "oklch(60% 0.17 24)"
   pos-ink-dark: "oklch(80% 0.12 152)"
   neg-ink-dark: "oklch(78% 0.13 24)"
+  warn-dark: "oklch(72% 0.13 75)"
   warn-soft-dark: "oklch(30% 0.05 80)"
+  room: "oklch(55% 0.15 var(--h))"
+  room-soft: "oklch(95.5% 0.035 var(--h))"
+  room-ink: "oklch(41% 0.14 var(--h))"
+  room-dark: "oklch(72% 0.13 var(--h))"
+  room-soft-dark: "oklch(30% 0.06 var(--h))"
+  room-ink-dark: "oklch(85% 0.09 var(--h))"
   warn-ink-dark: "oklch(85% 0.09 80)"
 typography:
   body:
@@ -46,7 +56,7 @@ typography:
     lineHeight: 1.45
   h1:
     fontFamily: "{typography.body.fontFamily}"
-    fontSize: "22px"
+    fontSize: "24px"
     fontWeight: 650
     letterSpacing: "-0.01em"
   h2:
@@ -64,7 +74,7 @@ typography:
     letterSpacing: "-0.01em"
   stat-lg:
     fontFamily: "{typography.body.fontFamily}"
-    fontSize: "28px"
+    fontSize: "34px"
     fontWeight: 700
     letterSpacing: "-0.02em"
   stat-sm:
@@ -137,7 +147,8 @@ Every screen is a left nav, a sticky top bar (league, player search, Aim for, pu
 
 **Key Characteristics:**
 - Cool grey ground, white panels, hairline borders.
-- One indigo accent, used only for actions, the current nav item and selection.
+- One indigo accent, used only for actions and selection.
+- Each room has its own hue (Q39b2), on its nav item, title tile, jump row and picked day only: a way to know where you are.
 - Green/red diverging z-score cells are the main color on screen.
 - Punting a category greys that column out in every table at once (the signature move).
 - Light and dark themes follow the OS, from the same tokens.
@@ -152,13 +163,18 @@ Every screen is a left nav, a sticky top bar (league, player search, Aim for, pu
 - **line / line-strong**: hairline borders and control outlines.
 - **text / muted / faint**: primary copy, secondary copy, tertiary labels and placeholders. All three clear 4.5:1 on panel, panel-2 and bg in both themes (faint was 3.5:1 until Nov 24).
 
+### Rooms (Q39b2, picked Nov 28: Look 2, "Clean + colour")
+Each room sets `--h` and gets three steps from one ramp: `room` (icon stroke), `room-soft` (current nav fill, title tile, current jump pill, picked day), `room-ink` (text on room-soft). Hues: **Matchup 55** (orange), **Pickups 190** (teal), **Trades 300** (violet), **Season 230** (blue), **AI GM 340** (pink). Kept off pos 152, neg 24, the accent 268 and warn 75 so a room's colour never reads as good, bad or clickable. Every nav icon carries its room's hue, so the five rooms are told apart at a glance; the current one also gets the fill. Never on panels, tables or buttons. The sketch: `docs/Q39b2-looks.html`.
+
 ### Data
 - **pos / neg**: fill colors for z-score cells, mixed with transparency up to 50% by magnitude (`|z| / 2.5`).
 - **pos-ink / neg-ink**: the text versions of the same hues for signed numbers (`+1.20`, `-0.85`). `pos` / `neg` are fills only (2.9:1 as text): odds as coloured text go through `oddsInk()` (pos-ink / neg-ink / muted), dots and bars through `oddsColor()`.
-- **warn-soft / warn-ink**: data-source notices only (demo data, a stale snapshot).
+- **warn-soft / warn-ink**: data-source notices (demo data, a stale snapshot).
+- **warn** (amber fill): the one category worth chasing (its Call tag solid amber, its row at 12%), Do now's this-week rows (12%), and the middle of the odds scale on bars. Text on it is dark amber, never white.
+- **Odds bars** (Q39b2): category odds draw as a 72px, 6px-high bar on `line-soft`, filled to the odds in pos (≥60), warn (between) or neg (≤40), the percent beside it in pos-ink / neg-ink / muted. The match's win odds (stat-lg) and each day's "to win after it" use the same inks. Over 99 shows ">99", under 1 "<1".
 
 ### Named Rules
-**The Numbers Own the Color Rule.** Chrome is neutral; saturated color appears only where it encodes a number's sign and size, or a primary action.
+**The Color Has a Job Rule.** Saturated colour appears only where it encodes a number's sign and size, a primary action, how urgent something is (Do now), what's switched on (What this counts), or which room you're in (the room hue). Never as decoration.
 
 **The Dark Mirror Rule.** Dark mode redefines the same token names under `prefers-color-scheme: dark`. Components never branch on theme.
 
@@ -167,20 +183,20 @@ Every screen is a left nav, a sticky top bar (league, player search, Aim for, pu
 One system sans for everything (Segoe UI Variable on Windows), tabular numerals on the whole page so columns line up.
 
 ### Hierarchy
-- **h1** 22px / 650: one per view.
+- **h1** 24px / 650, -0.015em: one per room, beside the room's 34px title tile (`room-soft` fill, icon in `room-ink`).
 - **h2** 15px / 650: panel titles.
 - **body** 14px / 400.
-- **label** 12px / 600, muted: table headers, category labels, panel descriptions (12.5px).
+- **label** 12px / 550, muted: table headers, category labels, panel descriptions (12.5px).
 - **small** 13px: notices, toasts. **tag** 11px / 650: injury/status tags.
-- **stat** 20px / 650: category rank in the strip. **stat-sm** 16px / 650: the you/them/looks-to-them numbers. **stat-lg** 28px / 700: reserved for one large number per screen.
+- **stat** 20px / 650: category rank in the strip. **stat-sm** 16px / 650: the you/them/looks-to-them numbers. **stat-lg** 34px / 700: one per screen, Matchup's win odds ("36% to win", in its odds ink, then a solid pill: Underdog neg / Favoured pos / Toss-up line).
 
 ### Named Rules
 **The No Eyebrow Rule.** No kicker labels above headings. A heading plus a one-line muted description is the whole pattern.
 
 ## Layout
 
-- Shell: 216px sidebar + fluid main, content max 1360px, 24px gutters (16px on phones).
-- Panels stack with a 20px gap. A panel is a header (title + one-line description + actions) over a body or a full-bleed table. The description says what the panel is for in one line; how it's computed goes in an instant tip on the title or the column header (see Instant tips).
+- Shell: 208px sidebar + fluid main, content max 1360px, 32px gutters and 28px above the title (16px on phones).
+- Panels stack with a 24px gap (Q39b2; was 20). A panel is a header (title + one-line description + actions) over a body or a full-bleed table. The description says what the panel is for in one line; how it's computed goes in an instant tip on the title or the column header (see Instant tips).
 - `grid2` places two panels side by side; it collapses to one column under 980px.
 - Below 760px the sidebar turns into a horizontally scrolling tab row (the sync line, "Yahoo synced 5 min ago", moves under the league name in the top bar), the punt chips sit on one sideways-scrolling row, and tables scroll inside their panel.
 - A table wider than its panel fades out on the side that has more (`.tw.more-l` / `.more-r`, a mask set from its scroll position on render, scroll and resize).
@@ -196,13 +212,22 @@ Radii step 2 / 4 / 6 / 8 / 12 / pill: rank bars 2px, z-score cells and tags 4px,
 ## Components
 
 ### Buttons
-Default: white with a `line-strong` border. Primary: solid indigo. Ghost: no border, muted text, used for row actions ("Load", "Waivers"). Disabled drops to 50% opacity. A busy refresh button spins its icon.
+Default: white with a `line-strong` border, 13px / 550, 5px 12px. Every room action is one of these or primary (Q39b2: no ghost text for an action). Primary: solid indigo. Ghost: no border, muted text, used for row actions ("Load", "Waivers"). Disabled drops to 50% opacity. A busy refresh button spins its icon.
 
 ### Chips
 Punt chips and chat suggestions. Pressed punt chip inverts to text-on-bg with a strike-through, so a punted category is clear at a glance.
 
 ### Cards / Containers
-Panels only. Never nest a panel in a panel.
+Panels only. Never nest a panel in a panel. A panel's header (16px 20px 12px) has no rule under it (Q39b2); its body is 20px from the sides, and a full-bleed table's first and last columns pad 20px so they line up with the title. Rules inside a panel are `line-soft`; `line` stays for the table head's underline and the panel's border. Rows are 9px 12px.
+
+### Sidebar foot (Q39b2)
+One line, "Yahoo synced 6 min ago" (the ten source times move to its title / tip). Each nav item shows its key (1–5) at the right in faint 11px.
+
+### Do now (Q39b2)
+Rows are when / what / button. Urgency tints the row: before tip and "now" at neg 8% with the when in neg-ink 650 and a neg dot; this week at warn 12% with warn-ink; later rows plain with a line-strong dot.
+
+### What this counts (Q39b2)
+Two columns of label (12px muted) over value, each with its real button. A switch that's not at its default (their stream counted, a punt, Play for, a claim, a what-if) gets an `accent-soft` fill and its value in `accent-ink`: it's a selection the numbers rest on.
 
 ### Navigation (Q39 target, picked Nov 28; built in Q39c–f)
 Martin picked layout A, "Five rooms", from the Q39b sketches (Nov 28: "sure A"). He opens the app for two jobs, the matchup and waiver pickups, on a laptop. The ten views become five rooms, one per job, in this order:
@@ -214,7 +239,12 @@ Martin picked layout A, "Five rooms", from the Q39b sketches (Nov 28: "sure A").
 
 Every room opens with a **jump row** (`.jump`): pill links to its sections in page order; the pill for the section in view is highlighted. No sidebar sub-items. **What this counts** lists every switch the room's numbers rest on (their stream, punts, Play for, Streams may drop, adds to use, your pending claim, what-ifs, moves picked but not made on Yahoo), each with its value and a real button to change or undo it. **Do now** is the one place for reminders, with a time and an action on each row: lineup before the first tip, roster fixes, adds resetting, long weeks and the trade deadline. The top-bar search finds features as well as players ("drop", "stream", "claim"); its feature results show inline under the top bar, like the player card (no overlay). Every table with abbreviated headers carries a one-line legend under it (`.legend`), so no column is hover-only. Room actions are real buttons (`.btn`), not ghost text: Q37's testers read ghost buttons as bold labels. The sketch: `docs/Q39b-sketch.html`.
 
-**Today's navigation (until Q39c ships):** sidebar buttons with an 18px stroke icon (custom SVG, 1.7 stroke). The current item gets `accent-soft` fill and `accent-ink` text. Ten views in four groups split by a hairline (`.nav-sep`, a 1px vertical line in the phone tab row), no group labels (No Eyebrow Rule): This week, My team, Strategy | Trades, Waivers, Hot & cold, Compare | Schedule, League | AI GM. Keys 1–9 and 0 open them in that order (the button's title says which). Each view switch is a history entry, so Back returns to the last view at its scroll position; an unknown `#name` lands on This week. On phones the tab row scrolls the current tab into view (Q36, Nov 24).
+**Built (Q39c, Nov 28, branch `revamp`):** the five rooms (`ROOMS` in `web/index.html`), keys 1–5, a room's title (34px `room-soft` tile with its icon in `room-ink`, h1) over the jump row (`.jump`: sticky under the top bar, pills on `panel` with a `line` border, the current one `room-soft` / `room` border / `room-ink`), then its sections. Links are `#room/section`, where a section is a whole old view or a panel's id; old `#view` names still land in their room and section. The top bar's search matches features as you type and shows them as buttons in a row inside the top bar (`.finds`); Enter opens the first, Esc clears. Each nav item shows its key at the right (`kbd.key`, faint 11px).
+
+**main's navigation (until `revamp` merges):** sidebar buttons with an 18px stroke icon (custom SVG, 1.7 stroke). The current item gets `accent-soft` fill and `accent-ink` text. Ten views in four groups split by a hairline (`.nav-sep`, a 1px vertical line in the phone tab row), no group labels (No Eyebrow Rule): This week, My team, Strategy | Trades, Waivers, Hot & cold, Compare | Schedule, League | AI GM. Keys 1–9 and 0 open them in that order (the button's title says which). Each view switch is a history entry, so Back returns to the last view at its scroll position; an unknown `#name` lands on This week. On phones the tab row scrolls the current tab into view (Q36, Nov 24).
+
+### Day by day (Q39b2)
+A strip of the days left, each a button: day and date, games you–them at 20px (yours in pos-ink when you have more), "n% to win after it" in its odds ink. The picked day gets `room-soft` and a 2px `room` underline; both lineups show under it in two columns.
 
 ### Z-score table (signature)
 Category cells are centered numbers on an inset 4px-rounded fill (`--c`) whose strength follows |z|. Punted columns get `opacity .3` + grayscale and a struck-through header. "Now" is green or red against "Value" to show hot or cold starts. A small green up or red down arrow (`i-arrow`) before "Value" marks a player whose last 14 days run far from it.
