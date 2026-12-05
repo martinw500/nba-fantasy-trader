@@ -3411,7 +3411,7 @@ class League:
                     for k in keys), key=lambda p: -p["value"]) + [{**self.player(k, punt), "move": "drop"} for k in dropped])
         mine_d = sa[self.me]["win"] - sb[self.me]["win"]
         rival = {t for t in sa if t != self.me and (t == other or sb[t]["rank"] <= 4)
-                 and sa[t]["win"] - sb[t]["win"] > mine_d}
+                 and sa[t]["win"] - sb[t]["win"] > max(mine_d, 0)}  # Q37: a real gain, never "-0.2% vs -0.3%"
         flags = []
         for k in get:
             p, why = self.player(k), []

@@ -325,6 +325,7 @@ tr.cmp-group td, tr.cmp-group:hover td { background: var(--panel-2); color: var(
 .tonight td.line { white-space: normal; min-width: 150px; font-size: 12.5px; }
 .todo { margin: 0; padding: 0 0 0 18px; display: grid; gap: 4px; }
 .toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: var(--text); color: var(--bg); padding: 8px 14px; border-radius: 8px; font-size: 13px; box-shadow: var(--shadow); z-index: 20; }
+.toast .btn { color: inherit; border-color: currentColor; padding-block: 1px; margin-left: 6px; }
 
 @media (max-width: 980px) {
   .grid2 { grid-template-columns: 1fr; }
@@ -473,9 +474,10 @@ async function api(path, body) {
   if (!r.ok || data.error) throw new Error(data.error || `Request failed (${r.status})`);
   return data;
 }
-function toast(msg) {
+function toast(msg, undo) {  // undo: a function, shown as an Undo button for 8 s (Q37: one click wiped a what-if)
   const t = document.createElement("div"); t.className = "toast"; t.textContent = msg;
-  document.body.append(t); setTimeout(() => t.remove(), 3200);
+  if (undo) { const b = document.createElement("button"); b.className = "btn ghost"; b.textContent = "Undo"; b.onclick = () => { t.remove(); undo(); }; t.append(" ", b); }
+  document.body.append(t); setTimeout(() => t.remove(), undo ? 8000 : 3200);
 }
 function reveal(sel) {  // scroll to a panel (a selector or the element), clear of the sticky top bar (taller on phones)
   const el = typeof sel === "string" ? $(sel) : sel;
@@ -540,6 +542,8 @@ const tone = v => v > 0.05 ? "pos" : v < -0.05 ? "neg" : "";
 // with a punt on, trade, waiver and Compare scoring count the punted categories as lost (Q13); My team's header and
 // Standings movers show real odds, so those numbers carry this label
 const lostTip = () => !isPoints() && S.punt.length ? `Counts ${and(S.punt.map(lab))} as lost every week, so moves are rated on the categories you play for. My team and Standings movers show your real odds.` : "";
+// Q37: under a punt the verdict is on your build and Standings movers on real odds; this puts the real one beside it
+const realOdds = ([b, a]) => `<div class="small muted" title="Every category counted, your punt too: what Standings movers and My team show">real odds <span class="${tone(a - b)}">${delta(a - b, "win%")}</span> ${b.toFixed(1)}% → ${a.toFixed(1)}%</div>`;
 const asLost = (sep = "· ") => lostTip() ? ` <span class="muted small" title="${lostTip()}">${sep}${and(S.punt.map(lab))} counted as lost</span>` : "";
 function heat(v) {
   const a = Math.min(Math.abs(v) / 2.5, 1) * 0.5;
@@ -699,12 +703,12 @@ async function setMoved(body, done) {
   } catch (err) { toast(err.message); }
   render();
 }
-async function setWhat(body, done) {
+async function setWhat(body, done, undo) {
   try {
     const { name, t } = S.card, re = S.trade.result;
     fresh(await api("/api/what", { ...body, punt: S.punt.join(","), healthy_fa: S.healthyFa }));
     S.trade.result = S.trade.ask = null; S.improve = { kind: null, list: null };  // an open trade is scored again
-    toast(done);
+    toast(done, undo);
     if (re) evaluate();
     if (name) return openCard(name, t, true);  // his card again, on the new numbers
   } catch (err) { toast("What if: " + err.message); }
@@ -761,10 +765,10 @@ function spark(pts, label, fmt, tip) {
       <line class="xh" x1="0" x2="0" y1="0" y2="${H}"/><path d="${d}"/><circle cx="${X(p.length - 1)}" cy="${Y(p[p.length - 1].v)}" r="4"/></svg>
     <span class="trend-v" data-now="${esc(now)}">${now}</span></div>`;
 }
-function trendsHead() {
-  const t = recap()?.trend || [];
-  return [spark(t.map(x => ({ day: x.day, v: x.season })), WIN().h, v => v.toFixed(1) + "%", `Your ${WIN().of} at each pull from Yahoo since ${t[0] ? mdy(t[0].day) : "the first"}: each one's own forecast`),
-          spark(t.map(x => ({ day: x.day, v: x.playoffs })), "Playoff odds", v => Math.round(v) + "%", "Your chance to make the playoffs at each pull from Yahoo")].join("");
+function trendsHead(now) {  // now: the live numbers the subtitle shows, so the line ends where the subtitle reads (Q37: 56.9% / 96% beside 61% / 99%)
+  const day = new Date().toLocaleDateString("en-CA"), t = (recap()?.trend || []).filter(x => x.day !== day).concat({ day, ...now });
+  return [spark(t.map(x => ({ day: x.day, v: x.season })), WIN().h, v => v.toFixed(1) + "%", `Your ${WIN().of} at each pull from Yahoo since ${mdy(t[0].day)}: each one's own forecast, today's live`),
+          spark(t.map(x => ({ day: x.day, v: x.playoffs })), "Playoff odds", v => Math.round(v) + "%", "Your chance to make the playoffs at each pull from Yahoo, today's live")].join("");
 }
 // This week's Last week, at the bottom: its one-line result, the detail behind Show (Nov 24: folded every day)
 function lastWeek() {
@@ -842,7 +846,7 @@ function viewTeam() {
     </tbody></table></div></div>`;
   const po = prof?.playoffs?.teams[st.me];
   const outlook = prof ? `Projected ${ord(prof.rank)} of ${n} · wins ${pct(prof.win)} of ${oneWin() ? "weekly matchups" : "categories"} · ${po ? `${chance(po.playoffs)} to make the playoffs · ${aimTitle() ? `${chance(po.title)} to win the title · ` : ""}` : ""}` : "";
-  return `<div class="head"><div><h1>${esc(st.me)}</h1><p class="sub">${outlook}${st.check ? `${st.check.active} active${st.check.il ? `, ${st.check.il} in ${st.check.il > 1 ? "IL slots" : "an IL slot"}` : ""}` : `${st.roster.length} players`}${S.punt.length ? ` · punting ${S.punt.map(lab).join(", ")}` : ""}</p></div>${prof ? `<div class="trends">${trendsHead()}</div>` : ""}</div>
+  return `<div class="head"><div><h1>${esc(st.me)}</h1><p class="sub">${outlook}${st.check ? `${st.check.active} active${st.check.il ? `, ${st.check.il} in ${st.check.il > 1 ? "IL slots" : "an IL slot"}` : ""}` : `${st.roster.length} players`}${S.punt.length ? ` · punting ${S.punt.map(lab).join(", ")}` : ""}</p></div>${prof ? `<div class="trends">${trendsHead({ season: prof.win * 100, playoffs: po ? po.playoffs * 100 : null })}</div>` : ""}</div>
     ${needDrop() ? dropPanel() : ""}${strip}${todo}
     <div class="panel"><div class="panel-h"><div><h2>Roster</h2><p>Category cells are z-scores vs a typical rostered player. Green helps you, red hurts.</p></div></div>${playerTable(st.roster)}${needDrop() ? "" : ilPlan(st.il_plan)}</div>
     ${newsPanel()}`;
@@ -1611,7 +1615,7 @@ function tradeResultOdds(r) {
   return `<div class="panel" id="result"><div class="panel-h"><div class="verdict">
       ${verdictPill(r)}
       <dl class="side-by">
-        <div><dt title="${cap(WIN().def)}">Your ${WIN().of}${asLost()}</dt><dd><span class="${tone(r.net)}">${delta(r.net, "win%")}</span> <span class="muted small">${r.win}% → ${r.win_after}%</span></dd></div>
+        <div><dt title="${cap(WIN().def)}">Your ${WIN().of}${asLost()}</dt><dd><span class="${tone(r.net)}">${delta(r.net, "win%")}</span> <span class="muted small">${r.win}% → ${r.win_after}%</span>${asLost() && r.standings[S.state.me] ? realOdds(r.standings[S.state.me].win) : ""}</dd></div>
         <div><dt>${them}</dt><dd><span class="${tone(r.their_net)}">${delta(r.their_net, "win%")}</span> <span class="muted small">${r.their_win}% → ${r.their_win_after}%</span></dd></div>
         ${[["Market", MKT_TIP, r.market.sum || r.market], ["Package", PKG_TIP, r.market]].map(([h, tip, m]) => `<div><dt title="${tip}">${h}</dt><dd><span class="${mktTone(m.diff_pct)}">${cap(m.verdict)}</span> <span class="muted small">give ${Math.round(m.give)} · get ${Math.round(m.get)}</span></dd></div>`).join("")}
         <div><dt>Projected finish</dt><dd>${ord(r.rank)} → ${ord(r.rank_after)}</dd></div>
@@ -1629,7 +1633,7 @@ function tradeResultOdds(r) {
       <div class="panel"><div class="panel-h"><div><h2>Head-to-head</h2><p>${oneWin() ? "Your chance to beat each team in a week" : "Share of categories you'd take from each team in a week"}, before → after. Biggest gains first.</p></div></div>
         <div class="vs">${h2h.map(([t, o]) => `<div class="vs-row"><button class="rowbtn" data-act="open-team" data-team="${esc(t)}">${esc(t)}</button>
           <span>${ba(o, v => Math.round(v) + "%")} <span class="small ${tone(o[1] - o[0])}">${delta(o[1] - o[0], "win%")}</span>${flip(o)}</span></div>`).join("")}</div></div>
-      <div class="panel" style="align-self:start"><div class="panel-h"><div><h2>Standings movers</h2><p>Teams whose projected finish or ${WIN().of} move. Flagged: your partner or a top-4 team gaining more than you.</p></div></div>
+      <div class="panel" style="align-self:start"><div class="panel-h"><div><h2>Standings movers</h2><p>Teams whose projected finish or ${WIN().of} move${asLost() ? ", on real odds: every category counted, your punt too" : ""}. Flagged: your partner or a top-4 team gaining more than you.</p></div></div>
         <div class="tw"><table><thead><tr><th class="n">#</th><th>Team</th><th class="n">${WIN().h}</th><th class="n"></th></tr></thead><tbody>
         ${st.map(([t, s]) => `<tr${t === S.state.me ? ` style="background:var(--accent-soft)"` : ""}><td class="n">${ba(s.rank)}</td><td>${esc(t)}${t === S.state.me ? ` <span class="tag">you</span>` : ""}${s.rival ? ` <span class="tag out">gains more than you</span>` : ""}</td>
           <td class="n">${ba(s.win, v => v.toFixed(1) + "%")}</td><td class="n val ${tone(s.win[1] - s.win[0])}">${delta(s.win[1] - s.win[0], "win%")}</td></tr>`).join("")}</tbody></table></div></div>
@@ -1765,10 +1769,10 @@ function offersPanel() {
   // Nov 25 (Martin: "when a trade gets rejected ... why is it still there?"): open offers up top, the answered and
   // withdrawn ones folded (kept: they're M6's data); Open loads one into the picker above with the full result
   const live = o => o.open ?? (o.outcome == null), open = L.filter(live), past = L.filter(o => !live(o));
-  const table = rows => `<div class="tw"><table><thead><tr><th>Sent</th><th>Team</th><th>You give</th><th>You get</th><th class="n" title="${MKT_TIP}">Market</th><th class="n" title="${PKG_TIP}">Package</th><th title="What the app predicted when it was made">Predicted</th><th>Their answer</th><th></th></tr></thead><tbody>
-    ${rows.map(o => `<tr><td class="muted">${new Date(o.sent).toLocaleDateString(undefined, { month: "short", day: "numeric" })}</td><td>${esc(o.team || "")}</td>
+  const table = rows => `<div class="tw"><table><thead><tr><th>Date</th><th title="To: an offer you sent. From: one they sent you">Offer</th><th>You give</th><th>You get</th><th class="n" title="${MKT_TIP}">Market</th><th class="n" title="${PKG_TIP}">Package</th><th title="What the app predicted when it was made">Predicted</th><th>Their answer</th><th></th></tr></thead><tbody>
+    ${rows.map(o => `<tr><td class="muted">${new Date(o.sent).toLocaleDateString(undefined, { month: "short", day: "numeric" })}</td><td>${o.by === "them" ? `<span class="tag">from</span>` : `<span class="muted small">to</span>`} ${esc(o.team || "")}</td>
       <td class="names">${o.give.map(esc).join(", ")}</td><td class="names">${o.get.map(esc).join(", ")}</td>
-      <td class="n">${o.market ? mktSum(o.market) : "—"}</td><td class="n">${o.market ? mktPair(o.market) : "—"}</td><td>${o.accept ? acceptPill(o.accept) : "—"}</td>
+      <td class="n">${o.market ? mktSum(o.market) : "—"}</td><td class="n">${o.market ? mktPair(o.market) : "—"}</td><td>${o.by === "them" ? `<span class="muted" title="They made it, so whether they'd say yes doesn't apply">Their offer</span>` : o.accept ? acceptPill(o.accept) : "—"}</td>
       <td>${answer(o)}</td>
       <td class="n" style="white-space:nowrap"><button class="btn ghost" data-act="offer-open" data-id="${o.id}" title="Load it into You give / You get above and work it out on today's rosters: every number, category and roster change">Open</button><button class="btn ghost" data-act="offer-del" data-id="${o.id}">Remove</button></td></tr>`).join("")}</tbody></table></div>`;
   return `<div class="panel"><div class="panel-h"><div><h2>${tip("Offers", "Every offer you copied from a trade here, plus every offer on Yahoo to or from you, with what the app predicted when it was made. Yahoo's answers come in with each sync; an offer you copied but sent outside Yahoo is marked by hand. These answers are the only real data for tuning Will they say yes, so past ones are kept, folded.")}</h2><p>${open.length ? `${plural(open.length, "offer")} still open. Open one for the full breakdown on today's rosters.` : "No offers open right now."}</p></div></div>
@@ -2286,7 +2290,7 @@ function render() {
   const st = S.state, age = st.pulled ? (Date.now() - new Date(st.pulled)) / 864e5 : 0;
   const stale = st.api ? ((ys => ys && freshness(ys) === "stale" ? `<div class="notice">Yahoo hasn't answered since ${when(ys.fetched)}, so the score and moves since then aren't in. Press Refresh to try again; if it still fails, the Terminal running the app says why.</div>` : "")((st.sources || []).find(x => x.key === "yahoo")))
     : st.rolled || age > 1 ? `<div class="notice">Your snapshot ${st.rolled ? "is from last week's matchup" : `is ${Math.floor(age)} day${age >= 2 ? "s" : ""} old`} (pulled ${when(st.pulled)}), so the score and recent moves aren't in. Import a newer one (<code>python yahoo.py import</code>) and press Refresh.</div>` : "";
-  const what = st.what?.length ? `<div class="notice"><b>What if:</b> ${st.what.map(x => `${nameBtn(x.name)} ${esc(x.text)}`).join("; ")}. Every number in the app is on ${st.what.length > 1 ? "these" : "this"} until you clear ${st.what.length > 1 ? "them" : "it"}. <button class="btn" data-act="what-clear" style="margin-left:6px;padding-block:1px">Clear${st.what.length > 1 ? " all" : ""}</button></div>` : "";
+  const what = st.what?.length ? `<div class="notice"><b>What if:</b> ${st.what.map(x => `${nameBtn(x.name)} ${esc(x.text)}`).join("; ")}. Every number in the app is on ${st.what.length > 1 ? "these" : "this"} until you clear ${st.what.length > 1 ? "them" : "it"}. <button class="btn" data-act="what-clear" style="margin-left:6px;padding-block:1px">Clear ${st.what.length > 1 ? "all what-ifs" : "what-if"}</button></div>` : "";
   const moved = movesBanner(st.moves || []);
   // a cache that failed to refresh or never loaded, on every view like the snapshot's. Not news (it never moves a number)
   // or live scores (only on game nights: This week says when its scores are from, the sidebar flags them)
@@ -2395,7 +2399,14 @@ document.addEventListener("click", async e => {
     return setWhat({ player: t.dataset.name, line: $("#wi-line").value, pct: +$("#wi-pct").value || null, min: +$("#wi-min").value || null,
                      health: h === "until" ? "out" : h, until: h === "until" ? until : "" }, "What if applied: every tab is on it");
   }
-  if (act === "what-clear") return setWhat(t.dataset.name ? { player: t.dataset.name } : { clear: true }, "What if cleared");
+  if (act === "what-clear") {  // with Undo: puts each cleared what-if back as it was
+    const n = t.dataset.name, old = (S.state.what || []).filter(x => !n || x.name === n);
+    const back = ({ name, line, pct, min, health, until }) => ({ player: name, line, pct, min, health, until });
+    return setWhat(n ? { player: n } : { clear: true }, `What if cleared${old.length > 1 ? ` (${old.length})` : ""}`, async () => {
+      try { for (const w of old.slice(0, -1)) await api("/api/what", back(w)); } catch (err) { toast("What if: " + err.message); }
+      if (old.length) setWhat(back(old[old.length - 1]), "What if back");
+    });
+  }
   if (act === "card") return openCard(t.dataset.name, +t.dataset.t);
   if (act === "watch") {  // Q32: on or off the watchlist (data/watch.json)
     const on = !!t.dataset.on, n = t.dataset.name;

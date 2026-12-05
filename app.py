@@ -340,7 +340,7 @@ def api(path, q, body):
         fl = fl.no_streams() if body.get("no_streams") else fl  # M20 off: they don't stream their open spot
         w = fl.this_week(punt=punt, keep=keep, weights=wts, cats=body.get("cats") or (), choose=body.get("choose") or None,  # Healthy only: no injured free agent as a stream (audit #15); keep: never dropped
                          deep=bool(body.get("deep")), adds=None if body.get("adds") in (None, "") else int(body["adds"]),  # B20: the deep search; how many adds to use
-                         pool=body.get("pool"),  # B21: who streams may drop, picked on the page (null: the model's 3)
+                         pool=[n for n in body["pool"] if isinstance(n, str)] if isinstance(body.get("pool"), list) else None,  # B21: who streams may drop (null: the model's 3); names only (Q37: player objects 500'd)
                          claims=not body.get("ignore_claims"))  # Q38: the week as if your pending claims were withdrawn
         keep = w.get("keep", keep) if w.get("picked") else keep  # your pick keeps everyone else, Today's moves too
         return {**w, "night": fl.game_night(punt=punt, keep=keep, weights=wts, week=w)} if w.get("opponent") else w  # Q31: the Today panel
@@ -388,8 +388,8 @@ class Handler(BaseHTTPRequestHandler):
         except KeyError as e:
             self._send(404 if u.path not in API else 400, {"error": str(e).strip("'\"")})
         except Exception as e:
-            traceback.print_exc()
-            self._send(500, {"error": str(e)})
+            traceback.print_exc()  # the detail stays in the app's Terminal; the page gets a plain line (Q37)
+            self._send(500, {"error": f"Something went wrong on the app's side ({type(e).__name__}, details in its Terminal). Try again or press Refresh."})
 
     def do_GET(self):
         self._handle({})
