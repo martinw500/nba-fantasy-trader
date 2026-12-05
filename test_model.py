@@ -657,6 +657,16 @@ def test_all():
     assert il_as(status="O", il=False)._stuck() == ["hurt guy"] and il_as(status="GTD").roster_check()["problems"][0]["kind"] == "il"
     # drops(): each row's season number is outlook() on that roster built by hand (him gone, Hurt Guy active), its week
     # number add_drop() with no add (a drop alone activates him); the overall pick follows the rule
+    # Nov 30 (Kuzma): an out player in a pending offer still parks (cancel, move, resend: the park fix says so), using
+    # the stuck player's slot too, so no drop is asked for
+    o = stuck.snap["teams"]["Me"][0]["name"]
+    os_ = {**stuck.snap, "teams": {**stuck.snap["teams"], "Me": [{**p, "status": "O"} if p["name"] == o else p for p in stuck.snap["teams"]["Me"]]}}
+    held = model.League({**os_, "trades": [{"status": "proposed", "from": "Me", "to": "Them", "give": [o], "get": []}]},
+                        pd.concat([base, hurt]), pd.concat([cur, hurt.assign(GP=5)]))
+    hp = {p["kind"]: p for p in held.roster_check()["problems"]}
+    assert "drop" not in hp and hp["park"]["fix"].startswith(f"Cancel your trade offers with {o}") and "send the offers again" in hp["park"]["fix"]
+    free = model.League(os_, pd.concat([base, hurt]), pd.concat([cur, hurt.assign(GP=5)]))
+    assert free._parkable(1) and not free.roster_check()["problems"][-1]["fix"].startswith("Cancel")
     d = stuck.drops()
     assert d["need"] == 1 and d["activate"] == ["Hurt Guy"] and {r["name"] for r in d["rows"]} == set(stuck.names(on)) | {"Hurt Guy"}
     for r in d["rows"][:3] + d["rows"][-1:]:
@@ -3482,7 +3492,19 @@ def test_fantasypros():
                 os.environ["FANTASYPROS_API_KEY"] = old[3]
 
 
+def test_traded_sat():
+    """Dec 2 (Green PHX → NOP): a traded player yet to play for his new team sat none of its games; one yet to play at
+    all sat every game; one who has played for his team sat its games from his first."""
+    logs = pd.DataFrame([("a", "PHX", "g1", "2026-11-01"), ("x", "NOP", "n1", "2026-11-01"), ("x", "NOP", "n2", "2026-11-05"),
+                         ("x", "NOP", "n3", "2026-12-04"), ("b", "NOP", "n2", "2026-11-05")],
+                        columns=["key", "TEAM_ABBREVIATION", "GAME_ID", "GAME_DATE"])
+    s = model.sat(logs, {"a": "NOP", "c": "NOP", "b": "NOP"}, ["a", "c", "b"])
+    got = {j: sorted(s[s.by == j].GAME_ID) for j in "acb"}
+    assert got == {"a": [], "c": ["n1", "n2", "n3"], "b": ["n3"]}, got
+
+
 if __name__ == "__main__":
+    test_traded_sat()
     test_fantasypros()
     test_checks()
     test_all()
