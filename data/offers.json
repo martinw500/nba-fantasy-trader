@@ -1,6 +1,44 @@
 [
  {
   "me": "fatty zhou",
+  "team": "John Ball",
+  "give": [
+   "Anthony Black"
+  ],
+  "get": [
+   "Payton Pritchard"
+  ],
+  "text": "",
+  "unit": "win%",
+  "net": 0.1,
+  "their_net": -0.3,
+  "their_view": -2.28,
+  "win": 61.1,
+  "win_after": 61.2,
+  "market": {
+   "give": 6.9,
+   "get": 1.8,
+   "diff_pct": -73.3,
+   "verdict": "you overpay 73%",
+   "sum": {
+    "give": 6.9,
+    "get": 1.8,
+    "diff_pct": -73.3,
+    "verdict": "you overpay 73%"
+   }
+  },
+  "accept": "Likely yes",
+  "verdict": "toss-up",
+  "punt": [],
+  "id": "02c6d59d",
+  "sent": "2026-11-28T19:36:27",
+  "outcome": "yes",
+  "by": "them",
+  "yahoo": "478.l.231900.pt.262",
+  "open": false
+ },
+ {
+  "me": "fatty zhou",
   "team": "Mathmagicians",
   "give": [
    "Walker Kessler",
@@ -33,9 +71,10 @@
   "punt": [],
   "id": "bd3be23e",
   "sent": "2026-11-28T00:37:35",
-  "outcome": null,
+  "outcome": "no",
   "yahoo": "478.l.231900.pt.260",
-  "open": true
+  "open": false,
+  "auto": true
  },
  {
   "me": "fatty zhou",
