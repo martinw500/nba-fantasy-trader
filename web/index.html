@@ -768,6 +768,13 @@ const liftWhen = l => `${esc(l.by)} is out (back ${mdy(l.return)}, ${l.games} ga
 const nGames = n => `${n} game${n === 1 ? "" : "s"}`;
 const liftSeen = l => l.without ? ` This season without him: ${l.without.MIN.toFixed(1)} min, ${l.without.PTS.toFixed(1)} pts in ${nGames(l.without.games)}; with him: ${l.with.MIN.toFixed(1)} min, ${l.with.PTS.toFixed(1)} pts in ${nGames(l.with.games)}.` : "";
 // Q32: the tag says who's out and until about when, so you see why a free agent ranks where he does and when it ends
+// W1 (Dec 6): a free agent's hot last 3 games in parts (model.py why). The tag names the biggest part; the backtest
+// says which last: hot shooting and per-minute bursts kept ~0 a week later, more minutes ~40%, teammates out ~45%
+const whyTag = p => { const w = p.why; if (!w) return "";
+  const big = [["minutes", w.minutes], ["shooting", w.shooting], ["other", w.other]].reduce((a, b) => b[1] > a[1] ? b : a)[0];
+  const txt = big === "minutes" ? `Hot: ${sign1(w.min)} min a game lately` : big === "shooting" ? "Hot shooting: won't last" : "Hot run: won't last";
+  const tip = `Last 3 games ${sign1(w.gap)} over his line: more minutes ${sign1(w.minutes)} (${sign1(w.min)} min a game; ${sign1(w.counted)} of them counted in his pickup ranking), hot shooting ${sign1(w.shooting)} (makes over his own FG%, FT% and 3P%), the rest ${sign1(w.other)}. Four past seasons: hot shooting and the rest didn't carry into the next week, more minutes kept about 40%, minutes from injured teammates about 45% while they sat.`;
+  return ` <span class="tag${big === "minutes" ? "" : " out"}" title="${esc(tip)}">${txt}</span>`; };
 const liftTag = p => { if (liftMin(p) < 1) return ""; const top = p.lift.reduce((a, b) => b.MIN > a.MIN ? b : a);
   return `<span class="tag" title="${p.lift.map(l => `+${l.MIN.toFixed(1)} min${l.PTS >= 0.1 ? `, +${l.PTS.toFixed(1)} pts` : ""} a game while ${liftWhen(l)}.${liftSeen(l)}`).join(" ")} Counted in his lines for those games">+${liftMin(p).toFixed(1)} min while ${esc(top.by)}${p.lift.length > 1 ? ` +${p.lift.length - 1}` : ""} is out, until about ${mdy(top.return)}</span>`; };
 // recent form: his value over the last 14 days (this season without box scores). The model arrows it when it's far
@@ -803,7 +810,7 @@ function playerTable(players, { extra = [], empty = "No players.", dim = [], not
     <th class="n">${tip("Mkt", "Trade-market value (100 = the market's top player) and market rank: Yahoo's preseason rank blended with this season's, weighted by games played")}</th>
     ${isPoints() ? `<th class="n">FP/G</th>` : cats.map(c => `<th class="n z ${punted(c) ? "punted-col" : ""}" style="text-align:center">${lab(c)}</th>`).join("")}</tr>`;
   const rows = players.map(p => { const open = S.card.t === t && S.card.name === p.name; return `<tr${open ? ` class="sel"` : ""}>
-    <td><button class="rowbtn" data-act="card" data-name="${esc(p.name)}" data-t="${t}" aria-expanded="${open}" title="${open ? "Close" : "Open"} his player card">${esc(p.name)}</button>${statusTag(p)}${liftTag(p)}${p.pos ? ` <span class="muted small">${esc(p.pos)}</span>` : ""}${note?.(p) || ""}</td>
+    <td><button class="rowbtn" data-act="card" data-name="${esc(p.name)}" data-t="${t}" aria-expanded="${open}" title="${open ? "Close" : "Open"} his player card">${esc(p.name)}</button>${statusTag(p)}${liftTag(p)}${whyTag(p)}${p.pos ? ` <span class="muted small">${esc(p.pos)}</span>` : ""}${note?.(p) || ""}</td>
     ${extra.map(x => `<td class="${x.cls ?? "n"}">${x.v(p)}</td>`).join("")}
     ${wk ? `<td class="n ${p.games >= 4 ? "pos" : p.games <= 1 ? "neg" : ""}">${p.games ?? ""}</td>` : ""}
     ${po ? (g => `<td class="n ${g == null ? "" : g >= 12 ? "pos" : g <= 8 ? "neg" : "muted"}"${g == null ? "" : ` title="Rounds 1 to 3: ${p.playoff_games.join(" · ")}"`}>${g ?? ""}${g == null ? "" : ` <span class="muted small">${p.playoff_games.join("-")}</span>`}</td>`)(p.playoff_games && poGames(p)) : ""}
