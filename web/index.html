@@ -19,6 +19,7 @@
   --accent-hover: oklch(46% 0.19 268);
   --accent-soft: oklch(95.5% 0.028 268);
   --accent-ink: oklch(40% 0.17 268);
+  --on-accent: white;
   --pos: oklch(66% 0.15 152);
   --neg: oklch(63% 0.19 24);
   --pos-ink: oklch(42% 0.12 152);
@@ -40,11 +41,12 @@
     --line-strong: oklch(36% 0.012 260);
     --text: oklch(93% 0.006 260);
     --muted: oklch(72% 0.012 260);
-    --faint: oklch(64% 0.012 260);
+    --faint: oklch(68% 0.012 260);  /* Q39g: 64% read ~4:1 on the sidebar */
     --accent: oklch(66% 0.17 268);
     --accent-hover: oklch(72% 0.15 268);
     --accent-soft: oklch(30% 0.06 268);
     --accent-ink: oklch(82% 0.1 268);
+    --on-accent: oklch(17% 0.03 268);  /* Q39g: white on the lighter dark-mode accent read 3.2:1 */
     --pos: oklch(62% 0.14 152);
     --neg: oklch(60% 0.17 24);
     --pos-ink: oklch(80% 0.12 152);
@@ -79,14 +81,14 @@ svg.i { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-widt
 .app { display: grid; grid-template-columns: 216px 1fr; min-height: 100%; }
 .side { background: var(--panel-2); border-right: 1px solid var(--line); padding: 16px 10px; position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column; gap: 2px; }
 .brand { display: flex; align-items: center; gap: 9px; padding: 4px 10px 18px; font-weight: 650; font-size: 15px; }
-.brand-mark { width: 24px; height: 24px; border-radius: 7px; background: var(--accent); color: white; display: grid; place-items: center; }
+.brand-mark { width: 24px; height: 24px; border-radius: 7px; background: var(--accent); color: var(--on-accent); display: grid; place-items: center; }
 .brand-mark svg { width: 15px; height: 15px; stroke-width: 2; }
 .nav { display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 6px; border: 0; background: none; text-align: left; color: var(--muted); cursor: pointer; font-weight: 500; transition: background .15s, color .15s; }
 .nav:hover { background: var(--line); color: var(--text); }
 .nav svg.i { color: var(--room); }
 .nav[aria-current="page"] { background: var(--room-soft); color: var(--room-ink); }
 .nav[aria-current="page"] svg.i { color: var(--room-ink); }
-.nav .key { margin-left: auto; font-size: 11px; color: var(--faint); font-weight: 500; }
+.nav .key { margin-left: auto; font-size: 11px; color: var(--muted); font-weight: 500; }  /* Q39g: faint read 4.2:1 on the room tint */
 .nav .flag + .key { margin-left: 8px; }
 .side-foot { margin-top: auto; padding: 10px; color: var(--faint); font-size: 12px; }
 .side-foot .warn { color: var(--warn-ink); }
@@ -100,7 +102,7 @@ svg.i { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-widt
 select.me { field-sizing: content; border: 0; background: none; padding: 0 2px; font-size: 12px; color: var(--accent-ink); font-weight: 600; cursor: pointer; }
 .punts { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; margin-left: auto; }
 .punts > span { color: var(--muted); font-size: 12px; margin-right: 4px; white-space: nowrap; flex: none; }
-.top-find { width: 260px; }
+.top-find { flex: 1 1 180px; max-width: 260px; }  /* Q39g: shrinks before Refresh wraps at 1440 px */
 /* Q39c: the top bar's search finds features too; they show here, inline under the bar (no overlay) */
 .finds { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 2px 0 2px; }
 .finds[hidden], .jump[hidden] { display: none; }
@@ -112,7 +114,7 @@ select.me { field-sizing: content; border: 0; background: none; padding: 0 2px; 
 .btn { display: inline-flex; align-items: center; gap: 7px; border: 1px solid var(--line-strong); background: var(--panel); border-radius: 6px; padding: 6px 12px; font-weight: 550; cursor: pointer; transition: background .15s, border-color .15s; white-space: nowrap; }
 .btn:hover { background: var(--panel-2); border-color: var(--faint); }
 .btn:disabled { opacity: .5; cursor: not-allowed; }
-.btn.primary { background: var(--accent); border-color: var(--accent); color: white; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .btn.primary:hover { background: var(--accent-hover); }
 .btn.ghost { border-color: transparent; background: none; color: var(--muted); }
 .btn.ghost:hover { color: var(--text); background: var(--line); }
@@ -450,14 +452,16 @@ b.mu-c { color: var(--warn-ink); }
 .u3 .mu-dot { background: var(--neg); }
 .u2 .mu-dot { background: var(--warn); }
 /* What this counts: label over value with its button, two columns; a switch that's on in accent-soft */
-.mu-counts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 0; }
-.mu-counts > div { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 20px; border-top: 1px solid var(--line-soft); min-width: 0; }
-.mu-counts > div:nth-child(odd) { border-right: 1px solid var(--line-soft); }
-.mu-counts > div > div { min-width: 0; }
-.mu-counts dt { font-size: 12px; color: var(--muted); }
-.mu-counts dd { margin: 1px 0 0; font-size: 13px; }
-.mu-counts .on { background: var(--accent-soft); }
-.mu-counts .on dd { color: var(--accent-ink); font-weight: 600; }
+.counts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 0; }
+.counts > div { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 20px; border-top: 1px solid var(--line-soft); min-width: 0; }
+.counts > div:nth-child(odd) { border-right: 1px solid var(--line-soft); }
+.counts > div > :first-child { margin: 0; min-width: 0; }
+.counts dt { font-size: 12px; color: var(--muted); }
+.counts dd { margin: 1px 0 0; font-size: 13px; }
+.counts .toolbar { flex: none; gap: 6px; }
+.counts .btn { padding-block: 2px; }
+.counts > .on, .pk-pool.on { background: var(--accent-soft); }
+.counts > .on dd { color: var(--accent-ink); font-weight: 600; }
 #counts > .panel-b { border-top: 1px solid var(--line-soft); border-bottom: 0 !important; }
 /* Start / sit: long boost and change cells wrap, so the last column fits at 1280 px (it was cut off) */
 #start-sit td.small, #start-sit td:last-child { white-space: normal; }
@@ -466,9 +470,10 @@ b.mu-c { color: var(--warn-ink); }
   .mu-score .side-by { margin-left: 0; }
   .mu-bar { width: 36px; }  /* keeps Your odds and Call nearer the screen on a phone (Q37) */
   .mu-day { padding: 10px 14px; }
-  .mu-lineups, .mu-counts { grid-template-columns: 1fr; }
+  .mu-lineups, .counts { grid-template-columns: 1fr; }
   .mu-lineups > div + div { border-left: 0; border-top: 1px solid var(--line-soft); }
-  .mu-counts > div:nth-child(odd) { border-right: 0; }
+  .counts > div:nth-child(odd) { border-right: 0; }
+  .counts > div { flex-wrap: wrap; }
   .mu-list li { grid-template-columns: minmax(0, 1fr) auto; padding: 10px 16px; }
   .mu-list .when { grid-column: 1 / -1; }
 }
@@ -492,21 +497,7 @@ b.mu-c { color: var(--warn-ink); }
 /* switches and filters that are on (DESIGN.md "What this counts"): accent-soft, the value in accent-ink */
 .pk-on { background: var(--accent-soft); color: var(--accent-ink); border-bottom: 1px solid var(--line-soft); padding-block: 8px; }
 .pk-on .btn { padding-block: 1px; margin-left: 6px; }
-.pk-counts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.pk-counts > div { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 20px; border-top: 1px solid var(--line-soft); }
-.pk-counts > div:nth-child(odd) { border-right: 1px solid var(--line-soft); }
-.pk-counts dl { margin: 0; min-width: 0; }
-.pk-counts dt { font-size: 12px; color: var(--muted); }
-.pk-counts dd { margin: 1px 0 0; font-size: 13px; }
-.pk-counts .toolbar { flex: none; gap: 6px; }
-.pk-counts .btn { padding-block: 2px; }
-.pk-counts > .on, .pk-pool.on { background: var(--accent-soft); }
-.pk-counts > .on dd { color: var(--accent-ink); font-weight: 600; }
 .pk-pool > .panel-b { border-bottom: 0 !important; border-top: 1px solid var(--line-soft); }
-@media (max-width: 760px) {
-  .pk-counts { grid-template-columns: 1fr; }
-  .pk-counts > div { border-right: 0 !important; flex-wrap: wrap; }
-}
 /* end Q39e */
 
 
@@ -528,6 +519,16 @@ b.mu-c { color: var(--warn-ink); }
   #v-schedule .daybtn { min-height: 40px; justify-content: center; }
 }
 /* end Q39f */
+/* Q39g phone pass: taps of 24 px or more (WCAG 2.5.8) where they were 13-23 px at 390 px: chips, buttons, the
+   opponent picker, Season / Title, player names in tables, checkboxes and sort headers */
+@media (max-width: 760px) {
+  .top { position: static; }
+  .chip, .btn, .seg button, .punts button { min-height: 32px; }
+  .chip { padding-inline: 12px; }
+  select.me { min-height: 32px; padding: 6px 4px; }
+  .rowbtn, button.sort, .sort { padding-block: 5px; }
+  input[type=checkbox], input[type=radio] { width: 20px; height: 20px; }
+}
 </style>
 </head>
 <body>
@@ -653,9 +654,11 @@ function toast(msg, undo) {  // undo: a function, shown as an Undo button for 8 
   if (undo) { const b = document.createElement("button"); b.className = "btn ghost"; b.textContent = "Undo"; b.onclick = () => { t.remove(); undo(); }; t.append(" ", b); }
   document.body.append(t); setTimeout(() => t.remove(), undo ? 8000 : 3200);
 }
+// the top bar's height while it's sticky; 0 on a phone, where it scrolls away (Q39g: 187 px of a 844 px screen)
+const topH = () => getComputedStyle($(".top")).position === "sticky" ? $(".top").offsetHeight : 0;
 function reveal(sel) {  // scroll to a panel (a selector or the element), clear of the sticky top bar (taller on phones)
   const el = typeof sel === "string" ? $(sel) : sel;
-  if (el) window.scrollTo({ top: el.getBoundingClientRect().top + scrollY - $(".top").offsetHeight - ($("#jump:not([hidden])")?.offsetHeight || 0) - 12, behavior: "smooth" });
+  if (el) window.scrollTo({ top: el.getBoundingClientRect().top + scrollY - topH() - ($("#jump:not([hidden])")?.offsetHeight || 0) - 12, behavior: "smooth" });
 }
 
 const stateUrl = () => "/api/state?punt=" + encodeURIComponent(S.punt.join(",")) + (S.healthyFa ? "&healthy_fa=1" : "") + (S.aim === "title" ? "&aim=title" : "");
@@ -1294,7 +1297,7 @@ function streamCounts(w) {
     w.chosen && it("The plan", "Your pick from Other paths", btn("path-use", "Undo", ` data-key=""`), true)].filter(Boolean);
   const pool = keepRow(w);
   return `<div class="panel" id="stream-counts"><div class="panel-h"><div><h2>What this counts</h2><p>Every switch the streams rest on. A lit one isn't the default.</p></div></div>
-    <div class="pk-counts">${items.join("")}</div>${pool ? `<div class="pk-pool${S.pool != null || S.skip.length ? " on" : ""}">${pool}</div>` : ""}</div>`;
+    <div class="counts">${items.join("")}</div>${pool ? `<div class="pk-pool${S.pool != null || S.skip.length ? " on" : ""}">${pool}</div>` : ""}</div>`;
 }
 // Q39d: Day by day (was Today and its day-by-day fold, Q31). A strip of the days left, each with the games each side
 // starts and the chance to win if the week ended that night; the picked day (S.mDay, else today) shows both lineups.
@@ -1390,7 +1393,7 @@ function countsPanel(w) {
     ["Picked, not made on Yahoo", mv.length ? mv.map(m => esc(m.text)).join("; ") : "None", mv.map(m => b("Undo", `data-act="moved-undo" data-id="${esc(m.id)}"`)).join(""), mv.length],
   ].filter(Boolean);
   return `<div class="panel" id="counts"><div class="panel-h"><div><h2>What this counts</h2><p>Every switch the numbers above rest on, and where to change it. The lit ones are on.</p></div></div>
-    <dl class="mu-counts">${rows.map(([k, v, btn, on]) => `<div${on ? ` class="on"` : ""}><div><dt>${k}</dt><dd>${v}</dd></div>${btn}</div>`).join("")}</dl>${assumed(w)}</div>`;
+    <dl class="counts">${rows.map(([k, v, btn, on]) => `<div${on ? ` class="on"` : ""}><div><dt>${k}</dt><dd>${v}</dd></div>${btn}</div>`).join("")}</dl>${assumed(w)}</div>`;
 }
 // Q39d: Do now, the one place for reminders. Each row is when, what and a button, tinted by urgency (3: before tip or
 // now, 2: this week, 1: later), most urgent first. Only from what the page already has: tonight, the plan, the roster
@@ -1795,7 +1798,7 @@ function viewTrades() {
   const item = (p, set) => {
     const on = set.has(p.name), lk = S.locks.has(p.name);
     return `<label class="pitem ${on ? "on" : ""}"><input type="checkbox" data-pick="${set === T.give ? "give" : "get"}" value="${esc(p.name)}" ${on ? "checked" : ""}>
-    <span>${esc(p.name)}${statusTag(p)}</span><span class="n small muted"${p.playoff_games ? ` title="NBA games in the fantasy playoff weeks, rounds 1 to 3: ${p.playoff_games.join(" · ")}"` : ""}>${p.playoff_games ? `${poGames(p)}<span style="font-size:11px;margin-left:6px;opacity:.7">${p.playoff_games.join("-")}</span>` : ""}</span><span class="n small ${tone(p.value)}">${Number(p.value).toFixed(isPoints() ? 1 : 2)}</span>
+    <span>${esc(p.name)}${statusTag(p)}</span><span class="n small muted"${p.playoff_games ? ` title="NBA games in the fantasy playoff weeks, rounds 1 to 3: ${p.playoff_games.join(" · ")}"` : ""}>${p.playoff_games ? `${poGames(p)}<span style="font-size:11px;margin-left:6px;color:var(--faint)">${p.playoff_games.join("-")}</span>` : ""}</span><span class="n small ${tone(p.value)}">${Number(p.value).toFixed(isPoints() ? 1 : 2)}</span>
     ${isPoints() ? "<span></span>" : `<button class="lock" data-act="lock" data-name="${esc(p.name)}" aria-pressed="${lk}" aria-label="Lock ${esc(p.name)}" title="${lk ? "Locked: the finder never trades him" : "Lock so the finder never trades him"}"><svg class="i"><use href="#i-lock"/></svg></button>`}</label>`;
   };
   // Value to you, both lists (Martin, Nov 7: the per-player win % against the best free agent read as noise, and on a
@@ -2398,15 +2401,12 @@ function pickMove(q, exact) {
 
 // a hot player who's out now: his run came before it, so a buyer is paying for games he isn't playing
 const outNow = p => OUT.has(p.status) && p.return ? `<div class="small neg" style="white-space:normal">Out until ${mdy(p.return)}: his run came before it.</div>` : "";
-function viewMovers(hot) {  // hot: Pickups' Hot pickups panel only (Q39c); else Sell high and Buy low (Trades)
+function viewMovers() {  // Sell high and Buy low (Trades; Hot pickups is Pickups' own panel)
   const m = S.state.movers, gap = { h: tip("Gap", `Value on your build over ${m.window} minus rest-of-season value. ${m.note || ""}`), v: p => `<span class="${tone(p.gap)} val">${sign(p.gap)}</span>` };
   const owner = { h: "Team", v: p => esc(p.team) };
   const price = { h: tip("Price", "His price here against what he's worth to you (his rank on your build, on the same scale). It leans on Yahoo's current rank, which managers look at, mixed with preseason; # is his rank on it. Trades use the steadier trade price (Mkt), so an offer there can price him lower"),
     v: p => `<span class="pos val">${p.edge > 0 ? "+" : "−"}${Math.abs(p.edge).toFixed(0)}%</span> <span class="muted small">#${p.price_rank}</span>` };
-  const added = { h: `<span title="Change in your season ${WIN().of} if you add him">Season</span>`, v: p => `<span class="${tone(p.gain)} val">${delta(p.gain, m.unit)}</span>` };
   const offers = { h: "", v: p => `<button class="btn ghost" data-act="offers" data-name="${esc(p.name)}" data-team="${esc(p.team)}">${isPoints() ? "Trade for him" : "Find offers"}</button>` };
-  if (hot) return `<div class="panel"><div class="panel-h"><div><h2>${tip(`Hot pickups`, "Added for the player you'd miss least (as Waivers scores it). Value is what they should do from here.")}</h2><p>Free agents running hot who'd raise your season ${WIN().of}.</p></div></div>
-      ${playerTable(m.pickups || [], { extra: [gap, added, ...((m.pickups || []).some(p => p.owned != null) ? [trendCol] : [])], empty: `<b>No hot pickup would help</b>Free agents running hot are below what your roster already has, by what they should do from here.` })}</div>`;
   // Q39f: two sections of Trades with no heading over them; Gap and Price are said in each description (they were
   // hover-only). Buy low's Gap is uncoloured: the cold run is why he's cheap, and Price already says it's good for you (Q37)
   const win = esc(m.window.replace(/^the /, "")), cold = { ...gap, v: p => `<span class="val">${sign(p.gap)}</span>` };
@@ -2628,7 +2628,7 @@ function findFeatures(q) {
   const hits = q.trim().length < 2 ? [] : FEATURES.map((f, i) => [f, i]).filter(([[n, , more]]) => w.every(x => (n + " " + more).toLowerCase().includes(x))).slice(0, 8);
   box.hidden = !hits.length;
   box.innerHTML = hits.map(([[n, to], i]) => `<button class="btn" data-feat="${i}">${esc(n)} <span>· ${ROOMS[to.split("/")[0]].name}</span></button>`).join("");
-  document.documentElement.style.setProperty("--top-h", $(".top").offsetHeight + "px");
+  document.documentElement.style.setProperty("--top-h", topH() + "px");
 }
 function clearFind() { $("#top-player").value = ""; findFeatures(""); }
 
@@ -2680,7 +2680,7 @@ function render() {
   const alert = ["team", "week"].some(inRoom) ? rosterAlert() : "";
   // Q39c: the room's title and jump row, then each of its views as a section; a view's own h1 becomes the section's
   // heading (dropped where it only repeats the room's name: Trades, AI GM)
-  const R = ROOMS[S.view], VIEW = { team: viewTeam, week: viewWeek, schedule: viewSchedule, league: viewLeague, trades: viewTrades, waivers: viewWaivers, hot: () => viewMovers(true), movers: viewMovers, compare: viewCompare, gm: viewGM, strategy: viewStrategy };
+  const R = ROOMS[S.view], VIEW = { team: viewTeam, week: viewWeek, schedule: viewSchedule, league: viewLeague, trades: viewTrades, waivers: viewWaivers, movers: viewMovers, compare: viewCompare, gm: viewGM, strategy: viewStrategy };
   const body = R.views.map(k => `<section class="sec" id="v-${k}">${VIEW[k]()}</section>`).join("")
     .replace(`<h1>${R.name}</h1>`, "").replaceAll("<h1>", `<h2 class="sec-t">`).replaceAll("</h1>", "</h2>");
   const head = `<div class="room-h hue" style="--h:${R.h}"><span class="room-tile"><svg class="i"><use href="#i-${R.icon}"/></svg></span><h1>${R.name}</h1></div>
@@ -2734,7 +2734,7 @@ const secEl = k => document.getElementById("v-" + k) || document.getElementById(
 function jumpTo(k, smooth = true) {
   const el = secEl(k);
   if (!el) return toast("That isn't on the page right now");
-  const y = el.getBoundingClientRect().top + scrollY - $(".top").offsetHeight - ($("#jump:not([hidden])")?.offsetHeight || 0) - 12;
+  const y = el.getBoundingClientRect().top + scrollY - topH() - ($("#jump:not([hidden])")?.offsetHeight || 0) - 12;
   window.scrollTo({ top: y, behavior: smooth ? "smooth" : "instant" });
 }
 // the jump row: a pill per section of the room on the page, in page order; the one in view is lit (spy)
@@ -2743,12 +2743,12 @@ function jumpRow() {
   const ks = [...$("#view").querySelectorAll("[id]")].map(e => e.id.replace(/^v-/, "")).filter(k => R.secs[k] && !seen.has(k) && seen.add(k));
   J.innerHTML = ks.map(k => `<a href="#${S.view}/${k}" data-sec="${k}">${R.secs[k]}</a>`).join("");
   J.hidden = ks.length < 2;
-  document.documentElement.style.setProperty("--top-h", $(".top").offsetHeight + "px");
+  document.documentElement.style.setProperty("--top-h", topH() + "px");
   spy();
 }
 function spy() {
   const J = $("#jump"); if (!J || J.hidden) return;
-  const y = $(".top").offsetHeight + J.offsetHeight + 40, end = innerHeight + scrollY >= document.documentElement.scrollHeight - 4;
+  const y = topH() + J.offsetHeight + 40, end = innerHeight + scrollY >= document.documentElement.scrollHeight - 4;
   let cur = J.firstElementChild;
   for (const a of J.children) if (secEl(a.dataset.sec)?.getBoundingClientRect().top <= y) cur = a;
   if (end) cur = J.lastElementChild;
@@ -2901,32 +2901,32 @@ document.addEventListener("click", async e => {
     S.focus = act === "focus-mode" ? { ...F, only: !!t.dataset.only } : { ...F, cats: !c ? [] : F.cats.includes(c) ? F.cats.filter(x => x !== c) : [...F.cats, c] };
     store.set("weekFocus", S.focus);
     if (act === "focus-mode" && !focusCats().length) return render();  // nothing picked: the week is the same
-    const { day, days } = S.week; S.week = { data: S.week.data, day, days };
+    const { day } = S.week; S.week = { data: S.week.data, day };
     const done = loadWeek(); render(); return done;  // render after loadWeek marks the panels busy
   }
   if (act === "claims-toggle") { store.set("weekNoClaim", !store.get("weekNoClaim", false)); store.set("weekPick", ""); return loadWeek(); }  // Q38
   if (act === "week-adds" || act === "week-deep") {  // B20: how many adds to use (a count, or the model's pick), the deep search on / off
     if (act === "week-adds") { store.set("weekAdds", t.dataset.n === "" ? null : +t.dataset.n); store.set("weekPick", ""); }
     else store.set("weekDeep", !store.get("weekDeep", false));
-    const { day, days } = S.week; S.week = { data: S.week.data, day, days };
+    const { day } = S.week; S.week = { data: S.week.data, day };
     const done = loadWeek(); render(); return done;  // render after loadWeek marks the panel busy (the deep search takes ~20 s)
   }
   if (act === "path-use") {  // Every path: this one is the plan (none: back to the model's pick), then the week again
     store.set("weekPick", t.dataset.key); store.set("weekAdds", null);
-    const { day, days } = S.week; S.week = { data: S.week.data, day, days }; render();
+    const { day } = S.week; S.week = { data: S.week.data, day }; render();
     return loadWeek();
   }
   if (act === "pool" || act === "pool-auto") {  // B21: pick who streams may drop (from the model's 3 the first time), or go back to them
     const n = t.dataset.name, P = S.pool ?? (S.week.data?.drops || []);
     S.pool = act === "pool-auto" ? null : P.includes(n) ? P.filter(x => x !== n) : [...P, n];
     store.set("pool", S.pool);
-    const { day, days } = S.week; S.week = { data: S.week.data, day, days }; render();
+    const { day } = S.week; S.week = { data: S.week.data, day }; render();
     return loadWeek();
   }
   if (act === "keep" || act === "skip") {  // This week's streams: never drop him / leave this free agent out (or undo), then the plan again
     const L = S[act]; S[act] = L.includes(t.dataset.name) ? L.filter(n => n !== t.dataset.name) : [...L, t.dataset.name];
     store.set(act, S[act]);
-    const { day, days } = S.week; S.week = { data: S.week.data, day, days }; render();
+    const { day } = S.week; S.week = { data: S.week.data, day }; render();
     return loadWeek();
   }
   if (act === "drops-go") return setView("pickups/drops");
@@ -3078,9 +3078,9 @@ setInterval(async () => {
   if (document.visibilityState !== "visible" || !inRoom("week") || !(S.week.data?.tonight?.on || nx && Date.now() > Date.parse(nx.tip))) return;
   try {
     const st = await api(stateUrl());
-    const { day, days } = S.week;  // B7: the day picked in Start / sit and the day table stay (Play for is in S.focus)
+    const { day } = S.week;  // B7: the day picked in Start / sit stays (Play for is in S.focus)
     const w = await api("/api/week", weekBody());
-    fresh(st); S.week = { data: w, day, days }; render();
+    fresh(st); S.week = { data: w, day }; render();
   } catch (e) { /* offline or restarting: keep what's on screen */ }
 }, 5 * 60e3);
 // a table that scrolls sideways fades on the side with more to see (CSS .more-l / .more-r)
@@ -3089,7 +3089,7 @@ function edge(t) {
   t.classList.toggle("more-r", t.scrollLeft + t.clientWidth < t.scrollWidth - 2);
 }
 addEventListener("scroll", e => e.target.classList?.contains("tw") && edge(e.target), { capture: true, passive: true });
-addEventListener("resize", () => { document.querySelectorAll("#view .tw").forEach(edge); document.documentElement.style.setProperty("--top-h", $(".top").offsetHeight + "px"); });
+addEventListener("resize", () => { document.querySelectorAll("#view .tw").forEach(edge); document.documentElement.style.setProperty("--top-h", topH() + "px"); });
 // the instant tip: one element for every [data-tip], under the label (above it near the bottom of the window)
 const tipEl = Object.assign(document.createElement("div"), { id: "tip", hidden: true }); tipEl.setAttribute("role", "tooltip"); document.body.append(tipEl);
 let tipAt = null;  // the label the tip is under: a scroll moves the tip with it
