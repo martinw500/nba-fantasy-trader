@@ -6804,7 +6804,7 @@ def _history(path):
         end = last["end"]
         if not (any(r["week"] > w for r in days) or date.today().isoformat() > end) or last["file"] not in files:
             continue
-        logs, _, sched = _replay_data(mtime(DATA / f"gamelogs_{CUR}.csv"))
+        logs, _, sched, _ = _replay_data(mtime(DATA / f"gamelogs_{CUR}.csv"))
         nba = [d for ds in sched.values() for d in ds if last["from"] <= d <= end]
         if nba and (logs is None or logs.GAME_DATE.max() < pd.Timestamp(max(nba))):
             continue  # the last night's box scores aren't in yet
