@@ -943,6 +943,20 @@ def _box(game):
             for t in (game["homeTeam"], game["awayTeam"]) for p in t.get("players", ())}
 
 
+def game_left(g):
+    """Share of a live game (scores()' entry) still to play, by its period and clock: 1 before its box score has a
+    period (just tipped), 0 once final; regulation is 48 minutes, an overtime counts what's left of it against them.
+    Dec 6 (Martin: "as soon as the game times start the win rate drops dramatically"): a starter's game left the rest
+    of the week at tip-off while his live line was still near 0; now the part left counts (starts(), _week_plan())."""
+    if g.get("status", 1) >= 3:
+        return 0.0
+    m = re.match(r"PT(\d+)M([\d.]+)S", g.get("clock") or "")
+    p, c = g.get("period") or 0, int(m[1]) + float(m[2]) / 60 if m else 0.0
+    if not p:
+        return 1.0
+    return max(0.0, ((4 - p) * 12 + c) / 48 if p <= 4 else c / 48)
+
+
 def scores(force=False):
     """Live games (M18): {"games": {game id: {date (ET, as the schedule's), tip (UTC), status, teams [away, home],
     players: _box()}}}: today's from nba_api's live scoreboard, each under way or final with its box score (a final one
@@ -964,7 +978,8 @@ def scores(force=False):
             if g["status"] > 1 and g.get("box") != 3:  # under way, or final without its final box score yet
                 try:
                     b = boxscore.BoxScore(i, timeout=30).get_dict()["game"]
-                    g.update(status=b["gameStatus"], box=b["gameStatus"], players=_box(b))
+                    g.update(status=b["gameStatus"], box=b["gameStatus"], players=_box(b),
+                             period=b.get("period"), clock=b.get("gameClock"))  # how much is left (game_left())
                 except Exception as e:  # the box only exists from tip-off; keep the last one
                     print(f"Couldn't fetch game {i}'s box score ({e}).", file=sys.stderr)
         return {"games": games}
@@ -1819,6 +1834,9 @@ class League:
         self.tonight = [(g["teams"], max(g["status"], 2 if datetime.fromisoformat(g["tip"]) <= now else 1))
                         for g in games.values() if g["date"] == self.today] if self.sched else []
         self.tipped = {t for ts, st in self.tonight if st > 1 for t in ts}
+        # how much of each team's game today is still to play (game_left()): a starter locked in it counts that share of
+        # his line in the rest of the week (_left()), his stats so far in the score
+        self.left = {t: game_left(g) for g in games.values() if g["date"] == self.today for t in g["teams"]} if self.sched else {}
         # their box scores: one row per player and game, like logs (played: he got in; sat: inactive or not playing)
         box = pd.DataFrame([{"key": norm(n), "GAME_ID": int(i), "GAME_DATE": pd.Timestamp(g["date"]), **x}
                             for i, g in games.items() for n, x in g.get("players", {}).items()],
@@ -2046,6 +2064,13 @@ class League:
         empty = [k for k in self._lineup(starters + bench) if k not in held][:max(self.lineup - len(starters), 0)]
         return [k for k in keys if k in held] + empty
 
+    def _left(self, k):
+        """The share of k's game today still to play once it has tipped off (M18 + Dec 6): his team's (self.left), 0 if
+        he sat it (inactive / not playing and never got in) or nothing says (a team the pull held without a live box)."""
+        if k in self.sat_today and k not in self.played_today:
+            return 0.0
+        return self.left.get(self.nba.get(k), 0.0)
+
     def _move_day(self, drops):
         """The first day a move dropping these can be made: tomorrow once one's game today has tipped off (Yahoo locks
         him for the day, M18), else today."""
@@ -2056,7 +2081,7 @@ class League:
         players with a game count and bench games fill in on light days. start: {player: first day}, for claims and
         timed adds; until: {player: last day}, for a drop made later in the week (Q11); by: the ranking (_days).
         plays: his expected starts instead: each game at his chance to play it (_plays()), a bench player filling in
-        for a starter who sits (M19, _subs). Today's starters in games under way hold their slots and count nothing:
+        for a starter who sits (M19, _subs). Today's starters in games under way hold their slots and count only the part of the game still to play (_left(), Dec 6):
         their stats are in the score so far (M18, _held). ramp: each start weighted by his line's share that game, back
         from missing games (B11, _ramp) and by the NBA opponent's factor per stat (D1): _gm, for week_vec().
         ponytail: best = per-game value, each in a slot his positions fit (_lineup); a lineup set by hand can count fewer."""
@@ -2070,6 +2095,8 @@ class League:
             for k, x in zip(ks, w):
                 if x and (d != self.today or not self._locked(k)):
                     n[k] += x * (self._gm.get((k, d), 1.0) if ramp else 1)  # ramp: an array per RAW stat (D1)
+                elif x:  # a held starter in a game under way: the part still to play (Dec 6)
+                    n[k] += x * self._left(k) * (self._gm.get((k, d), 1.0) if ramp else 1)
         return n
 
     def _subs(self, ks, p):
@@ -5292,7 +5319,7 @@ class League:
         lift)]}, rate, fits, odds, goal, v0 / v: your rest of the week on each, now: goal of v, moves: the last round's
         changes [(date, sits, starts)], g: their goal}, None with no opponent or schedule.
         Today's starters in games that have tipped off (_held, M18) are set (lock: (date, player)): they hold their
-        slots, count nothing here (their stats are in the score so far), no change moves them and nobody fills in
+        slots, count only the part of the game left here (their stats so far are in the score; _left(), Dec 6), no change moves them and nobody fills in
         for them.
         ponytail: a fill-in is counted whenever a starter sits, though one ruled out after the bench's game tipped off
         can't be replaced; one change at a time finds a local best, not every lineup's."""
@@ -5326,10 +5353,10 @@ class League:
         for (k, j, a, b), x in zip(self.lift.index, self.lift[["MIN"] + RAW].to_numpy(float)):
             if k in flat:
                 bump[k].append((a, b, j, x))
-        # today's starters in games under way (_held, M18): set (they hold their slots: plays 1), and their stats are
-        # in the score so far (a line of 0)
+        # today's starters in games under way (_held, M18): set (they hold their slots: plays 1), their stats so far in
+        # the score and the part of the game still to play here (_left(), Dec 6: it was a line of 0)
         lock = {(d, k) for d, ks in day.items() if d == self.today for k in ks if self._locked(k)}
-        per = {(d, k): zero if (d, k) in lock else self._gm.get((k, d), 1.0) * (  # back from missing games (B11), the opponent (D1)
+        per = {(d, k): (self._left(k) if (d, k) in lock else 1.0) * self._gm.get((k, d), 1.0) * (  # back from missing games (B11), the opponent (D1)
                flat[k] + sum((x[1:] for a, b, _, x in bump[k] if a <= d < b), zero)) for d, ks in day.items() for k in ks}
         pl = {x: 1.0 if x in lock else self._plays(x[1], x[0], rate) for x in per}
         one = {x: pl[x] * per[x] for x in per}

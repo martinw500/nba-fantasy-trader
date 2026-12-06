@@ -1905,7 +1905,7 @@ def test_all():
     # for Tuesday; Twin B banks nothing. Before tip-off nothing changes
     z = dict.fromkeys(model.RAW, 0)
     lv = lambda st, tip="2026-10-26T23:00:00Z": {"games": {
-        "0022600001": {"date": "2026-10-26", "tip": tip, "status": st, "teams": ["BBB", "AAA"], "players": {
+        "0022600001": {"date": "2026-10-26", "tip": tip, "status": st, "teams": ["BBB", "AAA"], "period": 3, "clock": "PT06M00.00S", "players": {
             "Twin A": {"team": "AAA", "played": True, "sat": False, **z, "PTS": 30, "FGM": 12, "FGA": 20},
             "Twin B": {"team": "BBB", "played": False, "sat": True, **z}} if st > 1 else {}},
         "0022600002": {"date": "2026-10-26", "tip": "2026-10-27T02:00:00Z", "status": 1, "teams": ["XXX", "YYY"]}}}
@@ -1918,7 +1918,11 @@ def test_all():
     pre, on, mine = at(None), at(lv(2)), sl._playing(sl.rosters["Me"])
     assert on.tipped == {"AAA", "BBB"} and on._held(mine) == ["twin a"] and pre._held(mine) == []
     assert on.games_week["twin a"] == pre.games_week["twin a"] - 1 == 3 and on.games_week["twin d"] == 3
-    assert on.starts(mine)["twin a"] == pre.starts(mine)["twin a"] - 1
+    # Dec 6: the part of his game still to play counts (3rd quarter, 6:00 left: 37.5%); none once it's final, and
+    # none for a player who sat it
+    assert np.isclose(on.starts(mine)["twin a"], pre.starts(mine)["twin a"] - 1 + 0.375) and on._left("twin b") == 0
+    assert at(lv(3)).starts(mine)["twin a"] == pre.starts(mine)["twin a"] - 1
+    assert on.week_vec(mine)[pts] > at(lv(3)).week_vec(mine)[pts]
     assert on._so_far()["Me"] == {"PTS": 130.0, "FGM": 52.0, "FGA": 100.0, **{s: 0.0 for s in model.RAW if s not in ("PTS", "FGM", "FGA")}}
     assert on._so_far()["Them"]["PTS"] == 90
     # a Yahoo API pull at 9pm (Nov 23): its totals already hold the tipped game (held), so Twin A is locked, even with
@@ -1972,16 +1976,16 @@ def test_all():
         r = on.add_drop(st["name"], st["drop"], opp="Them")
         assert abs(r["week"]["net"] - st["gain"]) < 0.06 and r["week"]["games"]["add"] == st["games"]
     # a locked starter holds his slot: Monday's 15 with a game fill 10 slots on per-game value, Twin A among them, so
-    # XXX's 10pm game starts 9 (Twin B, who sat, frees his); the week's starts left drop by Twin A's banked game alone
+    # XXX's 10pm game starts 9 (Twin B, who sat, frees his); the week's starts left drop by Twin A's played part alone
     assert on._days(mine, on.week_end)["2026-10-26"][0] == "twin a" and "twin b" in pre._lineup(pre._days(mine, pre.week_end)["2026-10-26"])
     assert len(on._lineup(on._days(mine, on.week_end)["2026-10-26"])) == 10
-    assert sum(on.starts(mine).values()) == sum(pre.starts(mine).values()) - 1
+    assert np.isclose(sum(on.starts(mine).values()), sum(pre.starts(mine).values()) - 1 + 0.375)
     # ... and nobody fills in for him (M19): with 3 slots, Players 198 and 194 (10pm) and the locked Twin A start
     # Monday, so Player 190 fills in only if 198 or 194 sits; before tip-off, if any of the three does
     pre2, on2, mon = at(None), at(lv(2)), dict.fromkeys(mine, "2026-10-26")
     pre2.lineup = on2.lineup = 3
     r = on2._rw
-    assert on2._held(mine) == ["twin a"] and "twin a" not in on2.starts(mine, until=mon, plays=True)
+    assert on2._held(mine) == ["twin a"] and np.isclose(on2.starts(mine, until=mon, plays=True)["twin a"], 0.375)
     assert np.isclose(on2.starts(mine, until=mon, plays=True)["player 190"],
                       r["player 190"] * (1 - r["player 198"] * r["player 194"]))
     assert np.isclose(pre2.starts(mine, until=mon, plays=True)["player 190"],
