@@ -2076,7 +2076,7 @@ class League:
         him for the day, M18), else today."""
         return (date.fromisoformat(self.today) + timedelta(1)).isoformat() if any(map(self._locked, drops)) else self.today
 
-    def starts(self, keys, start=None, until=None, by=None, plays=False, ramp=False):
+    def starts(self, keys, start=None, until=None, by=None, plays=False, ramp=False, live=True):
         """{player: games he starts the rest of this week}. Yahoo only scores starters, so each day the best `lineup`
         players with a game count and bench games fill in on light days. start: {player: first day}, for claims and
         timed adds; until: {player: last day}, for a drop made later in the week (Q11); by: the ranking (_days).
@@ -2095,7 +2095,7 @@ class League:
             for k, x in zip(ks, w):
                 if x and (d != self.today or not self._locked(k)):
                     n[k] += x * (self._gm.get((k, d), 1.0) if ramp else 1)  # ramp: an array per RAW stat (D1)
-                elif x:  # a held starter in a game under way: the part still to play (Dec 6)
+                elif x and live:  # a held starter in a game under way: the part still to play (Dec 6; live=False: games, a count)
                     n[k] += x * self._left(k) * (self._gm.get((k, d), 1.0) if ramp else 1)
         return n
 
@@ -3307,7 +3307,7 @@ class League:
             if now:  # the live week: banked totals plus the rest of it, as This week counts it
                 V = np.stack([self._rest(t) for t in teams])
                 S = np.array([[float(live[t].get(c, 0)) for c in RAW] for t in teams])
-                st = [sum(self.starts(*self._week_side(t)).values()) for t in teams]
+                st = [sum(self.starts(*self._week_side(t), live=False).values()) for t in teams]  # games left: a count
             elif self.sched:  # a later week, each team's games under the daily lineup limit (_capped)
                 V, st = map(list, zip(*(self._capped(keys[t], t, w["start"], w["end"]) for t in teams)))
                 V = np.stack(V)
@@ -4953,7 +4953,7 @@ class League:
                     break
                 if a not in seen:
                     seen.add(a)
-                    c = self.starts(mine + [a] if d else fk[a]["side"][0], st, un)  # kept: the drop's starts before the add
+                    c = self.starts(mine + [a] if d else fk[a]["side"][0], st, un, live=False)  # kept: the drop's starts before the add (games: a count)
                     q = odds(self.week_vec(mine + [a], st, un)) if d else odds(fk[a]["lc"].week_vec(*fk[a]["side"]))
                     streams.append({**self.player(a, punt), **({"games": c[a], "kept": c[d] if d else 0} if self.sched else {}),
                                     "gain": round(g, 1), "drop": d and name(d), "day": s, "season": season([d] * bool(d), [a]),
@@ -5186,7 +5186,7 @@ class League:
                    if m.get("opponent") == opp and all(t in m.get("games", {}) for t in (me, opp)) else {}),
                 "win": round(100 * win, 1), "score": [round(float(p.sum()), 1), round(len(self.cats) - float(p.sum()), 1)],
                 "lineups": self.start_sit(opp, punt, side=self._plan_side(plan, punt)),  # on the plan's roster
-                **({"games": {t: sum(self.starts(*wk[x]).values()) for t, x in (("you", me), ("them", opp))}}
+                **({"games": {t: sum(self.starts(*wk[x], live=False).values()) for t, x in (("you", me), ("them", opp))}}  # games not started (Dec 6: a game under way's share made it 29.953...)
                    if self.sched else {}),
                 "cats": {c: {"you": [total(so_far[me], c), total(so_far[me] + left[me], c)],
                              "them": [total(so_far[opp], c), total(so_far[opp] + left[opp], c)],
