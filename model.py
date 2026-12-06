@@ -562,18 +562,31 @@ def _cached(cache, hours, get, force=False):
 def schedule(season=CUR, force=False):
     """{NBA tricode: sorted game dates "YYYY-MM-DD"} from stats.nba.com, cached in data/ for a day. The same fetch
     writes opponents()' file (D1), so the two always agree. A side still TBD (the NBA Cup's knockouts) is left out:
-    no NaN team, and its opponent's game has no opponent yet (factor 1)."""
+    no NaN team, and its opponent's game has no opponent yet (factor 1).
+    Dec 1 (the AI GM's note Nov 30; Martin: "they only have 4 games cause theyre in the nba cup no?"): regular-season
+    games only (gameId 002: not preseason, not the Cup final, which doesn't count), and a team short of the others'
+    total while a game still has no teams (the 8 quarterfinalists at 81: a semifinal or the losers' 82nd game) gets
+    one on the first such game's date, until the NBA names it.
+    ponytail: the losers' real date isn't posted; the semifinal's (Dec 8) stands in, the same 14-day matchup"""
     def get():
         from nba_api.stats.endpoints import scheduleleaguev2
         d = scheduleleaguev2.ScheduleLeagueV2(season=season, timeout=60).get_data_frames()[0]
+        d = d[d.gameId.astype(str).str.startswith("002")]
         day, out, opp = pd.to_datetime(d.gameDate).dt.strftime("%Y-%m-%d"), {}, {}
         ok = lambda t: isinstance(t, str) and bool(t)
+        tbd = []
         for a, b, dt in zip(d.homeTeam_teamTricode, d.awayTeam_teamTricode, day):
+            if not ok(a) and not ok(b):
+                tbd.append(dt)
             for t, o in ((a, b), (b, a)):
                 if ok(t):
                     out.setdefault(t, []).append(dt)
                     if ok(o):
                         opp.setdefault(t, {})[dt] = o
+        if tbd and out:
+            top = max(map(len, out.values()))
+            for t, ds in out.items():
+                ds += [min(tbd)] * (top - len(ds))
         if out:
             _write(DATA / f"opponents_{season}.json", json.dumps(opp))
         return {t: sorted(ds) for t, ds in out.items()}
@@ -1234,12 +1247,16 @@ def age_wt(dates, today, hl=RECENT):
 
 def sat(logs, team, regs):
     """The games each of the regulars `regs` sat out: rows (TEAM_ABBREVIATION, GAME_ID, by), one of his team's games
-    from his first for it, or all of them if he's yet to play."""
+    from his first for it, or all of them if he's yet to play. Dec 2 (the AI GM's note: Green PHX → NOP for Murray): one
+    traded who's yet to play for his new team sat none of its games, not its whole season (Murray at PHX, hurt since
+    Nov 13, had trimmed Booker 24.5 → 24.1 PTS for a lift he never had); lifts() still covers his games out from here.
+    ponytail: the trade's date isn't known, so a new team's games between it and his debut aren't counted as sat"""
     T = "TEAM_ABBREVIATION"
     games, out = logs.drop_duplicates([T, "GAME_ID"]), []
     for j in regs:
         mine = logs[(logs.key == j) & (logs[T] == team.get(j))]
-        tg = games[(games[T] == team.get(j)) & (games.GAME_DATE >= mine.GAME_DATE.min() if len(mine) else True)]
+        here = (games.GAME_DATE >= mine.GAME_DATE.min()) if len(mine) else not (logs.key == j).any()
+        tg = games[(games[T] == team.get(j)) & here]
         out.append(tg.loc[~tg.GAME_ID.isin(mine.GAME_ID), [T, "GAME_ID"]].assign(by=j))
     return pd.concat(out) if out else pd.DataFrame(columns=[T, "GAME_ID", "by"])
 
@@ -1685,7 +1702,8 @@ class League:
         self._dropc = {}  # drops() and _drop_pick() by punt: This week reads the pick on every call
         self.trades = []  # trades already made on this copy (after_trade)
         # your players in a trade still pending (yahoo.py's pull, "proposed"): Yahoo won't move them to an IL slot
-        # (Nov 27, Martin: "i cant move dame to il cause hes in a pending trade"), so _parkable() skips them
+        # (Nov 27, Martin: "i cant move dame to il cause hes in a pending trade"). Nov 30 (Martin: "i can lowk js get rid
+        # of trade offer and then move them and then reoffer"): they still park; the roster check says to cancel first
         self.offered = {n for t in snap.get("trades") or () if t.get("status") == "proposed"
                         for n in (t["give"] if t.get("from") == self.me else t["get"] if t.get("to") == self.me else ())}
         base = baseline(fetch(LAST), fetch(OLDER)) if base is None else base
@@ -2811,7 +2829,8 @@ class League:
         if key not in self._dropc:
             self._dropc[key] = None  # drops() scores copies with nobody stuck; this guards a loop all the same
             me, stuck = self.me, self._stuck() if self.mode != "points" else []
-            if stuck and len(self._playing(self.rosters[me])) + len(stuck) > self.roster_n and (
+            # Nov 30 (Kuzma): no drop while out players can park, his slot freed once he's moved (roster_check's count)
+            if stuck and len(self._playing(self.rosters[me])) + len(stuck) - len(self._parkable(len(stuck))) > self.roster_n and (
                     name := self.drops(punt)["picks"].get("overall")):
                 k = self.find(name)
                 if k not in stuck:  # dropping the stuck player himself: the roster as it is
@@ -2955,10 +2974,13 @@ class League:
             lean = np.array([w.get(c, 1.0) for c in self.cats])
             lean = None if (lean == 1).all() or not lean.any() else lean
         kept = self.kept if keep is None else frozenset(keep)
-        park = self._parkable() if self.mode != "points" else []  # Nov 20: out in an active spot, an IL slot free
+        # Nov 20: out in an active spot, an IL slot free. Nov 30: with nobody to drop (_drop_pick), a healthy player stuck
+        # in an IL slot is activated today and the out players park in his slot too, as roster_check() says
+        stuck = self._stuck() if self.mode != "points" and not self._drop_pick() else []
+        park = self._parkable(len(stuck)) if self.mode != "points" else []
         if not park and kept == self.kept and (lean is None) == (self.lean is None) and (lean is None or np.array_equal(lean, self.lean)):
             return self
-        lg = self._copy({}, self.fa, park and {self.me: self.il[self.me] | set(park)})
+        lg = self._copy({}, self.fa, park and {self.me: self.il[self.me] - set(stuck) | set(park)})
         lg.kept, lg.lean, lg.parks = kept, lean, (*self.parks, *park)
         return lg
 
@@ -3389,7 +3411,7 @@ class League:
                     for k in keys), key=lambda p: -p["value"]) + [{**self.player(k, punt), "move": "drop"} for k in dropped])
         mine_d = sa[self.me]["win"] - sb[self.me]["win"]
         rival = {t for t in sa if t != self.me and (t == other or sb[t]["rank"] <= 4)
-                 and sa[t]["win"] - sb[t]["win"] > mine_d}
+                 and sa[t]["win"] - sb[t]["win"] > max(mine_d, 0)}  # Q37: a real gain, never "-0.2% vs -0.3%"
         flags = []
         for k in get:
             p, why = self.player(k), []
@@ -6074,19 +6096,20 @@ class League:
         return [k for k in self.rosters[team] if k in self.il[team] and (p := snap.get(k)) and p.get("slot") in ("IL", "IL+")
                 and not p.get("il", p.get("status") == "O")]
 
-    def _parkable(self):
+    def _parkable(self, extra=0):
         """Your players in active spots who are out now, as many as your free IL slots take, longest out first: This
         week counts them parked (_leaning) and the roster check says to move them (Martin, Nov 20: Boozer ruled out at
         4 PM on an 11 AM snapshot, "it still assumes i have him used rn"). Out is the league's tag or ESPN's feed
         (meta), so news since the snapshot counts; Yahoo takes him once it tags him O (mchc: only Out goes in an IL
         slot), and never a suspension. One whose game today has tipped off is locked for the day, so he's parked from
         tomorrow: the add into his spot waits for it (_fills; Martin, Nov 25: LaMelo hurt in tonight's game, "if lamelo
-        is out for the week???? then i can add smo no?", was left in his spot all week)."""
-        me, offered = self.me, {self.find(n, strict=False) for n in self.offered}
-        hurt = [k for k in self._playing(self.rosters[me]) if self.meta.get(k, {}).get("status") in OUT - {"SUSP"}
-                and k not in offered]
+        is out for the week???? then i can add smo no?", was left in his spot all week). extra: IL slots a stuck player
+        frees once he's moved (roster_check). One in a pending offer parks too (Nov 30, Martin: cancel it, move him,
+        resend it; skipping him cost Kuzma): roster_check()'s park fix says to cancel first."""
+        me = self.me
+        hurt = [k for k in self._playing(self.rosters[me]) if self.meta.get(k, {}).get("status") in OUT - {"SUSP"}]
         hurt.sort(key=lambda k: self.inj.get(k, {}).get("return") or SEASON_OFF, reverse=True)
-        return hurt[:max(self.il_n - len(self.il[me]), 0)]
+        return hurt[:max(self.il_n - len(self.il[me]) + extra, 0)]
 
     def roster_check(self, punt=()):
         """What's wrong with your roster right now (Q29, Martin Nov 16: "i have too many players rn cause one of my il
@@ -6105,7 +6128,10 @@ class League:
         said = lambda ks: (lambda ns: ", ".join(ns[:-1]) + " and " + ns[-1] if len(ns) > 1 else ns[0])(self.names(ks))
         many = lambda ks, one, more: more if len(ks) > 1 else one
         tag = {k: p.get("status") or "" for p in self.snap["teams"].get(me, ()) if (k := self.find(p["name"], strict=False))}
-        park, n, out = self._parkable(), len(act) + len(stuck), []
+        # Nov 30 (Martin dropped Kuzma, stuck in an IL slot, while LaMelo and Lillard were out but in his pending offers):
+        # a stuck player's IL slot frees once he's moved, and one in an offer parks once it's cancelled (then resent)
+        park, n, out = self._parkable(len(stuck)), len(act) + len(stuck), []
+        held = [k for k in park if k in {self.find(x, strict=False) for x in self.offered}]
         news = [k for k in park if tag.get(k) not in OUT]  # ESPN has him out since the snapshot: Yahoo may not yet
         if stuck:
             out.append({"kind": "il", "players": self.names(stuck),
@@ -6116,12 +6142,16 @@ class League:
             out.append({"kind": "drop", "players": [],
                         "text": f"You have {n} players for {self.roster_n} active spots, so "
                                 + (f"activating {many(stuck, 'him', 'them')} means " if stuck else "")
-                                + ("a drop." if need == 1 else f"{need} drops."),
+                                + ("a drop." if need == 1 else f"{need} drops.")
+                                + (f" No rush either: {said(stuck)} can stay in the IL slot until you're ready, it only blocks "
+                                   "adds." if stuck else ""),
                         "fix": "Drop " + ("one" if need == 1 else str(need)) + ": see Who to drop on My team."})
         if park:
             out.append({"kind": "park", "players": self.names(park),
                         "text": f"{said(park)} {many(park, 'is', 'are')} out and in an active spot while an IL slot is free.",
-                        "fix": f"Move {many(park, 'him', 'them')} to the IL slot: that frees an active spot, no drop needed."
+                        "fix": (f"Cancel your trade offers with {said(held)} (Yahoo won't move a player in a pending trade), move "
+                                if held else "Move ") + f"{many(park, 'him', 'them')} to the IL slot"
+                               + (", then send the offers again" if held else "") + ": that frees an active spot, no drop needed."
                                + (f" ESPN has {said(news)} out since your snapshot, so Yahoo may need a little longer to "
                                   f"tag {many(news, 'him', 'them')} O first." if news else "")})
         if n - len(park) < self.roster_n:  # the fill is scored with them parked, as This week counts it (_leaning)
@@ -6141,13 +6171,25 @@ class League:
                             "text": (f"{said(off)} {many(off, 'is', 'are')} in your lineup today but out. " if off else "")
                                     + (f"A starting slot is empty today and {self.names(fill[:1])[0]} on your bench plays." if fill else ""),
                             "fix": "Set today's lineup on Yahoo before tip-off."})
-        wd = lambda d: date.fromisoformat(d).strftime("%A")
+        wd = lambda d: date.fromisoformat(d).strftime("%A") + (date.fromisoformat(d).strftime(" %b %-d") if d > (date.fromisoformat(self.today) + timedelta(6)).isoformat() else "")  # Dec 1: a 14-day matchup has two of each day
         notes, mw = [], self._week_mine(punt)
         for h in mw["held"]:
             q, c = self.names([h["player"], h["cut"]])
             n, pl = h["games"][0], " and ".join(f"{x}%" for x in h["plays"])
             due = f"{q} is due back {wd(h['back'])}. " if h["back"] else ""
-            if h["parked"]:
+            # Dec 1 (Martin on Lillard, O and due back Thursday: "why is it assuming dame out for the rest of the week"):
+            # a gap under 1 point on a 14-day matchup is a coin flip decided days early, so the note says so
+            close = abs(h["win"][0] - h["win"][1]) < 1
+            if h["parked"] and close:
+                by = mw["by"] if mw["by"] and mw["by"]["player"] == h["player"] else None
+                notes.append({"kind": "back", "players": [q, c],
+                              "text": f"{due}Activating him or leaving him parked is about even this week ({h['win'][0]}% parked, "
+                                      f"{h['win'][1]}% in for {c} {wd(h['day'])}, with his {len(h['plays'])} game{'s' * (len(h['plays']) != 1)} "
+                                      f"from then at {pl} to play). Decide once he's cleared: his chances go up then.",
+                              "fix": f"Leave him in his IL slot for now."
+                                     + (f" Make this week's adds by {wd(by['day'])}: once he plays his tag drops, and Yahoo "
+                                        f"blocks adds until he's moved." if by else "")})
+            elif h["parked"]:
                 by = mw["by"] if mw["by"] and mw["by"]["player"] == h["player"] else None
                 notes.append({"kind": "back", "players": [q, c],
                               "text": f"{due}Leave him in his IL slot this week: {c}'s {n} game{'s' * (n != 1)} from {wd(h['day'])} "
