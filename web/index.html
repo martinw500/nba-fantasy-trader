@@ -210,6 +210,7 @@ tbody tr:hover { background: var(--panel-2); }
 td.z { text-align: center; font-size: 12.5px; min-width: 50px; position: relative; transition: opacity .2s, filter .2s; }
 td.z::before { content: ""; position: absolute; inset: 2px; border-radius: 4px; background: var(--c, transparent); z-index: 0; }
 td.z span { position: relative; }
+td.z .muted { color: color-mix(in oklch, var(--muted), var(--text) 45%); }  /* Q39g2: League's ranks in z cells read 3.6-4.5:1 on the strongest fills */
 .punted-col { opacity: .3; filter: grayscale(1); }
 th.punted-col, tr.punted-col td:first-child { text-decoration: line-through; }
 .flags { margin: 0; padding: 12px 16px 12px 34px; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 4px; }
@@ -275,7 +276,7 @@ details > summary { cursor: pointer; margin-top: 10px; color: var(--muted); }
 .pitem.on { background: var(--accent-soft); }
 select, .input { border: 1px solid var(--line-strong); background: var(--panel); border-radius: 6px; padding: 6px 10px; }
 .input::placeholder { color: var(--faint); }
-.lock { border: 0; background: none; padding: 5px; margin: -5px -4px -5px 0; border-radius: 4px; color: var(--faint); opacity: .5; cursor: pointer; display: grid; transition: opacity .15s, color .15s; }
+.lock { border: 0; background: none; padding: 5px; margin: -5px -4px -5px 0; border-radius: 4px; color: var(--faint); opacity: .8; cursor: pointer; display: grid; transition: opacity .15s, color .15s; }  /* Q39g2: .5 read 2:1, under 3:1 for a control */
 .lock svg { width: 15px; height: 15px; }
 .lock:hover { opacity: 1; }
 .lock[aria-pressed="true"] { opacity: 1; color: var(--text); }
@@ -286,7 +287,7 @@ select, .input { border: 1px solid var(--line-strong); background: var(--panel);
 .sort:hover { color: var(--text); }
 .sort svg { width: 12px; height: 12px; }
 .sort svg.up { transform: rotate(180deg); }
-svg.trend { width: 13px; height: 13px; stroke-width: 2.2; vertical-align: -2px; margin-right: 3px; }
+svg.trend { display: inline-block; width: 13px; height: 13px; stroke-width: 2.2; vertical-align: -2px; margin-right: 3px; }
 svg.trend.down { transform: rotate(180deg); }
 td.names { white-space: normal; min-width: 130px; }
 td.why { white-space: normal; min-width: 240px; }
@@ -304,7 +305,7 @@ td.why { white-space: normal; min-width: 240px; }
 .cal tbody tr:hover { background: none; }
 .daybtn { position: relative; width: 100%; border: 0; background: none; font: inherit; color: inherit; cursor: pointer; padding: 4px 0; border-radius: 4px; display: flex; flex-direction: column; align-items: center; }
 .daybtn b { font-size: 15px; font-weight: 650; line-height: 1.2; }
-.daybtn small { font-size: 11px; color: var(--muted); }
+.daybtn small { font-size: 11px; color: color-mix(in oklch, var(--muted), var(--text) 45%); }  /* Q39g2: 3.7:1 on the fills */
 .daybtn:hover { box-shadow: inset 0 0 0 1px var(--line-strong); }
 .daybtn[aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--accent); }
 tr.cmp-group td, tr.cmp-group:hover td { background: var(--panel-2); color: var(--muted); font-size: 12px; font-weight: 600; padding: 6px 10px; }
@@ -328,8 +329,9 @@ tr.cmp-group td, tr.cmp-group:hover td { background: var(--panel-2); color: var(
 .toolbar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 
 /* chat */
-.chat { display: grid; grid-template-rows: 1fr auto; height: calc(100vh - 230px); min-height: 420px; }
-.hist { display: flex; flex-direction: column; height: calc(100vh - 230px); min-height: 420px; }
+/* Q39g2: 100vh - 230px put the box you type in below the fold once the room title and a notice sat above it */
+.chat { display: grid; grid-template-rows: 1fr auto; height: calc(100dvh - 340px); min-height: 420px; }
+.hist { display: flex; flex-direction: column; height: calc(100dvh - 340px); min-height: 420px; }
 .hist-list { overflow: auto; }
 .hist-list button { display: flex; flex-direction: column; gap: 1px; width: 100%; min-width: 0; border: 0; border-bottom: 1px solid var(--line); background: none; text-align: left; padding: 8px 14px; cursor: pointer; transition: background .12s; }
 .hist-list button:hover { background: var(--panel-2); }
@@ -405,8 +407,8 @@ tr.cmp-group td, tr.cmp-group:hover td { background: var(--panel-2); color: var(
 .mu-win > span { color: var(--muted); }
 .mu-score .side-by { margin-left: auto; }
 .pill.mu-pill { text-transform: none; color: var(--bg); }
-.pill.mu-pill.accept { background: var(--pos); }
-.pill.mu-pill.decline { background: var(--neg); }
+.pill.mu-pill.accept { background: var(--pos-ink); }  /* Q39g2: text on the pos / neg fills read 2.7 and 3.6:1; the inks clear 4.5 in both themes */
+.pill.mu-pill.decline { background: var(--neg-ink); }
 .pill.mu-pill.toss-up { background: var(--line); color: var(--text); }
 /* category odds as a bar on the odds scale; the call a filled tag; the chase row lit amber */
 .mu-odds { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; }
@@ -529,6 +531,21 @@ b.mu-c { color: var(--warn-ink); }
   .rowbtn, button.sort, .sort { padding-block: 5px; }
   input[type=checkbox], input[type=radio] { width: 20px; height: 20px; }
 }
+/* Q39g2 (audit + polish) */
+/* a ghost "Taken" beside real "Use this" buttons in Matchup's Add plan read as a label (Q37); room lists get real buttons */
+.mu-list .btn.ghost { border-color: var(--line-strong); background: var(--panel); color: var(--text); }
+.mu-list .btn.ghost:hover { background: var(--panel-2); border-color: var(--faint); }
+#add-plan td.small { white-space: normal; min-width: 220px; }  /* Gives wraps, so Taken isn't cut off at 1280 px */
+/* Day by day's two lineups fit side by side at 1280 px (a long team name in the first header was 14-88 px too wide) */
+#days .tonight :is(th, td) { padding-inline: 7px; }
+#days .tonight th:first-child { white-space: normal; }
+#days .tonight td.line { min-width: 130px; }
+.panel > .tw td.z:last-child::before { right: 18px; }  /* a last z column's fill stops at the panel's 20 px edge, like the rest */
+@media (min-width: 981px) { .panel > .cats > .cat:first-child { padding-left: 20px; } }  /* lines up with the panel title */
+@media (max-width: 760px) {  /* header and title tips, and folds, were 15-18 px tall to tap */
+  :is(th, h2, dt, .mu-win) [data-tip] { padding-block: 5px; }
+  details > summary { padding-block: 4px; }
+}
 </style>
 </head>
 <body>
@@ -551,7 +568,7 @@ b.mu-c { color: var(--warn-ink); }
   <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M12 19V5M6.5 10.5L12 5l5.5 5.5"/></symbol>
 </svg>
 <div class="app">
-  <nav class="side" aria-label="Sections">
+  <nav class="side" aria-label="Rooms">
     <div class="brand"><span class="brand-mark"><svg class="i"><use href="#i-ball"/></svg></span>Fantasy GM</div>
     <button class="nav hue" style="--h:55" data-view="matchup" title="Matchup (1)" aria-keyshortcuts="1"><svg class="i"><use href="#i-week"/></svg><span>Matchup</span><kbd class="key">1</kbd></button>
     <button class="nav hue" style="--h:190" data-view="pickups" title="Pickups (2)" aria-keyshortcuts="2"><svg class="i"><use href="#i-wire"/></svg><span>Pickups</span><kbd class="key">2</kbd></button>
@@ -650,15 +667,17 @@ async function api(path, body) {
   return data;
 }
 function toast(msg, undo) {  // undo: a function, shown as an Undo button for 8 s (Q37: one click wiped a what-if)
-  const t = document.createElement("div"); t.className = "toast"; t.textContent = msg;
+  const t = document.createElement("div"); t.className = "toast"; t.setAttribute("role", "status"); t.textContent = msg;
   if (undo) { const b = document.createElement("button"); b.className = "btn ghost"; b.textContent = "Undo"; b.onclick = () => { t.remove(); undo(); }; t.append(" ", b); }
   document.body.append(t); setTimeout(() => t.remove(), undo ? 8000 : 3200);
 }
+// Q39g2: scrolls jump instead of gliding when the OS asks for less motion (the CSS rule only stops CSS animations)
+const SMOOTH = matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth";
 // the top bar's height while it's sticky; 0 on a phone, where it scrolls away (Q39g: 187 px of a 844 px screen)
 const topH = () => getComputedStyle($(".top")).position === "sticky" ? $(".top").offsetHeight : 0;
 function reveal(sel) {  // scroll to a panel (a selector or the element), clear of the sticky top bar (taller on phones)
   const el = typeof sel === "string" ? $(sel) : sel;
-  if (el) window.scrollTo({ top: el.getBoundingClientRect().top + scrollY - topH() - ($("#jump:not([hidden])")?.offsetHeight || 0) - 12, behavior: "smooth" });
+  if (el) window.scrollTo({ top: el.getBoundingClientRect().top + scrollY - topH() - ($("#jump:not([hidden])")?.offsetHeight || 0) - 12, behavior: SMOOTH });
 }
 
 const stateUrl = () => "/api/state?punt=" + encodeURIComponent(S.punt.join(",")) + (S.healthyFa ? "&healthy_fa=1" : "") + (S.aim === "title" ? "&aim=title" : "");
@@ -899,7 +918,7 @@ function showCard(name) {
   const row = [...document.querySelectorAll("#view .rowbtn[data-act=card]")].find(b => b.dataset.name === name && b.offsetParent);
   const t = row ? +row.dataset.t : -1;
   if (S.card.name !== name || S.card.t !== t) openCard(name, t);
-  if (t < 0) window.scrollTo({ top: 0, behavior: "smooth" }); else reveal($("#view .card-row")?.previousElementSibling);
+  if (t < 0) window.scrollTo({ top: 0, behavior: SMOOTH }); else reveal($("#view .card-row")?.previousElementSibling);
 }
 async function pickGlobal(q, exact) {
   if (!S.state) return;
@@ -2530,7 +2549,7 @@ function viewGM() {
       <div class="panel hist"><div class="panel-h"><h2>History</h2></div>${historyList()}</div>
       <div class="panel chat"><div class="msgs" id="msgs">${msgs}</div>
       <div class="compose"><div class="sugs">${SUGS.map(s => `<button class="chip" data-sug="${esc(s)}">${esc(s)}</button>`).join("")}</div>
-        <form id="chat-form"><textarea id="chat-in" rows="1" placeholder="e.g. Is Jokić for Wembanyama + Suggs good for me?" ${S.chatBusy ? "disabled" : ""}>${esc(S.gmDraft)}</textarea>
+        <form id="chat-form"><textarea id="chat-in" rows="1" aria-label="Ask your GM" placeholder="e.g. Is Jokić for Wembanyama + Suggs good for me?" ${S.chatBusy ? "disabled" : ""}>${esc(S.gmDraft)}</textarea>
         <button class="btn primary" ${S.chatBusy ? "disabled" : ""} aria-label="Send"><svg class="i"><use href="#i-send"/></svg>Send</button></form></div></div></div>`;
 }
 // ---------- chat history: every conversation is kept in data/chats.json (app.py chats()), so any browser sees it ----------
@@ -2735,7 +2754,7 @@ function jumpTo(k, smooth = true) {
   const el = secEl(k);
   if (!el) return toast("That isn't on the page right now");
   const y = el.getBoundingClientRect().top + scrollY - topH() - ($("#jump:not([hidden])")?.offsetHeight || 0) - 12;
-  window.scrollTo({ top: y, behavior: smooth ? "smooth" : "instant" });
+  window.scrollTo({ top: y, behavior: smooth ? SMOOTH : "instant" });
 }
 // the jump row: a pill per section of the room on the page, in page order; the one in view is lit (spy)
 function jumpRow() {
@@ -2846,7 +2865,7 @@ document.addEventListener("click", async e => {
   if (act === "cmp-line") { S.compare.line = t.dataset.line; return render(); }
   if (act === "open-team") {
     const p = openTeam(t.dataset.team);
-    $("#team-panel")?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    $("#team-panel")?.scrollIntoView({ block: "nearest", behavior: SMOOTH });
     return p;
   }
   if (act === "trade-with") { S.trade.team = t.dataset.team; S.trade.get.clear(); S.trade.result = S.trade.ask = null; return setView("trades"); }
