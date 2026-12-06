@@ -1,3 +1,138 @@
+# W1. Pickups backtested: does Best adds pick the player who really does best? (Dec 6, 2026, measured, not shipped)
+
+**Why:** Martin, Dec 6, after adding Bilal Coulibaly (Nov 30, after 12 / 10 / 15 pts) and Sidy Cissoko (Dec 1, after 16 / 4 / 18). Both went cold at once (0, 0 and 4, 2, 2). He wants picks made on measured evidence, and wants to tell a lucky run from a real one: "is there no way to account for hwy they pooped off?? more minutes from injured players? blowouts? hot night? bad opponents?"
+
+**Data and method:** `python backtest.py pickups` (~2 min 15 s on 12 cores: 45 s to build the days, ~65 s for the season-line check, ~14 s for the real league). Box scores 2022-23 to 2025-26, 50 seeded random game days a season (200 days) from week 3 to 28 days before the last game. On each day D, the model's view that morning: the season line (`season_line()` on `season_parts()`, i.e. `League.p`: regulars who sat their team's last game sit until a noisy return, `guess()`), League's availability (cut to the share of games left after a known return), value against the top 156 by minutes, and `effective()` over the half-covered waiver line. The 156 best by `effective()` count as rostered. Everyone else who played in the last 14 days is on waivers (280 a day). Each picker takes its top 1 / 3 / 10. **Truth:** total = games × (value per game − the empty slot's value, −7.20) over the next 7 / 14 / 28 days. A game he doesn't play adds 0, so lost minutes and DNPs count against the pick (the Coulibaly case). Value per game is `zscores()` against the model's own pool. Intervals are 95%, resampling days within each season. Blend weights are held out: fit on three seasons, scored on the fourth, all four ways. Causes (step 4b) are measured in value units with `zscores()`' linear weights, so they add up to the gap:
+- **Teammates out:** the model's own `lifts()` (each team's split `onoff()`) from the regulars who sat each game, net of what the line already holds.
+- **Blowouts:** his minutes past his line and lift in games decided by 20+.
+- **Opponent:** D1's `opp_factors()` at his line.
+- **Hot shooting:** makes past his line's FG% and FT%, plus his own 3P% (last season and this one, leaning on 100 league attempts), on the attempts he took.
+- **Role:** the rest of his minutes change.
+- **Per-minute output:** what's left.
+
+The box scores have no quarters, so garbage time is counted only as minutes in blowout games. Step 5 replays this season's API pulls (`model.replay()`).
+
+**(a) The model wins against every pick-by-eye picker.** Total per pick, next 7 / 14 / 28 days. The model's row is the total with its interval; every other row is its total, then (minus the model, paired by day [95%]):
+
+| top 3 | 7 days | 14 days | 28 days |
+|---|---|---|---|
+| (a) model (Best adds) | 13.3 [12.2, 14.3] | 24.9 [23.3, 26.5] | 46.0 [43.5, 48.3] |
+| (a') model, This week's fast line | 12.3 (−0.9 [−2.1, +0.2]) | 23.5 (−1.3 [−3.0, +0.3]) | 43.3 (−2.7 [−5.4, +0.1]) |
+| (b) last 3 games | 9.9 (−3.4 [−4.7, −2.0]) | 18.7 (−6.2 [−8.2, −4.1]) | 35.9 (−10.1 [−13.3, −6.9]) |
+| (c) last 7 days | 10.1 (−3.1 [−4.5, −1.8]) | 20.0 (−4.8 [−7.0, −2.6]) | 38.3 (−7.6 [−11.0, −4.1]) |
+| (d) last 14 days | 8.4 (−4.9 [−6.2, −3.5]) | 17.2 (−7.6 [−9.8, −5.5]) | 33.9 (−12.1 [−15.4, −8.8]) |
+| (e) season average | 5.0 (−8.3 [−9.7, −6.9]) | 10.3 (−14.6 [−16.6, −12.4]) | 21.8 (−24.2 [−27.4, −20.9]) |
+| (f) minutes trend (last 3 vs season) | 7.5 (−5.7 [−7.3, −4.2]) | 13.0 (−11.8 [−14.3, −9.5]) | 23.2 (−22.8 [−26.6, −19.1]) |
+| (g) model + 0.2 × last-3 gap | 11.8 (−1.4 [−2.7, −0.1]) | 23.6 (−1.3 [−3.3, +0.8]) | 44.9 (−1.1 [−3.9, +1.8]) |
+| (g) model + 0.2 × 7-day gap | 12.3 (−1.0 [−2.2, +0.3]) | 24.1 (−0.8 [−2.8, +1.2]) | 45.6 (−0.4 [−3.4, +2.3]) |
+| (g) model + 0.2 × 14-day gap | 12.4 (−0.8 [−2.0, +0.4]) | 24.0 (−0.9 [−2.8, +1.1]) | 43.5 (−2.6 [−5.6, +0.4]) |
+| **(g) model, minutes 0.3 toward last 3 games'** | **15.2 (+1.9 [+0.6, +3.3])** | **28.8 (+4.0 [+2.1, +6.1])** | **50.7 (+4.6 [+1.7, +7.7])** |
+| (g) model, minutes 0.3 toward last 7 days' | 14.7 (+1.4 [+0.3, +2.6]) | 27.8 (+3.0 [+1.1, +5.1]) | 49.6 (+3.6 [+0.7, +6.5]) |
+
+Top 1 and top 10 have the same shape. At 14 days the model is 24.2 / 23.3. Last 3 games is −6.1 [−9.5, −2.8] / −4.7 [−5.8, −3.6], last 14 days −9.3 / −4.8, season average −19.4 / −18.2. The minutes blend is +6.9 [+3.3, +10.7] / +1.3 [+0.6, +2.1].
+
+By season (top 3, 14 days, minus the model): the model alone scores 28.5 / 23.6 / 23.8 / 23.4 for 2022-23 to 2025-26. Last 3 games −10.0 / −7.4 / −4.3 / −2.9. Last 14 days −8.2 / −8.5 / −8.4 / −5.5. The minutes blend +1.6 / +6.3 / +1.7 / +6.3.
+
+What the top-3 picks did over the next 14 days:
+
+| picker | games | value / game | minutes over line | no game |
+|---|---|---|---|---|
+| model | 5.37 | −2.79 | −0.0 | 2.3% |
+| last 3 games | 4.98 | −3.49 | +2.5 | 8.3% |
+| last 14 days | 4.32 | −3.29 | +1.9 | 17.2% |
+| minutes blend | 5.82 | −2.34 | +3.2 | 0.2% |
+
+Form pickers chase players who then sit or lose the minutes. Their picks' availability averaged 0.59–0.69 against the model's 0.77.
+
+**Blends held out** (minus the model, the four test seasons pooled [95%]; w per test season):
+- **Value form** (the last-3 / 7-day / 14-day gap over the line): never better. Top 3 at 14 days scores −0.6 [−1.6, +0.4] / −1.0 [−1.9, −0.1] / −1.9 [−3.2, −0.6]. The weight picked is 0 or 0.1 in most folds.
+- **Minutes from the last 3 games** (the line's minutes moved w of the way, its per-minute rates kept). Top 1: +3.7 [+1.3, +6.2] / +6.8 [+3.1, +10.6] / +7.5 [+2.3, +13.1]. Top 3: +1.5 [+0.3, +2.8] / **+4.0 [+2.1, +6.1]** (w 0.3 in all four folds, +16%) / +3.1 [+0.6, +5.8]. Top 10: +0.9 [+0.4, +1.4] / +1.3 [+0.6, +2.1] / +0.0 [−0.9, +1.0]. Eight of nine cells clear zero, at 7 / 14 / 28 days in each case.
+- **Minutes from 7 days:** similar but smaller (top 3, 14 days: +2.0 [+0.2, +4.0]).
+- **Minutes from 14 days:** about zero at top 3.
+- **Healthy pool only** (played his team's last game, 186 a day, what a manager picking by eye sees): the model still beats every form picker (top 3, 14 days: last 3 games −3.8 [−5.9, −1.7]). The minutes blend is smaller there: held out +1.6 [−0.1, +3.5] at top 3 and 14 days, +5.5 [+1.9, +9.4] at top 1.
+
+**Why the minutes blend works.** The edge comes from the up side, a role change. Counting only minutes up: +4.2 [+2.3, +6.3]. Counting only minutes down: +0.4 [−1.0, +1.7]. The blend's top-3 picks the model lacked had played 7.5 min over their line in their last 3 games, and over the next 14 days they played 3.5 min over it (5.86 games, value per game −2.37, total 29.0). The model's picks they replaced played 5.27 games at −2.96 (23.8). A free agent's minutes change carries 35% into the next 14 days (28% into 28 days), every season 0.30–0.37. For the top 156 it carries 21% / 17%.
+
+Moving the line's minutes for everyone doesn't hold up:
+- **Next 14 / 28 days' value per game:** free agents −2.0% / −1.4% at w 0.3, top 156 +0.1% / +0.2% (−0.2% / −0.4% at 0.1).
+- **Rest of season, `season()`'s measure** (each Monday, 2022-23 to 2025-26): everyone −0.03 / −0.17 / −0.16 / −0.33% at w 0.1, mixed at 0.2. At 0.3 the top 156 are worse in every season (+0.81 / +0.79 / +0.84 / +0.31%).
+
+So this is a waiver-ranking finding. It isn't a better `ros()`.
+
+**Step 4: hot runs** (the last 3 games' value past `trend_cut(3)` = 3.82 over the line that day; "keeps" is the next window's gap per game played over the same line, summed, over the run's):
+
+| group | runs | gap | keeps 7 days | keeps 14 days |
+|---|---|---|---|---|
+| free agents, 1+ sd | 4,367 | +5.83 | +0.13 [+0.11, +0.15] | +0.12 [+0.10, +0.14] |
+| free agents, 2+ sd | 646 | +9.31 | +0.08 [+0.04, +0.12] | +0.07 [+0.04, +0.10] |
+| free agents, 3+ sd | 64 | +12.87 | +0.16 [+0.06, +0.27] | +0.09 [+0.03, +0.16] |
+| top 156, 1+ sd | 5,861 | +6.30 | +0.04 [+0.02, +0.06] | +0.03 [+0.01, +0.04] |
+| top 156, 2+ sd | 1,266 | +9.61 | +0.05 [+0.02, +0.07] | +0.03 [+0.01, +0.04] |
+| free agents 1+ sd, minutes up 3+ | 2,913 | +6.09 | +0.17 [+0.15, +0.20] | +0.16 [+0.14, +0.18] |
+| free agents 1+ sd, minutes flat (±3) | 1,390 | +5.35 | +0.04 [+0.00, +0.08] | +0.04 [+0.01, +0.08] |
+| flat minutes, shooting luck over half the gap | 553 | +5.28 | −0.00 [−0.05, +0.05] | +0.03 [−0.02, +0.07] |
+
+Over every run, not just the hot ones, the next 14 days' gap keeps +0.095 of the run's for free agents and +0.001 for the top 156 (M8's no carry-over, confirmed). The model's line already moves with the games it reads. A fringe run is about 1/8 real beyond that, and the real part is minutes.
+
+**Step 4b: why he popped off** (free agents' hot runs, 1+ sd). Each cause's share of the gap: teammates out 0.13, blowouts 0.01, soft opponents 0.01, hot shooting 0.34, role 0.16, per-minute output 0.36. "Main cause" is a run's largest part. "Own part" is that cause's value now, then in the next 7 / 14 days:
+
+| main cause | share of runs | keeps 7 / 14 days | own part now → 7 / 14 days |
+|---|---|---|---|
+| teammates out | 6% | +0.12 / +0.10 | +2.75 → +1.23 / +1.00 |
+| blowouts | 1% (28 runs) | +0.18 / +0.18 (wide) | +2.31 → −0.51 / −0.25 |
+| hot shooting | 42% | +0.10 / +0.10 | +3.56 → −0.17 / −0.13 |
+| role (minutes, nobody out) | 8% | **+0.32 / +0.29** | +2.84 → +1.19 / +1.09 |
+| per-minute output | 45% | +0.13 / +0.11 | +3.76 → +0.03 / +0.01 |
+
+Teammates out, split by whether he was still lifted in his last game (known that morning):
+- **Still lifted (223 runs):** keeps +0.15 / +0.11. His lift falls from 10.7 to 6.6 / 6.0 min a game as teammates return.
+- **Not lifted (22 runs):** keeps −0.37 / −0.05, lift 8.1 → 3.3 min.
+
+Over every run on the waiver pool, the share of each part still there in the next 14 days: teammates out +0.37, blowouts +0.17, opponents −0.03, hot shooting −0.01, role +0.35, per-minute output −0.00 (minutes +0.35).
+
+**The expected shape holds.** Teammates out lasts while the teammates sit (about 45% the next week, fading as they return). Role lasts (about 40%). Blowouts, opponents and shooting don't. Per-minute output (boards, assists, steals, usage over a 3-game sample) doesn't either; it was never named, and it's the biggest part. Best adds already counts a lift only while the teammate sits. In `League.__init__` the lifts come only from ESPN-listed players with a return date after today, and `ahead` spreads them over the stretches until those dates. The `still lifted` split above is the measured version of that.
+
+**Step 5: the real league.** 43 adds on 11 days, Nov 23 to Dec 4, scored on box scores through Dec 5 (each add's next 14 days or fewer: 3–12 days, 1–5 games).
+- **Where the adds ranked:** by `effective()` among that day's healthy free agents, median 15 (quartiles 5–33); 16% were in the model's top 3.
+- **How they did:** total 10.5 per add, against 15.8 / 11.4 for the model's top 1 / top 3 over the same days. The model's top 3 minus each day's adds: +2.1 over 11 days. The minutes blend's top 3 minus the model's: −2.3.
+- **By rank:** the adds the model ranked 1–3 did worst (7 adds, total 5.8), 31+ best (12 adds, 14.0).
+
+That is too few adds over too few days to tell anything. Rerun as the season goes.
+
+**Coulibaly and Cissoko, on the data of their mornings** (`model.replay()` of the day's pull, with him put back on waivers):
+- **Coulibaly, Nov 30** (box scores through Nov 29):
+  - *Where the model had him:* value −3.24 a game, availability 0.76, `effective()` −4.17. Ranked 13 of 273 healthy free agents. Best adds (Waivers, fatty zhou) had him #12 of 40 at +0.0 win %: a coin flip, not a pick. The minutes blend: 16th.
+  - *His run:* Nov 22 12 pts, 25 min, 4/6 3P (a 20-point win); Nov 24 10 pts, 22 min, 2/5; Nov 28 15 pts, 27 min, 4/10 (a 25-point loss). In 9-cat value it wasn't a hot run at all: −1.69 a game under his line (−0.4 sd). The points were 3-point shooting, 10 of 21 (hot shooting +2.44), on flat minutes (24.7 against a 24.7 line). He added little else (per-minute output −3.99), and teammates out gave him 0.4 min (Anthony Davis sat Nov 28).
+  - *Since:* 2 games, −11.41 a game, total −8.6. The model's top 10 that morning averaged 8.0 (top 3 6.6): Saddiq Bey 14.8, Alex Caruso 22.7, Derrick Jones Jr. 28.5, Jordan Goodwin −7.7.
+- **Cissoko, Dec 1** (box scores through Nov 30):
+  - *Where the model had him:* value −4.86, availability 0.81, `effective()` −5.28. Ranked 48 of 271 by `effective()` and 57 of 323 by value per game, so he wasn't among the 40 free agents Best adds weighs at all. The minutes blend: 24th, still no pick.
+  - *His run:* 30 / 30 / 36 min against a 23.9 line, with Shaedon Sharpe (all three), Damian Lillard (two) and Ja Morant (two) out. A real-looking run: +7.98 a game, 2.1 sd. Its parts: per-minute output +3.25, hot shooting +2.19, role +1.48, teammates out +0.90 (3.4 min), blowouts +0.16. The parts that carry are role and teammates out, about 30% of the run. At 4b's rates (role about 40%, teammates out about 45% while they sit), about 1 of the 8 points was going to last. That would have put his value at about −3.9 a game, still under the free agents the model ranked first (−1.3 to −2.4).
+  - *Since:* 3 games, −12.18 a game (25 / 28 / 21 min, 3 of 20 from the floor), total −15.3. The model's top 10 that morning averaged 6.6.
+
+**Verdict: (a) wins against everything a manager picks by eye, and nothing in `model.py` changed.**
+- **Form doesn't pick better.** Last 3 games, 7 days, 14 days and season average all pick worse at every size and horizon (top 3 at 14 days: −4.8 to −14.6 per pick). Blending their value gap in loses held out.
+- **Is a hot free agent for real?** About an eighth of a hot free agent's run lasts the next two weeks, and it's the minutes. Shooting and per-minute spikes don't last. Minutes from a teammate out last while he's out. A role change (minutes up with nobody out) keeps about 30% of the whole gap.
+- **Coulibaly** was a 3-point streak on flat minutes, and the model's ranking already had him as marginal.
+- **Cissoko** was minutes plus luck, and the model didn't have him in its top 40.
+
+**Proposal (for Martin; not shipped):** one blend clears the ship rule. In the waiver ranking only, move a free agent's minutes 0.3 of the way to his last 3 games' (all in the last 14 days), with his per-minute rates kept.
+- **Held out, w fit on three seasons:** +4.0 [+2.1, +6.1] per pick for the top 3 over 14 days (+16%), +6.8 [+3.1, +10.6] for the top 1. 8 of 9 cells clear zero. w is 0.3 in all four folds at top 3 / 14 days, and every season is better (+1.6 / +6.3 / +1.7 / +6.3).
+- **On the healthy pool it's weaker:** +1.6 [−0.1, +3.5] at top 3, +5.5 [+1.9, +9.4] at top 1.
+- **The real league's 11 days can't confirm it** (−2.3 against the model's top 3, too few to tell).
+- **Where it would go:** Best adds' candidates (`_adds()`, now the top 40 by `value()`) and the add rows `_gains()` scores. It should not go in `p`, where it makes the top 156's rest-of-season lines worse (+0.3–0.8% at 0.3).
+
+The catch: a free agent's number would then drop once he's on a roster, because the season line takes over. Shipping it means deciding that (a separate "pickup line" read only by Waivers, Hot pickups and the plan's adds), then a `test_model.py` check and a rerun of this mode.
+
+Also open to pick: a note on a free agent whose last 3 games run past `trend_cut` with flat minutes, "hot shooting, minutes unchanged". The 553 such runs kept 0–3%. A run with minutes up could get "+8 min (Sharpe, Lillard out)" from `lifts()`. Either is a page change.
+
+**Limits:**
+- Rostered means the model's top 156. Real managers roster by name, so the real pool differs.
+- The pickers rank on generic 9-cat value. Best adds' real number is win % for your team, with punts and fit.
+- No quarter data, so garbage time is only minutes in blowouts.
+- The 3P% prior (100 attempts) is chosen, not fitted.
+- Adjacent random days share runs, so the intervals may run a little narrow.
+- FantasyPros' blend (P1) isn't in the backtest's line (no archive for these seasons, as in `season` and the calibration).
+
 # Each player's own volatility in This week's odds (Nov 26, M32, measured, not shipped)
 
 **Why:** Martin, Nov 17 and Nov 24 (Coulibaly, "sometimes good games sometimes stinkers"): behind in a close category you want the swingy player, ahead the steady one, and `cat_probs()` takes every player's spread as one league-wide `DISPERSION` × his mean.

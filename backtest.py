@@ -44,6 +44,9 @@ python backtest.py recency: replay's error by minutes shrink and recent games' w
 MIN_SHRINK, RECENT).
 python backtest.py season: the season line's rest-of-season error by its minutes shrink and share of had() netted,
 known lifts on, 2022-23 to 2025-26 (fits MIN_SHRINK_SEASON, NET_SEASON: A6/A7).
+python backtest.py pickups: does Best adds' ranking pick the free agent who really does best? Random days 2022-23 to
+2025-26, the model against picking by last 3 games, 7 / 14 days, season average and minutes, blends held out; hot runs
+and what made them (teammates out, blowouts, opponents, hot shooting, role); the real league's adds (W1, Dec 6).
 
 Drafts 20 simulated 12-team leagues from preseason projections. Each week the model predicts every matchup from what
 it would have known that Monday (last season blended with games so far, availability from games played, regulars who
@@ -68,7 +71,7 @@ import pandas as pd
 import model
 
 ARGS = [a for a in sys.argv[1:]
-        if a not in ("replay", "teammates", "onoff", "minor", "backups", "usage", "bench", "rookies", "yahoo", "experts", "trend", "rates", "availability", "late", "playoffs", "recency", "gameday", "news", "ahead", "lineups", "corr", "returns", "season", "league", "fill", "stream", "habits", "opponent", "offers", "replacement", "surplus", "fp", "volatility",
+        if a not in ("replay", "teammates", "onoff", "minor", "backups", "usage", "bench", "rookies", "yahoo", "experts", "trend", "rates", "availability", "late", "playoffs", "recency", "gameday", "news", "ahead", "lineups", "corr", "returns", "season", "league", "fill", "stream", "habits", "opponent", "offers", "replacement", "surplus", "fp", "volatility", "pickups",
                      "base", "pos", "opp", "held", "beam", "adds")]
 SEASON = ARGS[0] if ARGS else "2025-26"
 PREV, PREV2 = (f"{int(SEASON[:4]) - n}-{int(SEASON[2:4]) - n + 1:02d}" for n in (1, 2))
@@ -2622,6 +2625,566 @@ def fp(seasons=FP_SEASONS, grid=np.round(np.arange(0, 1.01, 0.1), 1)):
     return r
 
 
+# W1 (Dec 6): pickups backtested. Does the model's waiver ranking pick the free agent who really does best, against
+# the ways a manager picks by eye, and is a hot run real? `python backtest.py pickups`.
+PICK_DAYS, PICK_H, PICK_K = 50, (7, 14, 28), (1, 3, 10)  # random days a season; truth windows (days); picks taken
+PICK_W = (0, 0.1, 0.2, 0.3, 0.5, 0.75, 1.0)  # a blend's weight on the form window's gap over the model's line
+BLOWOUT, P3_K = 20, 100  # a game decided by 20+; a 3P% leans on 100 attempts of the league's
+CAUSES = ("lift", "blowout", "opponent", "luck", "role", "rate")
+CAUSE_NAMES = {"lift": "teammates out", "blowout": "blowouts", "opponent": "soft opponents", "luck": "hot shooting",
+               "role": "role (minutes, nobody out)", "rate": "per-minute output"}
+
+
+def lin_w(line, n):
+    """zscores()' linear weights over RAW against the top n of `line` by minutes: a line's z-sum is W . line plus a
+    constant, so value gaps split into additive parts (W1 4b)."""
+    P, W = line.nlargest(n, "MIN"), pd.Series(0.0, index=model.RAW)
+    for m, a in (("FGM", "FGA"), ("FTM", "FTA")):
+        r = P[m].sum() / P[a].sum()
+        sd = (P[m] - r * P[a]).std()
+        W[m] += 1 / sd
+        W[a] -= r / sd
+    for c in model.COUNTING:
+        W[c] += (-1 if c == "TOV" else 1) / P[c].std()
+    return W
+
+
+def game_lifts(logs, rows, team, regs, pool, adj=None):
+    """W1 4b (i): the lift (model.lifts(), each team's own split adj) each box-score row had from his team's regulars
+    `regs` who sat that game (model.sat() on `logs`, which runs through the rows' last day): had()'s maths game by
+    game, without its averaging. MIN + RAW, aligned to rows."""
+    T, C = "TEAM_ABBREVIATION", ["MIN"] + model.RAW
+    s = model.sat(logs, team, regs)
+    sit = s[s.GAME_ID.isin(rows.GAME_ID.unique())].groupby([T, "GAME_ID"]).by.agg(frozenset)
+    zero = pd.DataFrame(0.0, index=rows.index, columns=C)
+    if not len(sit):
+        return zero
+    sets = list(sit.unique())
+    lift = model.lifts(pool, team, sets, adj).groupby(level=["key", "set"]).sum()
+    sid = sit.map({x: i for i, x in enumerate(sets)}).reindex(pd.MultiIndex.from_arrays([rows[T], rows.GAME_ID]))
+    at = pd.MultiIndex.from_arrays([rows.key, sid.fillna(-1).astype(int).to_numpy()])
+    return lift.reindex(at)[C].fillna(0).set_axis(rows.index) if len(lift) else zero
+
+
+def run_parts(rows, line, v, W, p3, line0):
+    """W1 4b: each player's per-game line over these box-score rows (one window each) against `line` (the model's
+    rest-of-season line that day, value v), the gap in value units split into causes that add up to it: lift
+    (teammates out, game_lifts()), blowout (his minutes past his line and lift in games decided by BLOWOUT+, at his
+    line's rates), opponent (the opponents' opp_factors() at his line), luck (makes past his line's FG% / FT% and his
+    own 3P%, p3, on the attempts he took), role (the rest of his minutes change, at his line's rates) and rate (the
+    rest: production per minute). The lift is net of what his line already holds (line0: the same line fully netted of
+    had() and without lifts ahead, nobody out), and role's minutes are counted from line0's. Also pg (value per game),
+    gp, dmin (minutes over his line), lift_min (minutes from teammates out, gross)."""
+    R, C = model.RAW, ["MIN"] + model.RAW
+    if not len(rows):
+        return pd.DataFrame(columns=["gp", "pg", "gap", "dmin", "lift_min", *CAUSES])
+    rows = rows.assign(bx=rows.blow * (rows.MIN - line.MIN.reindex(rows.key).to_numpy() - rows["l_MIN"]))
+    grp = rows.groupby("key")
+    X, L, L0 = grp[C + ["FG3A"]].mean(), line.loc[grp.size().index], line0.loc[grp.size().index]
+    Lf = grp[[f"l_{c}" for c in C]].mean().set_axis(C, axis=1)
+    F = grp[[f"f_{c}" for c in R]].mean().set_axis(R, axis=1)
+    bx, rw = grp.bx.mean(), (L[R].div(L.MIN.clip(lower=1), axis=0) @ W)
+    gap = (X[R] - L[R]) @ W
+    fg, ft = (L.FGM / L.FGA.clip(lower=1e-9)), (L.FTM / L.FTA.clip(lower=1e-9))
+    dfg, dft = X.FGM - X.FGA * fg, X.FTM - X.FTA * ft
+    d3 = X.FG3M - X.FG3A * p3.reindex(X.index).fillna(0.36)
+    out = pd.DataFrame({"gp": grp.size(), "gap": gap, "dmin": X.MIN - L.MIN, "lift_min": Lf.MIN,
+                        "lift": (Lf[R] - L[R] + L0[R]) @ W, "blowout": bx * rw, "opponent": ((F - 1) * L[R]) @ W,
+                        "luck": dfg * W.FGM + dft * W.FTM + d3 * W.FG3M + (2 * dfg + d3 + dft) * W.PTS,
+                        "role": (X.MIN - L0.MIN - Lf.MIN - bx) * rw})
+    out["rate"] = out.gap - out[list(CAUSES[:-1])].sum(axis=1)
+    out["pg"] = v.reindex(out.index) + out.gap
+    return out
+
+
+def boxes(g):
+    """W1: box scores with each game's team margin (blowouts) and opponent."""
+    T = "TEAM_ABBREVIATION"
+    tp = g.groupby(["GAME_ID", T]).PTS.sum()
+    g = g.join((2 * tp - tp.groupby(level="GAME_ID").transform("sum")).rename("margin"), on=["GAME_ID", T])
+    return g.assign(opp=g.MATCHUP.str[-3:])
+
+
+def p3_of(past, prev):
+    """Each player's 3P% from last season's and this season's box scores so far, leaning on P3_K league attempts."""
+    a3 = pd.concat([prev, past[["key", "FG3M", "FG3A"]]]).groupby("key").sum()
+    return (a3.FG3M + P3_K * past.FG3M.sum() / past.FG3A.sum()) / (a3.FG3A + P3_K)
+
+
+def form_rows(rows, D):
+    """W1: the windows before D: last 3 games (all in the last 14 days), last 7 and 14 days."""
+    before = rows[rows.GAME_DATE < D].sort_values("GAME_DATE")
+    in14 = before[before.GAME_DATE >= D - pd.Timedelta(days=14)]
+    l3 = in14.groupby("key").tail(3)
+    return {"l3": l3[l3.key.map(l3.key.value_counts()) == 3], "d7": before[before.GAME_DATE >= D - pd.Timedelta(days=7)],
+            "d14": in14}
+
+
+def pickup_day(g, pre, base, ex, prev3, D, rng):
+    """W1: one day D of a past season as the app would have seen it that morning. The model's season line (League.p:
+    season_line() on season_parts(), regulars who sat their team's last game out until a noisy return, guess()),
+    availability as League's (cut to the share of games left after a known return), value (zscores() against the top
+    TEAMS x ROSTER by minutes) and effective() over the half-covered waiver line; the TEAMS x ROSTER best by it are
+    rostered, the rest who played in the last 14 days are on waivers. For each of them: the form windows (last 3 games,
+    7 and 14 days, season), each window's gap split into causes (run_parts()), and what he really did in the next 7 /
+    14 / 28 days (gp, value per game, total = gp x (value per game - the floor): a game missed or lost counts as an
+    empty slot, effective()'s zero)."""
+    T, n, C = "TEAM_ABBREVIATION", TEAMS * ROSTER, ["MIN"] + model.RAW
+    day = lambda k: D + pd.Timedelta(days=k)
+    past, rest = g[g.GAME_DATE < D], g[g.GAME_DATE >= D]
+    cur = model.recent(past, D)
+    fast0 = model.ros(pre, cur)  # projections()' line: This week's fast un-netted one (regulars, takers)
+    team = past.sort_values("GAME_DATE").groupby("key")[T].last().combine_first(
+        g.sort_values("GAME_DATE").groupby("key")[T].first())
+    last, played = past.groupby(T).GAME_DATE.max(), set(zip(past.key, past.GAME_DATE))
+    back = rest.groupby("key").GAME_DATE.min()
+    out = guess({k: back.get(k, pd.Timestamp.max) for k in fast0.index[fast0.MIN >= 10]
+                 if team.get(k) in last and (k, last[team[k]]) not in played}, D, rng)
+    dates = rest.drop_duplicates([T, "GAME_DATE"]).groupby(T).GAME_DATE.apply(lambda d: np.sort(d.to_numpy())).to_dict()
+    parts = season_parts(pre, past, D, fast0, team, out, ex.index, ex.index.difference(base.index), dates)
+    line = season_line(pre, *parts)
+    line = line[line.index.isin(set(g.key))].dropna(subset=["MIN"])  # League.here: players of this season
+    line0 = model.ros(pre, model.net(parts[0], parts[1]), k_min=model.MIN_SHRINK_SEASON).reindex(line.index)
+    fast = fast0.reindex(line.index)
+    tgp = past.drop_duplicates([T, "GAME_ID"]).groupby(T).size()
+    avail = model.availability(base.GP.reindex(line.index), cur.GP.reindex(line.index).fillna(0),
+                               team.reindex(line.index).map(tgp).astype(float).fillna(float(tgp.max())))
+    for k, r in out.items():  # a known return: the share of his team's games left from it (League._availability)
+        if k in avail.index and len(d := dates.get(team.get(k), ())):
+            avail[k] *= float((pd.DatetimeIndex(d) >= r).mean())
+    v = model.zscores(line, n).sum(axis=1)
+    fill = line.loc[v.nlargest(n + 10).index[n:], model.RAW].mean()  # League._waiver_level() with no free-agent list
+    f = pd.DataFrame([model.FILL * fill], index=["_fill"]).assign(MIN=0.0)
+    floor = float(model.zscores(pd.concat([line, f]), n).loc["_fill"].sum())
+    eff = floor + avail * (v - floor)
+    top = eff.nlargest(n).index
+    r14 = set(past.key[past.GAME_DATE >= day(-14)])
+    fa = line.index[~line.index.isin(top) & line.index.isin(r14)]
+    cand = top.union(fa)
+    # every candidate's games from 3 weeks before D to 4 weeks after, with the lift each had, his opponent's factor
+    # (opp_factors() on what was known at D) and blowouts
+    rows = g[(g.GAME_DATE >= day(-21)) & (g.GAME_DATE < day(max(PICK_H))) & g.key.isin(cand)].copy()
+    regs = fast0.index[fast0.MIN >= model.REGULAR]
+    lpool = fast0[fast0.index.isin(cur.index) | fast0.index.isin(regs)]
+    adj = model.onoff(past, team, lpool, regs, D) if model.ONOFF_K else None
+    rows[[f"l_{c}" for c in C]] = game_lifts(g[g.GAME_DATE < day(max(PICK_H))], rows, team, regs, lpool, adj).to_numpy()
+    fac, one = model.opp_factors(past), np.ones(len(model.RAW))
+    rows[[f"f_{c}" for c in model.RAW]] = np.stack([fac.get(o, one) for o in rows.opp]) if len(rows) else np.zeros((0, len(model.RAW)))
+    rows["blow"] = rows.margin.abs() >= BLOWOUT
+    W, p3, win = lin_w(line, n), p3_of(past, prev3), form_rows(rows, D)
+    l3 = win["l3"]
+    win.update({f"n{h}": rows[(rows.GAME_DATE >= D) & (rows.GAME_DATE < day(h))] for h in PICK_H})
+    P = {w: run_parts(x, line, v, W, p3, line0) for w, x in win.items()}
+    d = pd.DataFrame({"top": cand.isin(top), "avail": avail[cand], "v": v[cand], "eff": eff[cand],
+                      "efff": floor + avail[cand] * (model.zscores(fast, n, line).sum(axis=1)[cand] - floor),
+                      "rw": (line[model.RAW].div(line.MIN.clip(lower=1), axis=0) @ W)[cand], "line_min": line.MIN[cand]},
+                     index=cand)
+    d["floor"], d["out"] = floor, d.index.isin(list(out))
+    d["fresh"] = [(k, last.get(team.get(k))) in played for k in cand]  # played his team's last game
+    sea = past[past.key.isin(cand)]
+    d["season"] = model.zscores(per_game(sea), n, line).sum(axis=1).reindex(cand)
+    d["mintrend"] = (P["l3"].dmin + d.line_min - per_game(sea).MIN.reindex(cand)).reindex(cand)
+    lastgame = l3.groupby("key").l_MIN.last()
+    d["still"] = (lastgame >= 0.5 * P["l3"].lift_min.reindex(lastgame.index)).reindex(cand)  # his last game still lifted
+    for w, p in P.items():
+        keep = ["gp", "pg", "gap", "dmin"] + (["lift_min", *CAUSES] if w in ("l3", "n7", "n14") else [])
+        d[[f"{w}_{c}" for c in keep]] = p[keep].reindex(cand).to_numpy(float)
+    for h in PICK_H:
+        d[f"n{h}_gp"] = d[f"n{h}_gp"].fillna(0)
+        d[f"n{h}_tot"] = d[f"n{h}_gp"] * (d[f"n{h}_pg"] - floor).fillna(0)
+    return d.rename_axis("key").reset_index().assign(day=D)
+
+
+def pickup_season(season, part=0, parts=1, days=PICK_DAYS):
+    """W1: pickup_day() on `days` seeded random game days of a season (week 3 to 28 days before its last game), every
+    parts-th from part (seasons and parts run in parallel)."""
+    use(season)
+    g, base = logs(season), model.baseline(model.fetch(PREV), model.fetch(PREV2))
+    ex = experts(g, base)
+    pre = model.prior(base, ex)
+    g = boxes(g)
+    prev3 = model.gamelogs(PREV)
+    prev3 = prev3.assign(key=prev3.PLAYER_NAME.map(model.norm))[["key", "FG3M", "FG3A"]]
+    ok = np.sort(g.GAME_DATE[(g.GAME_DATE >= monday(g, 3)) & (g.GAME_DATE <= g.GAME_DATE.max() - pd.Timedelta(days=max(PICK_H)))].unique())
+    picked = np.sort(np.random.default_rng(int(season[:4])).choice(ok, days, replace=False))
+    return pd.concat([pickup_day(g, pre, base, ex, prev3, pd.Timestamp(D), np.random.default_rng((int(season[:4]), i)))
+                      for i, D in enumerate(picked) if i % parts == part]).assign(season=season)
+
+
+def boot(num, season, den=None, B=2000):
+    """(mean, 2.5%, 97.5%) of per-day numbers (a ratio of sums with den), days resampled within each season."""
+    rng, num = np.random.default_rng(0), pd.Series(num).dropna()
+    den = pd.Series(1.0, index=num.index) if den is None else pd.Series(den).reindex(num.index)
+    s = pd.Series(season).reindex(num.index)
+    N, M = np.zeros(B), np.zeros(B)
+    for x in s.unique():
+        a, b = num[s == x].to_numpy(float), den[s == x].to_numpy(float)
+        i = rng.integers(0, len(a), (B, len(a)))
+        N, M = N + a[i].sum(1), M + b[i].sum(1)
+    lo, hi = np.quantile(N / M, [0.025, 0.975])
+    return num.sum() / den.sum(), lo, hi
+
+
+def pick_scores(d):
+    """W1 step 2: each picker's score for every row (NaN: he can't be picked by it). Blends move the model's value by
+    w x a form window's gap over the line (or the last 3 games' minutes at the line's rates), availability kept."""
+    blend = lambda gap, w: d.floor + d.avail * (d.v + w * gap.fillna(0) - d.floor)
+    S = {"(a) model (Best adds)": d.eff, "(a') model, fast line": d.efff, "(b) last 3 games": d.l3_pg,
+         "(c) last 7 days": d.d7_pg.where(d.d7_gp >= 2), "(d) last 14 days": d.d14_pg.where(d.d14_gp >= model.FORM_GP),
+         "(e) season average": d.season, "(f) minutes trend": d.mintrend}
+    fams = {"last 3": d.l3_gap, "7 days": d.d7_gap.where(d.d7_gp >= 2), "14 days": d.d14_gap.where(d.d14_gp >= model.FORM_GP),
+            "minutes (last 3)": d.l3_dmin * d.rw, "minutes (7 days)": (d.d7_dmin * d.rw).where(d.d7_gp >= 2),
+            "minutes (14 days)": (d.d14_dmin * d.rw).where(d.d14_gp >= model.FORM_GP)}
+    for f, gap in fams.items():
+        for w in PICK_W[1:]:
+            S[f"(g) {f} {w}"] = blend(gap, w)
+    return S, fams
+
+
+def top_k(fa, score, k):
+    """The top k of each day's pool by score: a boolean mask over fa."""
+    x = fa.assign(s=score.to_numpy()).dropna(subset=["s"]).sort_values(["day", "s"], ascending=[True, False], kind="stable")
+    return fa.index.isin(x.index[x.groupby("day").cumcount() < k])
+
+
+def pickup_rows(seasons=("2022-23", "2023-24", "2024-25", "2025-26"), days=PICK_DAYS):
+    """pickup_season() for every season, split over the machine's cores."""
+    import functools
+    import os
+    from concurrent.futures import ProcessPoolExecutor
+    parts = max(1, (os.cpu_count() or 4) // len(seasons))
+    tasks = [(s, i) for s in seasons for i in range(parts)]
+    with ProcessPoolExecutor(min(len(tasks), os.cpu_count() or 4)) as ex:
+        return pd.concat(ex.map(functools.partial(pickup_season, parts=parts, days=days), *zip(*tasks)), ignore_index=True)
+
+
+def pickups(seasons=("2022-23", "2023-24", "2024-25", "2025-26"), days=PICK_DAYS, d=None):
+    """W1 (Dec 6): does the model's waiver ranking (Best adds: effective() on the season line) pick the free agent who
+    really does best, against the ways a manager picks by eye, and is a hot run real? pickup_day() on `days` seeded
+    random days a season (pickup_rows(), or d already built), the pickers on its waiver pool (pick_report()), again on
+    the healthy part of it, then hot_streaks() and pickup_league() on this season's real league."""
+    t0 = time.time()
+    d = pickup_rows(seasons, days) if d is None else d
+    fa = d[~d.top].reset_index(drop=True)
+    print(f"\n== W1: pickups, {d.day.nunique()} random days ({days} a season, {', '.join(seasons)}), built in "
+          f"{time.time() - t0:.0f} s ==\nwaiver pool: everyone outside the {TEAMS * ROSTER} best by the model's effective() "
+          f"value who played in the last 14 days, {len(fa) / fa.day.nunique():.0f} a day. Truth: total = games x (value per "
+          f"game - the empty slot's, {fa.floor.mean():.2f}) over the next 7 / 14 / 28 days (a game not played adds 0); "
+          "value per game = zscores() against the model's pool; 95% intervals resample days within seasons.")
+    pick_report(fa, seasons)
+    h = fa[fa.fresh].reset_index(drop=True)
+    print(f"\n== the same on the healthy pool only (played his team's last game: what a manager picking by eye sees), "
+          f"{len(h) / h.day.nunique():.0f} a day ==")
+    pick_report(h, seasons, full=False)
+    minutes_carry(d)
+    minutes_season(seasons)
+    hot_streaks(d)
+    pickup_league()
+    print(f"\n(pickups: {time.time() - t0:.0f} s in all)")
+    return d
+
+
+def pick_report(fa, seasons, full=True):
+    """W1 steps 2-3: every picker's top 1 / 3 / 10 each day against what they did next (total per pick), minus the
+    model's paired by day, and each blend family's weight held out (fit on three seasons, scored on the fourth)."""
+    sea = fa.groupby("day").season.first()
+    S, fams = pick_scores(fa)
+    M = {(name, k): {h: fa[top_k(fa, s, k)].groupby("day")[f"n{h}_tot"].mean() for h in PICK_H}
+         for name, s in S.items() for k in PICK_K}
+    ref = "(a) model (Best adds)"
+    show = [x for x in S if not x.startswith("(g)")] + [f"(g) {f} {w}" for f in fams for w in ((0.3,) if "minutes" in f else (0.2,))]
+    for k in PICK_K if full else (3,):
+        print(f"\n-- top {k}: total per pick over the next 7 / 14 / 28 days, and minus the model's (paired by day) --")
+        for name in show:
+            cells = []
+            for h in PICK_H:
+                m, lo, hi = boot(M[name, k][h], sea)
+                if name == ref:
+                    cells.append(f"{m:6.1f} [{lo:5.1f}, {hi:5.1f}]")
+                else:
+                    dm, dlo, dhi = boot(M[name, k][h] - M[ref, k][h], sea)
+                    cells.append(f"{m:6.1f} ({dm:+5.1f} [{dlo:+5.1f}, {dhi:+5.1f}])")
+            print(f"  {name:<30}" + "  ".join(cells))
+    if full:
+        print("\n-- by season: top 3, next 14 days, total per pick (model, then each picker minus the model) --")
+        print(pd.DataFrame({name: (M[name, 3][14] - (0 if name == ref else M[ref, 3][14])).groupby(sea).mean()
+                            for name in show}).T.round(1).to_string())
+        print("\n-- what the picks did, top 3, next 14 days: games, value per game played, minutes over his line, share "
+              "with no game --")
+        for name in show:
+            x = fa[top_k(fa, S[name], 3)]
+            print(f"  {name:<30} games {x.n14_gp.mean():4.2f}  value/game {x.n14_pg.mean():+5.2f}  minutes {x.n14_dmin.mean():+5.2f}"
+                  f"  no game {(x.n14_gp == 0).mean():5.1%}  his line said {x.v.mean():+5.2f} at {x.avail.mean():.2f} avail")
+    print("\n-- blends held out: w fit on three seasons (best mean total), scored on the fourth; minus the model, "
+          "pooled over the four test seasons [95%], w per test season --")
+    for f in fams if full else [f for f in fams if "minutes" in f]:
+        names = {0: ref, **{w: f"(g) {f} {w}" for w in PICK_W[1:]}}
+        cells = []
+        for k in PICK_K:
+            for h in PICK_H:
+                per = pd.DataFrame({w: M[nm, k][h] for w, nm in names.items()})
+                diff, ws = [], []
+                for s in seasons:
+                    on = (sea == s).reindex(per.index).to_numpy()
+                    w = per[~on].mean().idxmax()
+                    ws.append(w)
+                    diff.append(per.loc[on, w] - per.loc[on, 0])
+                dm, lo, hi = boot(pd.concat(diff), sea)
+                cells.append(f"top {k:2} {h:2}d {dm:+5.1f} [{lo:+5.1f}, {hi:+5.1f}] w {'/'.join(f'{x:g}' for x in ws)}")
+        print(f"  {f}:\n    " + "\n    ".join("   ".join(cells[i:i + 3]) for i in range(0, len(cells), 3)))
+
+
+def minutes_carry(d):
+    """W1: the minutes blend's why. How much of a minutes change over the model's line (last 3 games, 7 days, 14 days)
+    is still there in the next 14 / 28 days (slope over players who played), free agents against the top TEAMS x
+    ROSTER; which side of the term picks better (minutes up only, down only); and the next 14 / 28 days' value per game
+    error with the line's minutes moved w of the way to the last 3 games', by group (games-weighted)."""
+    print("\n-- the minutes term: the share of a minutes change over the line still there in the next 14 / 28 days "
+          "(slope), by window --")
+    for grp, y in (("free agents", d[~d.top]), (f"top {TEAMS * ROSTER}", d[d.top])):
+        cells = []
+        for w in ("l3", "d7", "d14"):
+            z = y.dropna(subset=[f"{w}_dmin"])
+            a, b = z[z.n14_gp > 0], z[z.n28_gp > 0]
+            per = {s: np.polyfit(x[f"{w}_dmin"], x.n14_dmin, 1)[0] for s, x in a.groupby("season")}
+            cells.append(f"{w} {np.polyfit(a[f'{w}_dmin'], a.n14_dmin, 1)[0]:.2f} / {np.polyfit(b[f'{w}_dmin'], b.n28_dmin, 1)[0]:.2f}"
+                         f" (14d by season {' '.join(f'{v:.2f}' for v in per.values())})")
+        print(f"  {grp:<12} " + "   ".join(cells))
+    fa = d[~d.top].reset_index(drop=True)
+    sea, S = fa.groupby("day").season.first(), pick_scores(fa)[0]
+    ref = fa[top_k(fa, S["(a) model (Best adds)"], 3)].groupby("day").n14_tot.mean()
+    for lab, f in (("minutes up only", lambda z: z.clip(lower=0)), ("minutes down only", lambda z: z.clip(upper=0))):
+        sc = fa.floor + fa.avail * (fa.v + 0.3 * f(fa.l3_dmin * fa.rw).fillna(0) - fa.floor)
+        m, lo, hi = boot(fa[top_k(fa, sc, 3)].groupby("day").n14_tot.mean() - ref, sea)
+        print(f"  the last-3 minutes term at 0.3, {lab}: top 3, 14 days, minus the model {m:+.1f} [{lo:+.1f}, {hi:+.1f}]")
+    a, b = top_k(fa, S["(a) model (Best adds)"], 3), top_k(fa, S["(g) minutes (last 3) 0.3"], 3)
+    for lab, m in (("the model's top 3 the blend drops", a & ~b), ("the blend's top 3 the model lacks", b & ~a)):
+        x = fa[m]
+        print(f"  {lab}: last 3 games {x.l3_dmin.mean():+.1f} min over the line, played his team's last game "
+              f"{x.fresh.mean():.0%}; next 14 days {x.n14_gp.mean():.2f} games, {x.n14_dmin.mean():+.1f} min, value/game "
+              f"{x.n14_pg.mean():+.2f}, total {x.n14_tot.mean():.1f}")
+    print("  value per game in the next 14 / 28 days, squared error (games-weighted) with the line's minutes moved w of"
+          " the way to the last 3 games', against w 0:")
+    for grp, y in (("free agents", d[~d.top]), (f"top {TEAMS * ROSTER}", d[d.top])):
+        cells = []
+        for h in (14, 28):
+            z = y[y[f"n{h}_gp"] > 0].dropna(subset=["l3_dmin"])
+            e = {w: ((z[f"n{h}_pg"] - z.v - w * z.l3_dmin * z.rw) ** 2 * z[f"n{h}_gp"]).sum() for w in (0, 0.1, 0.2, 0.3, 0.5)}
+            cells.append(f"{h}d " + " ".join(f"{w}: {100 * (x / e[0] - 1):+.2f}%" for w, x in e.items() if w))
+        print(f"    {grp:<12} " + "   ".join(cells))
+
+
+def minutes_season(seasons=("2022-23", "2023-24", "2024-25", "2025-26"), grid=(0.1, 0.2, 0.3)):
+    """W1: the same minutes term in the season line for everyone, scored as season() scores it: each Monday (weeks 1
+    to 4 from the end, mondays()), rest-of-season error of season_line() with its minutes moved w of the way to the
+    last 3 games' (form_rows(), per-minute rates kept) against w 0, players with 10+ games left; the top TEAMS x ROSTER
+    by that Monday's value apart from the rest."""
+    T, rows = "TEAM_ABBREVIATION", []
+    for s in seasons:
+        use(s)
+        last = int(logs(s).week.max()) - 4
+        for w_, m in enumerate(mondays(), 1):
+            if w_ > last:
+                break
+            left = per_game(m["rest"]).query("GP >= 10")
+            dates = m["rest"].drop_duplicates([T, "GAME_DATE"]).groupby(T).GAME_DATE.apply(lambda x: np.sort(x.to_numpy())).to_dict()
+            line = season_line(m["pre"], *season_parts(m["pre"], m["past"], m["monday"], m["line"], m["team"], m["out"],
+                                                       m["expert"], m["rookies"], dates))
+            dm = (form_rows(m["past"], m["monday"])["l3"].groupby("key").MIN.mean() - line.MIN).reindex(line.index).fillna(0)
+            top = model.zscores(line.dropna(subset=["MIN"]), TEAMS * ROSTER).sum(axis=1).nlargest(TEAMS * ROSTER).index
+            for w in (0, *grid):
+                L = line[model.RAW].mul((line.MIN + w * dm).clip(lower=0) / line.MIN.clip(lower=0.1), axis=0)
+                e = ((L.reindex(left.index).fillna(0) - left[model.RAW]).abs() / left[model.RAW].mean()).mean(axis=1)
+                rows.append((s, w, e.mean(), e[e.index.isin(top)].mean(), e[~e.index.isin(top)].mean()))
+    r = pd.DataFrame(rows, columns=["season", "w", "everyone", "top", "the rest"]).groupby(["season", "w"]).mean()
+    print(f"\n-- the minutes term in the season line for everyone: rest-of-season error against w 0 (season()'s measure),"
+          f" by season --")
+    for c in r.columns:
+        x = r[c].unstack("w")
+        print(f"  {c:<9} " + "   ".join(f"w {w}: " + " ".join(f"{v:+.2f}%" for v in 100 * (x[w] / x[0] - 1)) for w in grid))
+
+
+def hot_streaks(d):
+    """W1 steps 4 and 4b: hot runs (the last 3 games' value over the line by 1 / 2 / 3 x trend_cut(3)) and how much of
+    the gap the next 7 / 14 days keep (the next window's value per game played over the same line, summed, over the
+    run's), free agents against the top TEAMS x ROSTER (M8's), by minutes and by the run's main cause."""
+    cut, x = float(model.trend_cut(3)), d.dropna(subset=["l3_gap"]).copy()
+    x["sd"], sea = x.l3_gap / cut, d.groupby("day").season.first()
+    x["main"] = x[[f"l3_{c}" for c in CAUSES]].idxmax(axis=1).str[3:]
+    def keeps(y, h):  # per day: next gap summed over players who played in it, over their run's gap
+        y = y[y[f"n{h}_gp"] > 0]
+        g = y.groupby("day")
+        return boot(g[f"n{h}_gap"].sum(), sea, g.l3_gap.sum())
+    def row(y, label):
+        k7, k14 = keeps(y, 7), keeps(y, 14)
+        return (f"  {label:<44} n {len(y):5}  gap {y.l3_gap.mean():+5.2f}  keeps 7d {k7[0]:+.2f} [{k7[1]:+.2f}, {k7[2]:+.2f}]"
+                f"  14d {k14[0]:+.2f} [{k14[1]:+.2f}, {k14[2]:+.2f}]  games 14d {y.n14_gp.mean():.1f} (none {(y.n14_gp == 0).mean():.0%})")
+    print(f"\n-- step 4: hot runs, last 3 games past trend_cut(3) = {cut:.2f} over the line on that day: how much of the "
+          "gap the next 7 / 14 days keep --")
+    for grp, y in (("free agents", x[~x.top]), (f"top {TEAMS * ROSTER}", x[x.top])):
+        for s in (1, 2, 3):
+            print(row(y[y.sd >= s], f"{grp}, {s}+ sd"))
+        nx = y[y.n14_gp > 0]
+        print(f"  {grp}: every run, next 14 days' gap on the run's (slope) {np.polyfit(nx.l3_gap, nx.n14_gap, 1)[0]:+.3f}")
+    h = x[~x.top & (x.sd >= 1)]
+    print("free agents 1+ sd, by minutes in the run (over his line):")
+    for lab, m in (("minutes up 3+ (role)", h.l3_dmin >= 3), ("minutes flat (-3 to +3)", h.l3_dmin.abs() < 3),
+                   ("minutes down 3+", h.l3_dmin <= -3)):
+        print(row(h[m], lab))
+    for lab, m in (("minutes up 3+ with no teammate lift", (h.l3_dmin >= 3) & (h.l3_lift_min < 1)),
+                   ("flat minutes and shooting luck > half the gap", (h.l3_dmin.abs() < 3) & (h.l3_luck > 0.5 * h.l3_gap))):
+        print(row(h[m], lab))
+    print(f"\n-- step 4b: why he popped off. Free agents' hot runs (1+ sd, {len(h)}): each cause's share of the gap "
+          "(they add up to 1) --")
+    print("  " + "  ".join(f"{CAUSE_NAMES[c]} {h[f'l3_{c}'].sum() / h.l3_gap.sum():+.2f}" for c in CAUSES))
+    print("by the run's main cause (its largest part): runs, keeps 7d / 14d, and that cause's own part now -> next 7 / 14 days")
+    for c in CAUSES:
+        y = h[h.main == c]
+        if len(y) < 10:
+            continue
+        own = f"{y[f'l3_{c}'].mean():+.2f} -> {y[f'n7_{c}'].mean():+.2f} / {y[f'n14_{c}'].mean():+.2f}"
+        print(row(y, f"{CAUSE_NAMES[c]} ({len(y) / len(h):.0%})") + f"  own part {own}")
+    t = h[h.main == "lift"]
+    for lab, m in (("still lifted in his last game", t.still == True), ("not lifted in his last game", t.still != True)):  # noqa: E712
+        y = t[m]
+        if len(y) >= 10:
+            print(row(y, f"teammates out, {lab}") + f"  lift min {y.l3_lift_min.mean():.1f} -> {y.n7_lift_min.mean():.1f}"
+                  f" / {y.n14_lift_min.mean():.1f}")
+    print("every run on the waiver pool (not just hot), each cause's part now against the next 14 days' (slope):")
+    a = x[~x.top & (x.n14_gp > 0)]
+    print("  " + "  ".join(f"{CAUSE_NAMES[c]} {np.polyfit(a[f'l3_{c}'], a[f'n14_{c}'], 1)[0]:+.2f}" for c in CAUSES)
+          + f"  | minutes {np.polyfit(a.l3_dmin, a.n14_dmin, 1)[0]:+.2f}, gap {np.polyfit(a.l3_gap, a.n14_gap, 1)[0]:+.2f}")
+
+
+def league_runs(lg, keys, g, prev3):
+    """W1 step 5: run_parts() of these players' last 3 games on a replayed league (model.replay()): its season line,
+    its value, its teams and its own split (lg.adj); line0 = the season line less its lifts ahead (League keeps no
+    fully netted copy, so half of had() stays in: a hair of lift counted as role). Plus the regulars out in those games."""
+    T, n, C = "TEAM_ABBREVIATION", lg.teams_n * lg.roster_n, ["MIN"] + model.RAW
+    D, past = pd.Timestamp(lg.today), g[g.GAME_DATE < pd.Timestamp(lg.today)]
+    team = pd.Series(lg.nba)
+    l3 = form_rows(past[past.key.isin(keys)], D)["l3"].copy()
+    line, wk = lg.p, lg.p_week
+    regs = wk.index[(wk.MIN >= model.REGULAR) & wk.index.isin(lg.here)]
+    pool = wk[wk.index.isin(past.key) | wk.index.isin(regs)]
+    l3[[f"l_{c}" for c in C]] = game_lifts(past, l3, team, regs, pool, lg.adj).to_numpy()
+    fac, one = model.opp_factors(past), np.ones(len(model.RAW))
+    l3[[f"f_{c}" for c in model.RAW]] = np.stack([fac.get(o, one) for o in l3.opp]) if len(l3) else np.zeros((0, len(model.RAW)))
+    l3["blow"] = l3.margin.abs() >= BLOWOUT
+    line0 = line.copy()
+    line0.loc[lg.ahead.index, lg.ahead.columns] -= lg.ahead
+    s = model.sat(past, team, regs)
+    sat = s.groupby([T, "GAME_ID"]).by.agg(lambda b: sorted(lg.p.at[k, "PLAYER_NAME"] for k in b))
+    return run_parts(l3, line, lg.value(), lin_w(line, n), p3_of(past, prev3), line0), l3.assign(
+        out=sat.reindex(pd.MultiIndex.from_arrays([l3[T], l3.GAME_ID])).to_numpy())
+
+
+def pickup_league(H=14):
+    """W1 step 5: the real league since the API pulls (snapshots/yahoo-<day>.json, Nov 23 on). Every add in
+    yahoo_lineups.json's log, on its day's pull replayed (model.replay(): box scores before that day, the injury feed
+    of the day before): his rank by effective() among that day's healthy free agents and the day's adds, his value,
+    his last 3 games' gap and main cause, and what he did from that day for up to H days (total as pickups()), against
+    the model's top 1 / 3 healthy free agents and the minutes blend's (pick_scores()' minutes (last 3) at 0.3) over the
+    same days. Then Martin's Nov 30 / Dec 1 adds, Coulibaly and Cissoko: where Best adds ranked them that morning."""
+    import contextlib, io, json
+    from datetime import date, datetime, timedelta
+    from zoneinfo import ZoneInfo
+    day = lambda x, k: (date.fromisoformat(x) + timedelta(k)).isoformat()
+    g = boxes(model.gamelogs(model.CUR))
+    g = g.assign(d=g.GAME_DATE.dt.strftime("%Y-%m-%d"))
+    prev3 = model.gamelogs(model.LAST)
+    prev3 = prev3.assign(key=prev3.PLAYER_NAME.map(model.norm))[["key", "FG3M", "FG3A"]]
+    last, pulls = g.d.max(), {model.read_snap(f)["from"]: f for f in model.pulls()}
+    ET = ZoneInfo("America/New_York")
+    adds = sorted({(datetime.fromtimestamp(m["ts"], ET).date().isoformat(), m["team"], model.norm(m["add"]))
+                   for m in json.loads(model.LINEUPS.read_text(encoding="utf-8"))["moves"] if m["add"]})
+    adds = [a for a in adds if a[0] in pulls and a[0] <= last]
+    leagues = {}
+
+    def at(x):  # the day's pull replayed, and its pieces
+        if x not in leagues:
+            with contextlib.redirect_stdout(io.StringIO()):
+                lg = model.replay(pulls[x])
+            n = lg.teams_n * lg.roster_n
+            floor, v = float(lg.zfill["ros"][lg.cats].sum()), lg.value()
+            l3 = form_rows(g[(g.GAME_DATE < pd.Timestamp(x)) & g.key.isin(lg.p.index)], pd.Timestamp(x))["l3"]
+            dmin = l3.groupby("key").MIN.mean() - lg.p.MIN
+            rw = lg.p[model.RAW].div(lg.p.MIN.clip(lower=1), axis=0) @ lin_w(lg.p, n)
+            blend = floor + lg.avail * (v + 0.3 * (dmin * rw).reindex(v.index).fillna(0) - floor)
+            leagues[x] = lg, n, floor, lg.effective(), blend
+        return leagues[x]
+
+    def real(lg, n, floor, ks, x):  # games from day x for up to H days: games, value per game, total
+        y = g[(g.d >= x) & (g.d <= min(day(x, H - 1), last)) & g.key.isin(ks)]
+        pg = model.zscores(y.groupby("key")[["MIN"] + model.RAW].mean(), n, lg.p).sum(axis=1)
+        gp = y.groupby("key").size().reindex(ks).fillna(0)
+        return gp, pg.reindex(ks), gp * (pg.reindex(ks) - floor).fillna(0)
+
+    rows = []
+    for x in sorted({a[0] for a in adds}):
+        lg, n, floor, eff, blend = at(x)
+        healthy = [k for k in lg.fa if lg.meta.get(k, {}).get("status", "") not in model.OUT and k in eff.index]
+        mine = [a for a in adds if a[0] == x and a[2] in eff.index]
+        pool = list(dict.fromkeys(healthy + [a[2] for a in mine]))
+        order = eff[pool].sort_values(ascending=False).index.tolist()
+        bord = blend[pool].sort_values(ascending=False).index.tolist()
+        parts, _ = league_runs(lg, [a[2] for a in mine], g, prev3)
+        ks = list(dict.fromkeys([a[2] for a in mine] + order[:3] + bord[:3]))
+        gp, pg, tot = real(lg, n, floor, ks, x)
+        for _, t, k in mine:
+            p = parts.loc[k] if k in parts.index else None
+            rows.append({"day": x, "team": t, "player": lg.p.at[k, "PLAYER_NAME"], "rank": order.index(k) + 1,
+                         "eff": eff[k], "gap": p.gap if p is not None else np.nan,
+                         "main": CAUSE_NAMES[p[list(CAUSES)].astype(float).idxmax()] if p is not None else "under 3 games in 14 days",
+                         "games": gp[k], "pg": pg[k], "tot": tot[k], "m1": tot[order[0]], "m3": tot[order[:3]].mean(),
+                         "b1": tot[bord[0]], "b3": tot[bord[:3]].mean(), "days": len(g[(g.d >= x) & (g.d <= min(day(x, H - 1), last))].d.unique())})
+    A = pd.DataFrame(rows)
+    print(f"\n-- step 5: the real league, {len(A)} adds on {A.day.nunique()} days {A.day.min()} to {A.day.max()} (box scores "
+          f"through {last}; each add's next {H} days or fewer) --")
+    print(f"  rank by effective() among healthy free agents: median {A['rank'].median():g} (quartiles "
+          f"{A['rank'].quantile(.25):g}-{A['rank'].quantile(.75):g}); top 3 {(A['rank'] <= 3).mean():.0%}, top 10 {(A['rank'] <= 10).mean():.0%}")
+    print(f"  total per add {A.tot.mean():.1f}, the model's top 1 / 3 over the same days {A.m1.mean():.1f} / {A.m3.mean():.1f}, "
+          f"the minutes blend's {A.b1.mean():.1f} / {A.b3.mean():.1f}; by day (each day once): model top 3 minus the day's adds "
+          f"{(A.groupby('day').m3.first() - A.groupby('day').tot.mean()).mean():+.1f}, blend top 3 minus model top 3 "
+          f"{(A.groupby('day').b3.first() - A.groupby('day').m3.first()).mean():+.1f} ({A.day.nunique()} days)")
+    for b, x in A.groupby(pd.cut(A["rank"], [0, 3, 10, 30, 999], labels=["1-3", "4-10", "11-30", "31+"]), observed=True):
+        print(f"  ranked {b:5} {len(x):3} adds: total {x.tot.mean():5.1f}, value/game {x.pg.mean():+.2f}, games {x.games.mean():.1f}"
+              f" over {x.days.mean():.1f} days; their last 3 games ran {x.gap.mean():+.1f} over the line")
+    print("  adds by their last 3 games' main cause: " + ", ".join(f"{c} {len(x)} (total {x.tot.mean():.1f})" for c, x in A.groupby("main")))
+    pd.set_option("display.width", 250)
+    print("  fatty zhou's adds:\n" + A[A.team == "fatty zhou"].drop(columns="team").round(1).to_string(index=False))
+    for name, x in (("Bilal Coulibaly", "2026-11-30"), ("Sidy Cissoko", "2026-12-01")):
+        lg, n, floor, eff, blend = at(x)
+        k = lg.find(name)
+        healthy = [j for j in lg.fa if lg.meta.get(j, {}).get("status", "") not in model.OUT and j in eff.index]
+        pool = list(dict.fromkeys(healthy + [k]))
+        order, bord = eff[pool].sort_values(ascending=False).index.tolist(), blend[pool].sort_values(ascending=False).index.tolist()
+        per = lg.value(list(dict.fromkeys(lg.fa + [k]))).sort_values(ascending=False).index.tolist()
+        mine = [j for j in lg.rosters[lg.me] if j != k]  # back on waivers, as he was that morning
+        w = lg._copy({lg.me: mine}, list(dict.fromkeys(lg.fa + [k])), {lg.me: set(lg.il[lg.me]) - {k}}).waivers(limit=40)
+        fit = [f["name"] for f in w["free_agents"]]
+        parts, l3 = league_runs(lg, [k], g, prev3)
+        p, mine3 = parts.loc[k], l3[l3.key == k]
+        top = order[:10]
+        gp, pg, tot = real(lg, n, floor, list(dict.fromkeys(top + [k])), x)
+        print(f"\n  {name}, added {x} (box scores through {day(x, -1)}): value {lg.value([k]).iloc[0]:+.2f} per game, "
+              f"availability {lg.avail[k]:.2f}, effective {eff[k]:+.2f}; rank among healthy free agents by effective() "
+              f"{order.index(k) + 1} of {len(order)}, by value per game {per.index(k) + 1} of {len(per)} (Best adds weighs "
+              f"the top 40 by it), "
+              + (f"Best adds (Waivers, your team) #{fit.index(lg.p.at[k, 'PLAYER_NAME']) + 1} of {len(fit)} at {w['free_agents'][fit.index(lg.p.at[k, 'PLAYER_NAME'])]['fit']:+.1f} win %"
+                 if lg.p.at[k, "PLAYER_NAME"] in fit else f"not in Best adds' {len(fit)}")
+              + f"; the minutes blend: {bord.index(k) + 1}")
+        print(f"    last 3 games {', '.join(f'{r.GAME_DATE:%b %d} {r.PTS:.0f} pts {r.MIN:.0f} min {r.FGM:.0f}/{r.FGA:.0f} FG {r.FG3M:.0f}/{r.FG3A:.0f} 3P margin {r.margin:+.0f} vs {r.opp}' for r in mine3.itertuples())}")
+        print(f"    regulars out in them: {'; '.join(f'{r.GAME_DATE:%b %d}: ' + (', '.join(r.out) if isinstance(r.out, list) else 'none') for r in mine3.itertuples())}")
+        print(f"    his line {lg.p.at[k, 'MIN']:.1f} min {lg.p.at[k, 'PTS']:.1f} pts; the run {p.gap:+.2f} a game over it ({p.gap / float(model.trend_cut(3)):.1f} sd): "
+              + ", ".join(f"{CAUSE_NAMES[c]} {p[c]:+.2f}" for c in CAUSES) + f"; minutes {p.dmin:+.1f}, from teammates out {p.lift_min:.1f}")
+        print(f"    since: {gp[k]:.0f} games, value/game {pg[k]:+.2f}, total {tot[k]:.1f}; the model's top 10 that morning "
+              f"{tot[top].mean():.1f} a player, its top 3 {tot[top[:3]].mean():.1f}. Ranked above him by effective():")
+        for j in top:
+            print(f"      {lg.p.at[j, 'PLAYER_NAME']:<24} effective {eff[j]:+5.2f} (value {lg.value([j]).iloc[0]:+5.2f}, avail {lg.avail[j]:.2f})"
+                  f"  since: {gp[j]:.0f} games, value/game {pg[j]:+5.2f}, total {tot[j]:5.1f}")
+
+
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")
     if "replay" in sys.argv:
@@ -2681,6 +3244,8 @@ if __name__ == "__main__":
         expert_ab()
     elif "yahoo" in sys.argv:
         yahoo_lines()
+    elif "pickups" in sys.argv:
+        pickups()
     elif "fp" in sys.argv:
         fp()
     elif "minor" in sys.argv:
