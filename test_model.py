@@ -3503,6 +3503,37 @@ def test_traded_sat():
     assert got == {"a": [], "c": ["n1", "n2", "n3"], "b": ["n3"]}, got
 
 
+def test_pickup_line():
+    """W1: a free agent with PICK_GP games in the last FORM_DAYS gets PICK_MIN of his minutes change at his per-minute
+    rates; a rostered player with the same games, and a free agent with fewer, keep their line."""
+    lg, base, cur = league()
+    today = model.date(2026, 10, 26)
+    # Player 120's 3 games: a top player's stats at 30 minutes (a hot run); the others at their own level
+    rows = [{**line(n, 199 if n == "Player 120" else i), "PLAYER_NAME": n, "MIN": 30, "FG3A": 1.0, "GAME_ID": 10 * j + g,
+             "GAME_DATE": pd.Timestamp(2026, 10, 20 + g)}
+            for j, (n, i, games) in enumerate((("Player 120", 120, 3), ("Player 150", 150, 3), ("Player 121", 121, 2)))
+            for g in range(games)]
+    bx = pd.DataFrame(rows).assign(key=lambda d: d.PLAYER_NAME.map(model.norm))
+    on = model.League(lg.snap, base, cur, today=today, logs=bx)
+    w, model.PICK_MIN = model.PICK_MIN, 0
+    try:
+        off = model.League(lg.snap, base, cur, today=today, logs=bx)
+    finally:
+        model.PICK_MIN = w
+    assert list(on.pick_min.index) == ["player 120"] and off.pick_min.empty
+    m0 = off.p.at["player 120", "MIN"]
+    assert np.isclose(on.p.at["player 120", "MIN"], m0 + w * (30 - m0))
+    assert np.isclose(on.p.at["player 120", "PTS"] / on.p.at["player 120", "MIN"], off.p.at["player 120", "PTS"] / m0)
+    for k in ("player 150", "player 121"):  # rostered; only 2 games
+        assert np.allclose(on.p.loc[k, model.RAW].to_numpy(float), off.p.loc[k, model.RAW].to_numpy(float))
+    assert on.value(["player 120"]).iloc[0] > off.value(["player 120"]).iloc[0]  # 30 min > his line: worth more
+    # why (W1 4b): only the hot free agent, its parts adding up to the gap, the minutes his own, counted = the term's
+    why = on.player("player 120")["why"]
+    assert set(on._why) == {"player 120"} and "why" not in on.player("player 150")
+    assert why["gap"] > 0 and abs(why["minutes"] + why["shooting"] + why["other"] - why["gap"]) <= 0.15
+    assert np.isclose(why["min"], 30 - m0, atol=0.06) and np.isclose(why["counted"], w * (30 - m0), atol=0.06)
+
+
 if __name__ == "__main__":
     test_traded_sat()
     test_fantasypros()
@@ -3515,4 +3546,5 @@ if __name__ == "__main__":
     test_notes()
     test_yahoo_api()
     test_recap()
+    test_pickup_line()
     print("ok")

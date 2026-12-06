@@ -146,6 +146,20 @@ FORM_DAYS, FORM_GP = 14, 3  # recent form: value over the last 14 days, for play
 # gave 49% of 3-game windows and 22% of 7-game ones). The gap doesn't carry into the next 14 days (slope -0.07 to
 # +0.02): an arrow says what happened, not what will
 TREND, TREND_GP = 2.5, 7
+# the pickup line (W1, Dec 6): a free agent with 3 games in the last FORM_DAYS has his season line's minutes moved
+# PICK_MIN of the way to those 3 games' average, his per-minute rates kept, so Waivers, Hot pickups and the season adds
+# rank on it (rostered players and This week's line never get it). python backtest.py pickups, 200 random days
+# 2022-23 to 2025-26, ~280 free agents a day: the model's ranking beat picking by the last 3 games / 7 / 14 days /
+# season average / minutes trend at every top 1 / 3 / 10 and 7 / 14 / 28 days; this term was the one blend that won
+# held out (fit on three seasons, scored on the fourth, 0.3 in all four): top 3 over 14 days +4.0 [+2.1, +6.1] a
+# pick (+16%), top 1 +6.8, all from minutes going up (a free agent's minutes change carries 35% into the next 14 days,
+# a top-156 player's 21%). On everyone's line it made the top 156 worse (+0.8% rest-of-season error at 0.3)
+PICK_MIN, PICK_GP = 0.3, 3
+# a hot run's parts that last (W1 4b, the same run): role (minutes up with nobody out) keeps ~40% a week later,
+# minutes from teammates out ~45% while they sit; hot shooting and per-minute output ~0, blowouts and the opponent
+# about 1% of a run each. Free agents' hot runs (last 3 games 1+ sd over the line) keep 12% over 14 days, 4% with
+# flat minutes, 0-3% when it's mostly shooting. League.why() splits a free agent's last 3 games into these
+SHOOT_K3 = 100  # 3PA of league-average 3P% (0.36) a player's own 3P% is shrunk toward, for why()'s shooting part
 OUT = {"O", "INJ", "IL", "IL+", "NA", "SUSP"}  # Yahoo statuses that mean "not playing now"
 # Yahoo-wide (all its leagues): % that roster him and its change this week, % that start him today and its change
 # since yesterday (Y4). Context only: no number reads them, the market included (A8 decides that in December)
@@ -1864,6 +1878,17 @@ class League:
         # P1: FantasyPros' rest-of-season line blended in (fpros: fantasypros()' players, from load()), on the season
         # line as backtest.py fp measured it (season_line(), lifts ahead included), before the what-ifs; p_week the same
         fp_on(line, fpros)
+        # W1: the pickup line, free agents only (PICK_MIN), before the what-ifs (one of those sets his line as asked)
+        self.pick_min = pd.Series(dtype=float)
+        if logs is not None and PICK_MIN:
+            l3 = logs[logs.GAME_DATE >= pd.Timestamp(self.today) - pd.Timedelta(days=FORM_DAYS)].sort_values("GAME_DATE").groupby("key").tail(PICK_GP)
+            m3 = l3.groupby("key").MIN.agg(["mean", "size"])
+            fa = line.index[line.index.isin(self.fa) & line.index.isin(m3.index[m3["size"] == PICK_GP])]
+            old = line.loc[fa, "MIN"].astype(float)
+            new = old + PICK_MIN * (m3.loc[fa, "mean"] - old)
+            line.loc[fa, RAW] = line.loc[fa, RAW].mul(new / old.clip(lower=1), axis=0)
+            line.loc[fa, "MIN"] = new
+            self.pick_min = (new - old).round(1)
         def swap(df):  # what if (Q27): his line as set: one of LINES whole, then +/- %, then his minutes (per-minute rates kept)
             for k, w in self.what.items():
                 if k not in df.index:
@@ -2415,6 +2440,7 @@ class League:
                 **({"injury": self.inj[k]["note"], "return": self.inj[k]["return"]} if k in self.inj else {}),
                 **({"listed": {"as": g[2], "day": g[0], "plays": round(100 * g[1])}} if (g := self.gameday.get(k)) else {}),
                 **({"lift": self.lifted[k]} if k in self.lifted else {}),  # injured teammates whose minutes he takes
+                **({"why": self._why[k]} if k in self._why else {}),  # W1: a free agent's hot last 3 games, in parts
                 **({"il": True} if k in self.il.get(self.owner(k), ()) else {}),  # parked in an IL / IL+ / NA slot
                 **({"proj": self.proj.at[k, "src"]} if k in self.proj.index else {}),  # whose projection his line blends in
                 **{f: m[f] for f in YAHOO_PCT + ("waiver",) if f in m},  # Yahoo-wide roster and start % (Y4) / on waivers until
@@ -2429,6 +2455,49 @@ class League:
         f, v = (float(self.value([k], punt, fr).iloc[0]) for fr in ("form", "ros"))
         return {"form": round(f, 2), "form_gp": int(self.form_gp[k]),
                 **({"trend": "up" if f > v else "down"} if abs(f - v) >= trend_cut(self.form_gp[k]) * self.u else {})}
+
+    @functools.cached_property
+    def _why(self):
+        """W1 4b: {free agent: his last PICK_GP games (all in the last FORM_DAYS) against his line, when they run
+        trend_cut(PICK_GP) or more over it, split into parts}: gap (value of the 3 games minus his line's, every
+        category), min (their minutes minus the line's), minutes (the gap his line at those minutes explains: role,
+        teammates out), shooting (the gap his made shots over his own FG% / FT% / 3P% on the same attempts explain;
+        3P% shrunk to 0.36 by SHOOT_K3 attempts), other (per-minute output, what's left) and counted (PICK_MIN's minutes
+        in his pickup line). Shooting and per-minute output didn't last in the backtest; role ~40%, teammates out ~45%
+        while they sit. Categories leagues only."""
+        if self.logs is None or self.mode == "points" or not self.fa:
+            return {}
+        g = self.logs[self.logs.GAME_DATE >= pd.Timestamp(self.today) - pd.Timedelta(days=FORM_DAYS)]
+        g = g[g.key.isin(self.fa)].sort_values("GAME_DATE").groupby("key").tail(PICK_GP)
+        g = g[g.key.map(g.key.value_counts()) == PICK_GP]
+        if g.empty:
+            return {}
+        l3 = g.groupby("key")[["MIN", "FG3A"] + RAW].mean()
+        l3 = l3[l3.index.isin(self.p.index)]
+        base = self.p.loc[l3.index, ["MIN"] + RAW].astype(float)
+        if len(self.pick_min):  # his line before the pickup term: the gap is against what he's projected to do
+            m = base.MIN - self.pick_min.reindex(base.index).fillna(0)
+            base[RAW] = base[RAW].mul(m / base.MIN.clip(lower=1), axis=0)
+            base["MIN"] = m
+        z = lambda df: zscores(df, self.teams_n * self.roster_n, self.p)[self.cats].sum(axis=1)
+        v = z(base)
+        gap = z(l3) - v
+        at = base.copy()
+        at[RAW] = base[RAW].mul(l3.MIN / base.MIN.clip(lower=1), axis=0)
+        season = self.logs[self.logs.key.isin(l3.index)].groupby("key")[["FG3M", "FG3A"]].sum().reindex(l3.index).fillna(0)
+        p3 = (season.FG3M + 0.36 * SHOOT_K3) / (season.FG3A + SHOOT_K3)
+        fair = l3.copy()
+        fair["FGM"] = l3.FGA * base.FGM / base.FGA.clip(lower=0.01)
+        fair["FTM"] = l3.FTA * base.FTM / base.FTA.clip(lower=0.01)
+        f3 = l3.FG3A * p3
+        fair["PTS"] = l3.PTS - 2 * (l3.FGM - fair.FGM) - (l3.FTM - fair.FTM) - (l3.FG3M - f3)
+        fair["FG3M"] = f3
+        shoot, mins = z(l3) - z(fair), z(at) - v
+        hot = gap.index[gap >= trend_cut(PICK_GP) * self.u]
+        r = lambda x: round(float(x), 1)
+        return {k: {"gap": r(gap[k]), "min": r(l3.at[k, "MIN"] - base.at[k, "MIN"]), "minutes": r(mins[k]),
+                    "shooting": r(shoot[k]), "other": r(gap[k] - mins[k] - shoot[k]),
+                    "counted": r(self.pick_min.get(k, 0.0))} for k in hot}
 
     @functools.cached_property
     def lifted(self):
