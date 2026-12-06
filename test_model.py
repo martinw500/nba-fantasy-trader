@@ -1922,6 +1922,8 @@ def test_all():
     # none for a player who sat it
     assert np.isclose(on.starts(mine)["twin a"], pre.starts(mine)["twin a"] - 1 + 0.375) and on._left("twin b") == 0
     assert at(lv(3)).starts(mine)["twin a"] == pre.starts(mine)["twin a"] - 1
+    assert on.starts(mine, live=False)["twin a"] == pre.starts(mine)["twin a"] - 1  # games left stay a whole count
+    assert all(float(v).is_integer() for v in on.this_week("Them")["games"].values())
     assert on.week_vec(mine)[pts] > at(lv(3)).week_vec(mine)[pts]
     assert on._so_far()["Me"] == {"PTS": 130.0, "FGM": 52.0, "FGA": 100.0, **{s: 0.0 for s in model.RAW if s not in ("PTS", "FGM", "FGA")}}
     assert on._so_far()["Them"]["PTS"] == 90
