@@ -1685,25 +1685,28 @@ def test_all():
     assert model.League._can_add(q_d, "2026-10-30", q_bl) == ["2026-11-01"]
     assert qw._timed(q_k, "twin e", ["player 150"], q_po, 0.0, q_s, q_u, q_u, q_bl)[1] not in q_bl
     assert qw.add_drop("Player 120", qw.names(c)[0], opp="Them", day="2026-10-30")["week"]["day"] == "2026-10-30"
-    # Q35: a pending claim (yahoo.py's `claims`) is on the roster as it will process: Player 120 from the day it clears,
-    # Player 150 until the day before, the same week as that move timed by hand; one that can't go through is left out
+    # Q35 + Dec 13: a pending claim (yahoo.py's `claims`) leaves the roster as Yahoo has it; This week alone (_claimed's
+    # copy) plays Player 120 from the day it clears and Player 150 until the day before, the same week as that move timed
+    # by hand; one that can't go through is left out
     c_sn = {**snap, "matchup": {"opponent": "Them", "week_end": "2026-11-01"}, "settings": {**snap["settings"], "max_adds": 4},
             "free_agents": [{**x, "waiver": "Oct 30"} if x["name"] == "Player 120" else x for x in snap["free_agents"]]}
-    c_ap = model.claimed({**c_sn, "claims": [{"add": "Player 120", "drop": "Player 150", "clears": "2026-10-30"},
-                                             {"add": "Twin E", "drop": "Nobody Here", "clears": "2026-10-30"}]})
-    assert c_ap["claims"] == [{"add": "Player 120", "drop": "Player 150", "clears": "2026-10-30"}] and "claims" not in snap
-    assert {"name": "Player 120", "slot": "BN", "claim": "2026-10-30"}.items() <= next(x for x in c_ap["teams"]["Me"] if x["name"] == "Player 120").items()
-    # Nov 25: one Out with no drop goes into a free IL slot, not the bench as an extra active player (Morant)
-    c_o = {**c_sn, "settings": {**c_sn["settings"], "il": 1}, "free_agents": [{**x, "status": "O"} if x["name"] == "Player 120" else x for x in c_sn["free_agents"]]}
-    c_il = lambda s: next(x for x in model.claimed({**s, "claims": [{"add": "Player 120", "drop": None, "clears": "2026-10-30"}]})["teams"]["Me"] if x["name"] == "Player 120")["slot"]
-    assert (c_il(c_o), c_il(c_sn)) == ("IL", "BN")
+    c_ap = {**c_sn, "claims": [{"add": "Player 120", "drop": "Player 150", "clears": "2026-10-30"},
+                               {"add": "Twin E", "drop": "Nobody Here", "clears": "2026-10-30"}]}
     c0, c1 = mk(c_sn, {}), mk(c_ap, {})
-    assert c1._claims == {"player 120": ("player 150", "2026-10-30")} and "player 150" in c1.fa and "player 150" in c1._dropped()
+    assert c1._claims == {"player 120": ("player 150", "2026-10-30")} and c0._claimed is c0
+    assert "player 150" in c1.rosters["Me"] and "player 120" in c1.fa and c1.rosters == c0.rosters  # nothing moves yet
+    cc = c1._claimed
+    assert "player 120" in cc.rosters["Me"] and "player 150" in cc.fa and "player 150" in cc._dropped() and cc._claimed is cc
+    # Nov 25: one Out with no drop goes into a free IL slot on the copy, not the bench as an extra active player (Morant)
+    c_il = lambda s: "player 120" in mk({**s, "claims": [{"add": "Player 120", "drop": None, "clears": "2026-10-30"}]}, {})._claimed.il["Me"]
+    c_o = {**c_sn, "settings": {**c_sn["settings"], "il": 1}, "free_agents": [{**x, "status": "O"} if x["name"] == "Player 120" else x for x in c_sn["free_agents"]]}
+    assert (c_il(c_o), c_il(c_sn)) == (True, False)
     assert c1.adds()["used"] == c0.adds()["used"] + 1 and (c0.adds()["claims"], c1.adds()["claims"]) == (0, 1)
-    c_w, (k0, s0, u0) = c1._week_mine(), c0._week_side("Me")
+    c_w, (k0, s0, u0) = cc._week_mine(), c0._week_side("Me")
     assert c_w["start"]["player 120"] == "2026-10-30" and c_w["until"]["player 150"] == "2026-10-29" and "player 150" in c_w["keys"]
-    assert np.allclose(c1.week_vec(*c1._week_side("Me")), c0.week_vec(k0 + ["player 120"], {**s0, "player 120": "2026-10-30"},
+    assert np.allclose(cc.week_vec(*cc._week_side("Me")), c0.week_vec(k0 + ["player 120"], {**s0, "player 120": "2026-10-30"},
                                                                        {**u0, "player 150": "2026-10-29"}))
+    assert np.allclose(c1.week_vec(*c1._week_side("Me")), c0.week_vec(k0, s0, u0))  # on self the claim isn't in yet
     c_tw = c1.this_week()
     assert all(x["name"] != "Player 150" for x in c_tw["streams"]) and c_tw["adds"]["left"] == c0.this_week()["adds"]["left"] - 1
     # Q38: the claim holding your last add gives no streams; ignoring it (withdrawn today) frees the add from now, Player
@@ -1920,10 +1923,12 @@ def test_all():
     assert on.games_week["twin a"] == pre.games_week["twin a"] - 1 == 3 and on.games_week["twin d"] == 3
     # Dec 6: the part of his game still to play counts (3rd quarter, 6:00 left: 37.5%); none once it's final, and
     # none for a player who sat it
-    assert np.isclose(on.starts(mine)["twin a"], pre.starts(mine)["twin a"] - 1 + 0.375) and on._left("twin b") == 0
-    assert at(lv(3)).starts(mine)["twin a"] == pre.starts(mine)["twin a"] - 1
-    assert on.starts(mine, live=False)["twin a"] == pre.starts(mine)["twin a"] - 1  # games left stay a whole count
+    assert np.isclose(on.starts(mine, live=True)["twin a"], pre.starts(mine)["twin a"] - 1 + 0.375) and on._left("twin b") == 0
+    assert at(lv(3)).starts(mine, live=True)["twin a"] == pre.starts(mine)["twin a"] - 1
+    assert on.starts(mine)["twin a"] == pre.starts(mine)["twin a"] - 1  # games left stay a whole count, by default
     assert all(float(v).is_integer() for v in on.this_week("Them")["games"].values())
+    # ... everywhere a count is shown: Game day's table by day read 8.6873958...-4.0012847 (Dec 6)
+    assert all(float(g).is_integer() for d in on.game_night("Them")["days"] for g in d["games"])
     assert on.week_vec(mine)[pts] > at(lv(3)).week_vec(mine)[pts]
     assert on._so_far()["Me"] == {"PTS": 130.0, "FGM": 52.0, "FGA": 100.0, **{s: 0.0 for s in model.RAW if s not in ("PTS", "FGM", "FGA")}}
     assert on._so_far()["Them"]["PTS"] == 90
@@ -1932,8 +1937,25 @@ def test_all():
     # later game still plays. Without `held` the next morning banks the game on top of the totals
     hd = {"held": {"day": "2026-10-26", "teams": ["AAA", "BBB"]}}
     api = at(lv(2), **hd)
+    # Dec 6: a live box fetched before the pull (nba.com's box answered empty, the old copy kept) is behind Yahoo, and so
+    # are the live numbers on it: the totals check still fails, and says which game's box is late. Twin C
+    # (AAA, out, not in the box) is benched, so Me's held starters are Twin A (30 PTS) and Twin B (sat)
+    def tot(fetched):
+        live = lv(2)
+        live["games"]["0022600001"]["at"] = fetched
+        lg_ = at(live, **hd)
+        raw = {**lg_.snap, "pulled": "2026-10-27T00:30:00+00:00",
+               "teams": {t: [{**p, "slot": "BN" if p["name"] == "Twin C" else "Util"} for p in ps] for t, ps in lg_.snap["teams"].items()},
+               "matchups": [{"teams": ["Me", "Them"], "totals": {"Me": {"PTS": 60}}}]}
+        return {c["check"]: c for c in lg_.checks(raw, {})}["totals"]
+    fresh_, old_ = tot("2026-10-27T00:45:00+00:00"), tot("2026-10-27T00:15:00+00:00")
+    assert fresh_["ok"] is False and "older than" not in fresh_["text"]
+    assert old_["ok"] is False and "live box for BBB-AAA is older than Yahoo's pull" in old_["text"]  # still a failure: live numbers lag
     assert api._locked("twin a") and api.games_week["twin a"] == on.games_week["twin a"] and api._so_far()["Me"]["PTS"] == 100
     assert at(None, **hd)._locked("twin a") and at(None, **hd).games_week["twin a"] == 3
+    # Dec 6: the rest of a held game counts from where it stood at the pull (Yahoo's totals stop there), not the clock
+    # now (lv(2): 37.5% left), so the minutes in between aren't lost; no share recorded: the clock now, as before
+    assert at(lv(2), held={**hd["held"], "left": {"AAA": 0.8, "BBB": 0.8}})._left("twin a") == 0.8 and api._left("twin a") == 0.375
     box = pd.DataFrame([{"key": "twin a", "GAME_ID": 22600001, "GAME_DATE": pd.Timestamp("2026-10-26"), **z, "PTS": 30, "MIN": 34, "PLAYER_NAME": "Twin A", "TEAM_ABBREVIATION": "AAA",
                          "FGM": 12, "FGA": 20}])
     tue = dict(now="2026-10-27T15:00:00+00:00", today=model.date(2026, 10, 27), logs=box)
@@ -1981,14 +2003,14 @@ def test_all():
     # XXX's 10pm game starts 9 (Twin B, who sat, frees his); the week's starts left drop by Twin A's played part alone
     assert on._days(mine, on.week_end)["2026-10-26"][0] == "twin a" and "twin b" in pre._lineup(pre._days(mine, pre.week_end)["2026-10-26"])
     assert len(on._lineup(on._days(mine, on.week_end)["2026-10-26"])) == 10
-    assert np.isclose(sum(on.starts(mine).values()), sum(pre.starts(mine).values()) - 1 + 0.375)
+    assert np.isclose(sum(on.starts(mine, live=True).values()), sum(pre.starts(mine).values()) - 1 + 0.375)
     # ... and nobody fills in for him (M19): with 3 slots, Players 198 and 194 (10pm) and the locked Twin A start
     # Monday, so Player 190 fills in only if 198 or 194 sits; before tip-off, if any of the three does
     pre2, on2, mon = at(None), at(lv(2)), dict.fromkeys(mine, "2026-10-26")
     pre2.lineup = on2.lineup = 3
     r = on2._rw
-    assert on2._held(mine) == ["twin a"] and np.isclose(on2.starts(mine, until=mon, plays=True)["twin a"], 0.375)
-    assert np.isclose(on2.starts(mine, until=mon, plays=True)["player 190"],
+    assert on2._held(mine) == ["twin a"] and np.isclose(on2.starts(mine, until=mon, plays=True, live=True)["twin a"], 0.375)
+    assert np.isclose(on2.starts(mine, until=mon, plays=True, live=True)["player 190"],
                       r["player 190"] * (1 - r["player 198"] * r["player 194"]))
     assert np.isclose(pre2.starts(mine, until=mon, plays=True)["player 190"],
                       r["player 190"] * (1 - r["player 198"] * r["player 194"] * r["twin a"]))
@@ -3054,7 +3076,7 @@ def test_yahoo_api():
     yahoo._last_snapshot = lambda: {"players": [{"name": "Ivica Zubac", "rank": {"pre": 53, "cur": 189}}],
                                     "projections": {"Ivica Zubac": {"PTS": 15.0}}}
     tmp = tempfile.TemporaryDirectory()
-    yahoo._tipped, yahoo.OUT, yahoo.RANKS = lambda now: [], model.Path("/nonexistent/league.json"), model.Path(tmp.name) / "ranks.json"
+    yahoo._tipped, yahoo.OUT, yahoo.RANKS = lambda now: {}, model.Path("/nonexistent/league.json"), model.Path(tmp.name) / "ranks.json"
     ranks = lambda: sum(";sort=AR;" in c for c in calls)
     try:
         got = yahoo.pull("1", get=get)
@@ -3153,7 +3175,7 @@ def test_yahoo_api():
     assert model.re.fullmatch(r"[A-Z][a-z]{2} \d+ \d+:\d\d[ap]m", got["transactions"][0]["when"])  # what _txday reads
     assert got["projections"] == {"Ivica Zubac": {"PTS": 15.0}}
     today = model.date.today().isoformat()  # today still counts, its tipped games held (none tipped here)
-    assert got["from"] == today and got["held"] == {"day": today, "teams": []}, (got["from"], got.get("held"))
+    assert got["from"] == today and got["held"] == {"day": today, "teams": [], "left": {}}, (got["from"], got.get("held"))
     assert set(got) >= set(yahoo.parse_text("")) - {"rules"}  # every key a snapshot file gives, but its settings lines
 
 
