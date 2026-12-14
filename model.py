@@ -5547,7 +5547,8 @@ class League:
             yahoo = {k for k, s in sl.items() if s not in BENCH and not self._locked(k)}
             plan = {by[n] for n in day["start"]} - {k for k in by.values() if self._locked(k)}
             mine = {by[n] for n in day["start"] + day["sit"]}
-            out["change"] = {"start": self.names(sorted(plan - yahoo)), "sit": self.names(sorted((yahoo - plan) & mine)),
+            # Dec 14: only players Yahoo has on your roster; the plan's adds today aren't (Do now lists them as adds)
+            out["change"] = {"start": self.names(sorted((plan - yahoo) & set(sl))), "sit": self.names(sorted((yahoo - plan) & mine)),
                              "pulled": self.snap.get("pulled")}
         out["decide"] = [{"name": r["name"], "as": g[2] if (g := self.gameday.get(by[r["name"]])) and g[0] == d0 else "day-to-day",
                           "plays": r["plays"], "at": r["at"]} for r in you if not r.get("locked") and

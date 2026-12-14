@@ -2076,6 +2076,11 @@ def test_all():
     b9, b_tue = lined(benched), lined(benched, **tue)
     assert b9.slot_day == "2026-10-26" and b9._held(mine) == [] and b9._so_far()["Me"]["PTS"] == 100 == b_tue._so_far()["Me"]["PTS"]
     assert b9._so_far()["Them"] == on._so_far()["Them"] and "twin a" not in b9._days(mine, b9.week_end).get("2026-10-26", [])
+    # Dec 14: the plan starting today's add (a free agent) isn't a Yahoo lineup change: "benches Bones Hyland" read
+    # as if he were on the roster
+    w9, fa9 = b9.this_week(), b9.p.at[b9.fa[0], "PLAYER_NAME"]
+    next(d for d in w9["lineups"]["days"] if d["date"] == "2026-10-26")["start"].append(fa9)
+    assert fa9 not in b9.game_night(week=w9)["change"]["start"]
     assert b9.this_week()["tonight"]["lineups"] and not b_tue.this_week().get("tonight", {}).get("lineups")
     s9, s_tue = lined({"Twin A": "Util"}, 1), lined({"Twin A": "Util"}, 1, **tue)
     assert s9._held(mine) == ["twin a"] and s9._so_far()["Me"]["PTS"] == 130 == s_tue._so_far()["Me"]["PTS"]
