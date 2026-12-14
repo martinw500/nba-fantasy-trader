@@ -1,5 +1,9 @@
 {
  "LaMelo Ball": {
   "health": "healthy"
+ },
+ "Anthony Edwards": {
+  "health": "out",
+  "until": "2027-01-04"
  }
 }
