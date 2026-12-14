@@ -655,6 +655,23 @@ def test_all():
         {**p, **f} if p["name"] == "Hurt Guy" else p for p in ill.snap["teams"]["Me"]]}}, pd.concat([base, hurt]), pd.concat([cur, hurt.assign(GP=5)]))
     assert il_as(status="GTD")._stuck() == ["hurt guy"] and il_as(status="GTD", il=True)._stuck() == [] and ill._stuck() == []
     assert il_as(status="O", il=False)._stuck() == ["hurt guy"] and il_as(status="GTD").roster_check()["problems"][0]["kind"] == "il"
+    # Dec 14 (AI GM note, LaMelo): a what-if "healthy" on one O in his IL slot makes him stuck (his tag gone), and
+    # This week activates him even with nobody to park (it returned the league as is: an open spot, a no-drop add)
+    one = next(p["name"] for p in ill.snap["teams"]["Me"] if p.get("slot") not in ("IL", "IL+") and p["name"] != "Hurt Guy")
+    hw = lambda drop=None: model.League({**ill.snap, "teams": {**ill.snap["teams"], "Me": [
+        {**p, "status": "O", "il": True} if p["name"] == "Hurt Guy" else p for p in ill.snap["teams"]["Me"] if p["name"] != drop]}},
+        pd.concat([base, hurt]), pd.concat([cur, hurt.assign(GP=5)]), what={"Hurt Guy": {"health": "healthy"}})
+    assert hw()._stuck() == ["hurt guy"] and [x["kind"] for x in hw().roster_check()["problems"]][:2] == ["il", "drop"]
+    h1 = hw(one)
+    assert h1._stuck() == ["hurt guy"] and "hurt guy" not in h1._leaning().il["Me"] and "open" not in {
+        x["kind"] for x in h1.roster_check()["problems"]} and None not in h1._leaning()._drops(h1._leaning().rosters["Me"])
+    # Dec 14: one Yahoo won't take in an IL slot (il False) but tagged O, activated on This week's copy, isn't parked
+    # back there (it was, then stuck again: a RecursionError on Nov 29's Kuzma with Boozer set healthy)
+    sx = model.League({**ill.snap, "teams": {**ill.snap["teams"], "Me": [{**p, "status": "O", "il": False} if p["name"] == "Hurt Guy" else p
+                                                                     for p in ill.snap["teams"]["Me"] if p["name"] != one]}},
+                      pd.concat([base, hurt]), pd.concat([cur, hurt.assign(GP=5)]))
+    lx = sx._leaning()
+    assert sx._stuck() == ["hurt guy"] and lx is not sx and lx._leaning() is lx and "hurt guy" not in lx.il["Me"]
     # drops(): each row's season number is outlook() on that roster built by hand (him gone, Hurt Guy active), its week
     # number add_drop() with no add (a drop alone activates him); the overall pick follows the rule
     # Nov 30 (Kuzma): an out player in a pending offer still parks (cancel, move, resend: the park fix says so), using
@@ -1818,6 +1835,10 @@ def test_all():
     assert ow["paths"][1]["win"] == o_f[0]["win"] == om.add_drop(o_top)["week"]["win"][1] and ow["plan"]["gain"] >= o_mv["gain"]
     assert all(p["moves"][0] == ow["paths"][1]["moves"][0] and p["adds"] == len(p["moves"]) for p in ow["paths"][1:])
     assert sum(1 for p in ow["paths"] if p.get("pick")) == 1
+    # Dec 14 (AI GM note): Start / sit's roster for the fill is the fill's own (Twin C as it has him), not today's
+    # with Twin C back on top of the add (14 active for 13)
+    o_ps, o_fs = om._plan_side({"moves": [{"day": o_f[0]["day"], "add": o_top, "drop": None}]}), o_f[0]["side"]
+    assert sorted(o_ps[0]) == sorted(o_fs[0]) and o_ps[1:] == o_fs[1:]
     assert f"Add {o_top}" in next(x for x in om.roster_check()["problems"] if x["kind"] == "open")["fix"]
     # B19 (the AI GM's note, Nov 17: week --keep "Robert Williams III" still said to cut him for Kessler): the
     # never-drop list also rules who's cut for a player back from an IL slot. On the league after the fill, Twin C

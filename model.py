@@ -3053,9 +3053,11 @@ class League:
         # in an IL slot is activated today and the out players park in his slot too, as roster_check() says
         stuck = self._stuck() if self.mode != "points" and not self._drop_pick() else []
         park = self._parkable(len(stuck)) if self.mode != "points" else []
-        if not park and kept == self.kept and (lean is None) == (self.lean is None) and (lean is None or np.array_equal(lean, self.lean)):
+        # Dec 14 (AI GM note): stuck with nothing to park still activates him; it returned self, so This week offered his
+        # open spot a no-drop add on top of him (LaMelo, Hield and Coulibaly active together: 14 for 13 spots)
+        if not park and not stuck and kept == self.kept and (lean is None) == (self.lean is None) and (lean is None or np.array_equal(lean, self.lean)):
             return self
-        lg = self._copy({}, self.fa, park and {self.me: self.il[self.me] - set(stuck) | set(park)})
+        lg = self._copy({}, self.fa, (park or stuck) and {self.me: self.il[self.me] - set(stuck) | set(park)})
         lg.kept, lg.lean, lg.parks = kept, lean, (*self.parks, *park)
         return lg
 
@@ -5382,10 +5384,16 @@ class League:
         None with no moves. B20: a move without `end` (the held late-news add) in that spot was played past the cut,
         14 active on Sunday; a claim dated before it clears played those days. Start / sit runs on it (Martin, Nov 17:
         Saturday's lineup had Huerter and not Gafford, the plan's add that day).
-        ponytail: an open-spot fill is rebuilt as a plain add on this roster, not on the fill's copy (_fills)"""
+        An open-spot fill (no drop) starts from the roster with it on (_fills()' copy): the player back from an IL slot
+        whose spot it takes is then parked or in later for a cut, as the plan scored it (Dec 14, AI GM note: Rollins
+        into LaMelo's spot had LaMelo back today here, 14 active for 13 spots in Start / sit)."""
         if not plan or not plan.get("moves") and not plan.get("activate"):
             return None
         keys, start, until = self._week_side(self.me, punt)
+        if fill := [self.find(m["add"]) for m in plan.get("moves", ()) if m.get("add") and not m["drop"]]:
+            lc = self._copy({self.me: self.rosters[self.me] + fill}, [k for k in self.fa if k not in fill])
+            keys, start, until = lc._week_side(self.me, punt)
+            keys = [k for k in keys if k not in fill]  # back in below, each from his day
         if act := plan.get("activate"):  # B20: a deep plan activating your player back from an IL slot another way
             keys, start, until = next((x[:3] for x in self._bases(punt)[1:] if self.names([x[4]["player"]])[0] == act["name"]
                                        and x[4].get("day") == act.get("day")), (keys, start, until))
@@ -6195,11 +6203,13 @@ class League:
         "IL" / "IL+" among his eligible positions, the API's pulls), else (text snapshots, demo) a tag other than O.
         Martin, Nov 24: in mchc only Out can sit in an IL slot, so a Q / GTD / DTD one there is stuck too. Yahoo (help
         SLN6863): "you can't complete any transaction that adds a player" until he's moved. One the model parks only
-        on a copy (_parkable, _stash, a trade) isn't on the snapshot's IL slot, so he's never stuck (docs/MODEL.md 5)."""
+        on a copy (_parkable, _stash, a trade) isn't on the snapshot's IL slot, so he's never stuck (docs/MODEL.md 5).
+        A what-if "healthy" one is stuck too (AI GM note, Dec 14: LaMelo set healthy in his IL slot still left an open
+        spot and a no-drop add, 14 actives for 13 spots: healthy means his O tag is gone, and Yahoo's flag with it)."""
         team = team or self.me
         snap = {k: p for p in self.snap["teams"].get(team, ()) if (k := self.find(p["name"], strict=False))}
         return [k for k in self.rosters[team] if k in self.il[team] and (p := snap.get(k)) and p.get("slot") in ("IL", "IL+")
-                and not p.get("il", p.get("status") == "O")]
+                and (self.what.get(k, {}).get("health") == "healthy" or not p.get("il", p.get("status") == "O"))]
 
     def _parkable(self, extra=0):
         """Your players in active spots who are out now, as many as your free IL slots take, longest out first: This
@@ -6212,7 +6222,11 @@ class League:
         frees once he's moved (roster_check). One in a pending offer parks too (Nov 30, Martin: cancel it, move him,
         resend it; skipping him cost Kuzma): roster_check()'s park fix says to cancel first."""
         me = self.me
-        hurt = [k for k in self._playing(self.rosters[me]) if self.meta.get(k, {}).get("status") in OUT - {"SUSP"}]
+        # Dec 14: not one Yahoo has in an IL slot and says isn't eligible (stuck, ESPN's out or not: Kuzma, Nov 29):
+        # activated on This week's copy, he was parked back and stuck again, round and round (RecursionError)
+        no = {k for p in self.snap["teams"].get(me, ()) if p.get("slot") in ("IL", "IL+") and not p.get("il", p.get("status") == "O")
+              and (k := self.find(p["name"], strict=False))}
+        hurt = [k for k in self._playing(self.rosters[me]) if self.meta.get(k, {}).get("status") in OUT - {"SUSP"} and k not in no]
         hurt.sort(key=lambda k: self.inj.get(k, {}).get("return") or SEASON_OFF, reverse=True)
         return hurt[:max(self.il_n - len(self.il[me]) + extra, 0)]
 
