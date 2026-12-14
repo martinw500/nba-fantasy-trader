@@ -1,6 +1,162 @@
 [
  {
   "me": "fatty zhou",
+  "team": "Umbrella Corp",
+  "give": [
+   "Brandin Podziemski",
+   "Paul George",
+   "Damian Lillard"
+  ],
+  "get": [
+   "Derrick White",
+   "Anthony Edwards"
+  ],
+  "text": "",
+  "unit": "win%",
+  "net": -0.0,
+  "their_net": 0.8,
+  "their_view": 1.33,
+  "win": 61.0,
+  "win_after": 61.0,
+  "market": {
+   "give": 39.4,
+   "get": 101.5,
+   "diff_pct": 61.1,
+   "verdict": "they overpay 61%",
+   "sum": {
+    "give": 44.8,
+    "get": 106.0,
+    "diff_pct": 57.7,
+    "verdict": "they overpay 58%"
+   }
+  },
+  "accept": "Long shot",
+  "verdict": "toss-up",
+  "punt": [],
+  "id": "f5eca7c5",
+  "sent": "2026-12-11T16:00:04",
+  "outcome": null,
+  "yahoo": "478.l.231900.pt.282",
+  "open": true
+ },
+ {
+  "me": "fatty zhou",
+  "team": "Umbrella Corp",
+  "give": [
+   "Brandin Podziemski",
+   "Peyton Watson"
+  ],
+  "get": [
+   "Derrick White"
+  ],
+  "text": "",
+  "unit": "win%",
+  "net": 0.3,
+  "their_net": 0.5,
+  "their_view": 0.36,
+  "win": 61.0,
+  "win_after": 61.4,
+  "market": {
+   "give": 4.3,
+   "get": 17.5,
+   "diff_pct": 75.6,
+   "verdict": "they overpay 76%",
+   "sum": {
+    "give": 4.4,
+    "get": 17.5,
+    "diff_pct": 74.6,
+    "verdict": "they overpay 75%"
+   }
+  },
+  "accept": "Long shot",
+  "verdict": "accept",
+  "punt": [],
+  "id": "e461f34e",
+  "sent": "2026-12-11T15:47:19",
+  "outcome": null,
+  "yahoo": "478.l.231900.pt.281",
+  "open": true
+ },
+ {
+  "me": "fatty zhou",
+  "team": "Langangsters",
+  "give": [
+   "Brandin Podziemski",
+   "Devin Booker",
+   "Damian Lillard"
+  ],
+  "get": [
+   "Trey Murphy III",
+   "Cade Cunningham"
+  ],
+  "text": "",
+  "unit": "win%",
+  "net": -0.3,
+  "their_net": 1.2,
+  "their_view": -2.4,
+  "win": 60.8,
+  "win_after": 60.5,
+  "market": {
+   "give": 58.0,
+   "get": 105.5,
+   "diff_pct": 45.0,
+   "verdict": "they overpay 45%",
+   "sum": {
+    "give": 62.8,
+    "get": 116.8,
+    "diff_pct": 46.3,
+    "verdict": "they overpay 46%"
+   }
+  },
+  "accept": "Long shot",
+  "verdict": "decline",
+  "punt": [],
+  "id": "9ff70cc2",
+  "sent": "2026-12-10T23:44:23",
+  "outcome": null,
+  "yahoo": "478.l.231900.pt.279",
+  "open": true
+ },
+ {
+  "me": "fatty zhou",
+  "team": "Langangsters",
+  "give": [
+   "Paul George",
+   "Damian Lillard"
+  ],
+  "get": [
+   "Cade Cunningham"
+  ],
+  "text": "",
+  "unit": "win%",
+  "net": -0.3,
+  "their_net": 0.3,
+  "their_view": -2.96,
+  "win": 61.2,
+  "win_after": 60.9,
+  "market": {
+   "give": 31.7,
+   "get": 86.2,
+   "diff_pct": 63.2,
+   "verdict": "they overpay 63%",
+   "sum": {
+    "give": 34.4,
+    "get": 86.2,
+    "diff_pct": 60.1,
+    "verdict": "they overpay 60%"
+   }
+  },
+  "accept": "Long shot",
+  "verdict": "decline",
+  "punt": [],
+  "id": "8ff0a30f",
+  "sent": "2026-12-07T13:09:18",
+  "outcome": null,
+  "yahoo": "478.l.231900.pt.275",
+  "open": true
+ },
+ {
+  "me": "fatty zhou",
   "team": "Mumbai Meteors",
   "give": [
    "Devin Booker",
@@ -37,9 +193,10 @@
   "punt": [],
   "id": "d3083b41",
   "sent": "2026-12-03T19:49:55",
-  "outcome": null,
+  "outcome": "no",
   "yahoo": "478.l.231900.pt.273",
-  "open": true
+  "open": false,
+  "auto": true
  },
  {
   "me": "fatty zhou",
@@ -77,9 +234,10 @@
   "punt": [],
   "id": "34e2870d",
   "sent": "2026-12-02T16:26:36",
-  "outcome": null,
+  "outcome": "no",
   "yahoo": "478.l.231900.pt.270",
-  "open": true
+  "open": false,
+  "auto": true
  },
  {
   "me": "fatty zhou",
@@ -117,9 +275,10 @@
   "punt": [],
   "id": "c6afa33b",
   "sent": "2026-12-02T16:02:46",
-  "outcome": null,
+  "outcome": "no",
   "yahoo": "478.l.231900.pt.269",
-  "open": true
+  "open": false,
+  "auto": true
  },
  {
   "me": "fatty zhou",
