@@ -33,7 +33,7 @@ odds against what the teams banked by the week's last snapshot (Nov 9; rerun as 
 python backtest.py stream: streaming policies (most games, generic value, this week's categories, waiting till
 later in the week, timed) on the same simulated team-weeks with real box scores, 2022-23 to 2025-26 (Nov 22; checked
 Nov 23). Add pos (the real slots), opp (the opponent streams), held (mid-week news, the last add kept for it), beam
-(the whole week's plan searched), adds (adds a week): STREAM_RUNS.
+(the whole week's plan searched), adds (adds a week), two (14-day matchups, Dec 13): STREAM_RUNS.
 python backtest.py habits: each team's lineup and streaming habits from Yahoo's daily lineups (yahoo.lineups()), then
 the opponent's rest of This week with and without them on this league's finished weeks (fits HABIT_K: Y5, Nov 24).
 python backtest.py fill: the real league's missed games on Yahoo's daily lineups, and how many were covered by an IL
@@ -72,7 +72,7 @@ import model
 
 ARGS = [a for a in sys.argv[1:]
         if a not in ("replay", "teammates", "onoff", "minor", "backups", "usage", "bench", "rookies", "yahoo", "experts", "trend", "rates", "availability", "late", "playoffs", "recency", "gameday", "news", "ahead", "lineups", "corr", "returns", "season", "league", "fill", "stream", "habits", "opponent", "offers", "replacement", "surplus", "fp", "volatility", "pickups",
-                     "base", "pos", "opp", "held", "beam", "adds")]
+                     "base", "pos", "opp", "held", "beam", "adds", "two")]
 SEASON = ARGS[0] if ARGS else "2025-26"
 PREV, PREV2 = (f"{int(SEASON[:4]) - n}-{int(SEASON[2:4]) - n + 1:02d}" for n in (1, 2))
 LEAGUES, TEAMS, ROSTER = 20, 12, 13
@@ -1993,7 +1993,13 @@ POLICY = {"none": {"adds": 0}, "games": {"metric": "games"}, "value": {"metric":
           "spent": {"timed": True, "spent": True}, "keep-fri": {"timed": True, "keep": 4},
           "keep-sun": {"timed": True, "keep": 6}, "keep": {"timed": True, "keep": 7},
           "seq": {"search": (1, 1)}, "seq-all": {"search": (1, 1), "pool": None}, "seq8": {"search": (8, 1)},
-          "beam": {"search": (8, 8)}}
+          "beam": {"search": (8, 8)},
+          # Dec 13 (Martin: "you made me waste all my adds so early on"): a 14-day matchup on 4 adds (span 2), adds kept
+          # back for the second week (day 7 on) or its Thursday (day 10): strict, or released when one of yours is newly out
+          "keep1-wk2": {"timed": True, "keep": 7, "strict": True}, "keep1-wk2-news": {"timed": True, "keep": 7},
+          "keep2-wk2": {"timed": True, "keep": 7, "hold": 2, "strict": True},
+          "keep2-wk2-news": {"timed": True, "keep": 7, "hold": 2},
+          "keep2-thu2-news": {"timed": True, "keep": 10, "hold": 2}, "keep1-sun2-news": {"timed": True, "keep": 13}}
 SLOTS = ["PG", "SG", "G", "SF", "PF", "F", "C", "C", "Util", "Util"]  # the real league's starters (league.json)
 SLOT_MASK = [sum(1 << model.POS.index(x) for x in model.SLOT_POS.get(s, {s})) for s in SLOTS]  # positions as bits
 POS_OF = [{x for i, x in enumerate(model.POS) if m >> i & 1} for m in range(32)]
@@ -2098,7 +2104,7 @@ def stream_check(trials=400):
                 assert np.allclose(dE[i], E[S].sum(0) - E[S0].sum(0)) and np.isclose(dg[i], p[S].sum() - p[S0].sum()), (G, y, x)
 
 
-def stream_season(season, leagues=range(3), policies=STREAMS, adds=4, pos=False, opp="none", news=False):
+def stream_season(season, leagues=range(3), policies=STREAMS, adds=4, pos=False, opp="none", news=False, span=1):
     """One season of streaming (Nov 22, Martin: "for streamers i wanna target my weakness ... wouldnt it be better to
     get the most possible games but also target later on in the week?"; checked Nov 23). Each week from 2, each matchup
     of the drafted `leagues` (round_robin()), each side in turn streams with up to `adds` adds while the other plays
@@ -2137,15 +2143,16 @@ def stream_season(season, leagues=range(3), policies=STREAMS, adds=4, pos=False,
     g = g.assign(i=g.key.map(idx), d=(g.GAME_DATE - week1).dt.days)
     gdays = g.groupby("i").GAME_DATE.apply(lambda d: np.sort(d.to_numpy()))
     rng, rows = np.random.default_rng(0), []
-    for w in range(2, int(g.week.max())):
+    N = 7 * span  # days in a matchup: span NBA weeks (Dec 13: 2 for the real league's 14-day weeks 7 and 17)
+    for w in range(2, int(g.week.max()) - span + 1, span):
         line, avail = projections(g, base, pre, keys, w)
         mon = week1 + pd.Timedelta(weeks=w)
         last = g[g.week < w].sort_values("GAME_DATE").groupby("key")[T].last()
         team = pd.Series(keys, index=keys).map(last).fillna(pd.Series(keys, index=keys).map(first_team))
         back = guess(sat(g, line, team, w), mon, rng)
-        dates = [mon + pd.Timedelta(days=d) for d in range(7)]
+        dates = [mon + pd.Timedelta(days=d) for d in range(N)]
         out = np.array([[k in back and dt < back[k] for k in keys] for dt in dates])
-        plays = np.array([[dt in days.get(t, ()) for t in team] for dt in dates])  # (7, n): his team plays
+        plays = np.array([[dt in days.get(t, ()) for t in team] for dt in dates])  # (N, n): his team plays
         P = plays & ~out  # plays, as far as Monday knows
         L = line[RAW].to_numpy()
         # his chance to play each day, as This week (M27, M28; team_weeks' schedule mode): a player who played his team's
@@ -2154,17 +2161,17 @@ def stream_season(season, leagues=range(3), policies=STREAMS, adds=4, pos=False,
         lastg, was = past.groupby(T).GAME_DATE.max(), set(zip(past.key, past.GAME_DATE))
         fresh = np.array([(k, lastg.get(team[k])) in was for k in keys])
         b2b = plays & np.array([[dt - pd.Timedelta(days=1) in days.get(t, ()) for t in team] for dt in dates])
-        p = plays * np.where(fresh, model.fresh_plays(avail, np.cumsum(plays, 0), b2b), avail)  # (7, n)
-        E = p[..., None] * L  # (7, n, RAW): expected line each day
-        Y, played = np.zeros((7, n, len(RAW))), np.zeros((7, n), bool)
-        wk = g[g.week == w]
+        p = plays * np.where(fresh, model.fresh_plays(avail, np.cumsum(plays, 0), b2b), avail)  # (N, n)
+        E = p[..., None] * L  # (N, n, RAW): expected line each day
+        Y, played = np.zeros((N, n, len(RAW))), np.zeros((N, n), bool)
+        wk = g[(g.week >= w) & (g.week < w + span)]
         Y[wk.d.to_numpy() - 7 * w, wk.i.to_numpy()] = wk[RAW].to_numpy()
         played[wk.d.to_numpy() - 7 * w, wk.i.to_numpy()] = True
         # K[d][e]: on morning d, does he play day e as far as known; newly[d]: players newly out by then (news)
-        K, newly = np.repeat(P[None], 7, 0), [set() for _ in range(7)]
+        K, newly = np.repeat(P[None], N, 0), [set() for _ in range(N)]
         if news:
             nrng = np.random.default_rng(w)
-            for d in range(1, 7):
+            for d in range(1, N):
                 K[d], newly[d] = K[d - 1], set(newly[d - 1])
                 t = plays[d - 1]
                 K[d][d:, t & played[d - 1]] = plays[d:, t & played[d - 1]]
@@ -2194,7 +2201,7 @@ def stream_season(season, leagues=range(3), policies=STREAMS, adds=4, pos=False,
             spec = POLICY[pol]
             return {"R": list(R), "spec": spec, "cheap": set(sorted(R, key=lambda k: zv[k])[:3]), "added": {},
                     "left": spec.get("adds", adds), "A": np.zeros(len(RAW)), "Ae": np.zeros(len(RAW)), "mine": set(),
-                    "played": 0, "on": np.zeros(7), "plan": np.nan}
+                    "played": 0, "on": np.zeros(N), "plan": np.nan}
 
         def add(me, x, y, d, X):
             me["R"].remove(y), me["R"].append(x), me["cheap"].discard(y), me["cheap"].add(x), X.remove(x), me["mine"].add(x)
@@ -2205,15 +2212,15 @@ def stream_season(season, leagues=range(3), policies=STREAMS, adds=4, pos=False,
             score = lambda rest: model.cat_probs(rest, restB, CATS, A0, B0).sum(-1)
 
             def state(G, alive, added, moves):
-                rest = sum(E[e][starts(G[e])].sum(0) for e in range(d, 7))
+                rest = sum(E[e][starts(G[e])].sum(0) for e in range(d, N))
                 return {"G": G, "alive": alive, "added": added, "moves": moves, "rest": rest, "score": float(score(rest))}
 
             def expand(st, Xa):  # [(scores (start days, len(Xa)), drop, first start day)]
                 out = []
                 for y in sorted(st["alive"] & (me["cheap"] | set(st["added"]))):
                     s0 = max(d, st["added"].get(y, -1) + 1)  # a streamer goes from the day after his add
-                    if s0 < 7:
-                        cE = np.cumsum([delta(st["G"][e], y, Xa, Kd, e)[0] for e in range(6, s0 - 1, -1)], 0)[::-1]
+                    if s0 < N:
+                        cE = np.cumsum([delta(st["G"][e], y, Xa, Kd, e)[0] for e in range(N - 1, s0 - 1, -1)], 0)[::-1]
                         out.append((score(st["rest"] + cE), y, s0))
                 return out
 
@@ -2222,7 +2229,7 @@ def stream_season(season, leagues=range(3), policies=STREAMS, adds=4, pos=False,
                                                          key=lambda k: -zv[k])) for e in st["G"]}
                 return state(G, st["alive"] - {y} | {x}, {**st["added"], x: s}, st["moves"] + ((x, y, s),))
 
-            root = state({e: day(me["R"], e, Kd) for e in range(d, 7)}, set(me["R"]), dict(me["added"]), ())
+            root = state({e: day(me["R"], e, Kd) for e in range(d, N)}, set(me["R"]), dict(me["added"]), ())
             Xa = np.array(X, int)
             if not len(Xa):
                 return
@@ -2265,27 +2272,28 @@ def stream_season(season, leagues=range(3), policies=STREAMS, adds=4, pos=False,
             spec, Kd = me["spec"], K[d]
             metric = spec.get("metric", "cats")
             metric = "games" if metric == "mix" and d < 3 else "cats" if metric == "mix" else metric
-            restB = sum(E[e][starts(day(op["R"], e, Kd))].sum(0) for e in range(d, 7))
+            restB = sum(E[e][starts(day(op["R"], e, Kd))].sum(0) for e in range(d, N))
             A0, B0 = (me["Ae"], op["Ae"]) if spec.get("blind") else (me["A"], op["A"])
             if "search" in spec:
                 return search(me, d, X, restB, A0, B0, Kd, *spec["search"], spec.get("pool", model.League.TIMED))
             held_y, held_x = set(), set()
             while True:
-                kept = d < spec.get("keep", 0) and not newly[d] & set(me["R"])  # the last add waits for news
+                # the last add (hold: that many) waits until day keep, or (not strict) till one of yours is newly out
+                kept = spec.get("hold", 1) * (d < spec.get("keep", 0) and (spec.get("strict", False) or not newly[d] & set(me["R"])))
                 Xa = np.array([k for k in X if k not in held_x], int)
                 if me["left"] - kept - len(held_y) <= 0 or not len(Xa):
                     break
-                G = {e: day(me["R"], e, Kd) for e in range(d, 7)}
-                restA = sum(E[e][starts(G[e])].sum(0) for e in range(d, 7))
+                G = {e: day(me["R"], e, Kd) for e in range(d, N)}
+                restA = sum(E[e][starts(G[e])].sum(0) for e in range(d, N))
                 if metric in ("cats", "weak"):
                     p0 = model.cat_probs(restA, restB, CATS, A0, B0)
                     base_, behind = p0.sum(), p0 < 0.5
                 best = (0.0, None)
                 for y in sorted(me["cheap"] - held_y):
                     s0 = max(d, me["added"].get(y, -1) + 1)  # a streamer goes from the day after his add
-                    if s0 > (6 if spec.get("timed") else d):
+                    if s0 > (N - 1 if spec.get("timed") else d):
                         continue
-                    parts = [delta(G[e], y, Xa, Kd, e) for e in range(s0, 7)]
+                    parts = [delta(G[e], y, Xa, Kd, e) for e in range(s0, N)]
                     cE, cg = np.cumsum([q[0] for q in parts[::-1]], 0)[::-1], np.cumsum([q[1] for q in parts[::-1]], 0)[::-1]
                     for j in range(len(parts) if spec.get("timed") else 1):  # j: start day s0 + j
                         if spec.get("spent") and Kd[s0 + j:, y].any():
@@ -2310,7 +2318,7 @@ def stream_season(season, leagues=range(3), policies=STREAMS, adds=4, pos=False,
 
         def run(R, O, pol, X):
             sides = [side(R, pol), side(O, opp)]
-            for d in range(7):
+            for d in range(N):
                 for i in (1, 0):  # the opponent's moves first, then yours
                     if sides[i]["left"] and d >= sides[i]["spec"].get("from", 0):
                         stream(sides[i], sides[1 - i], d, X)
@@ -2328,7 +2336,7 @@ def stream_season(season, leagues=range(3), policies=STREAMS, adds=4, pos=False,
             fa0 = [k for k in fa if k not in rostered]
             for a, b in round_robin()[w % (TEAMS - 1)]:
                 for me, them in ((a, b), (b, a)):
-                    S = [[starts(day(drafts[l][t], e, K[0])) for e in range(7)] for t in (me, them)]
+                    S = [[starts(day(drafts[l][t], e, K[0])) for e in range(N)] for t in (me, them)]
                     proj = float(model.cat_probs(*(sum(E[e][x].sum(0) for e, x in enumerate(s)) for s in S), CATS).sum())
                     for pol in policies:
                         rows.append((season, w, l, me, pol, proj, *run(drafts[l][me], drafts[l][them], pol, list(fa0))))
@@ -2347,9 +2355,13 @@ STREAM_RUNS = {  # python backtest.py stream [base] [pos] [opp] [held] [beam] [a
     "beam": [{"policies": ("none", "target", "planner", "seq", "seq-all", "seq8", "beam"), "ref": "planner",
               "title": "the whole week planned each morning"}],
     "adds": [{"policies": ("none", "planner-1", "planner-2", "planner-3", "planner", "planner-6", "spent"),
-              "ref": "planner", "title": "adds a week, and drops only once their games are done"}]}
-COLS = ["season", "week", "league", "team", "policy", "proj", "cats", "won", "adds", "played", *DOW, *model.CATS, "plan",
-        "opp adds", "exp"]
+              "ref": "planner", "title": "adds a week, and drops only once their games are done"}],
+    "two": [{"policies": ("none", "target", "planner", "keep1-wk2", "keep1-wk2-news", "keep2-wk2", "keep2-wk2-news",
+                          "keep2-thu2-news", "keep1-sun2-news"), "span": 2, "news": True, "ref": "planner",
+             "title": "14-day matchups (2 NBA weeks) on 4 adds, with news"}]}
+COLS = lambda span=1: ["season", "week", "league", "team", "policy", "proj", "cats", "won", "adds", "played",
+                        *(DOW[i % 7] + ("" if i < 7 else str(i // 7 + 1)) for i in range(7 * span)), *model.CATS, "plan",
+                        "opp adds", "exp"]
 
 
 def stream(seasons=("2022-23", "2023-24", "2024-25", "2025-26"), leagues=5, ref="target", title="the opponent never streams", **kw):
@@ -2363,7 +2375,7 @@ def stream(seasons=("2022-23", "2023-24", "2024-25", "2025-26"), leagues=5, ref=
     tasks = [(s, range(leagues)[i::parts]) for s in seasons for i in range(parts)]
     with ProcessPoolExecutor(min(len(tasks), os.cpu_count() or 4)) as ex:
         rows = [r for rs in ex.map(functools.partial(stream_season, **kw), *zip(*tasks)) for r in rs]
-    return report_stream(pd.DataFrame(rows, columns=COLS), ref, title)
+    return report_stream(pd.DataFrame(rows, columns=COLS(kw.get("span", 1))), ref, title)
 
 
 def report_stream(d, ref="target", title="the opponent never streams"):
@@ -2382,7 +2394,7 @@ def report_stream(d, ref="target", title="the opponent never streams"):
                             "opp adds": d[d.policy == p]["opp adds"].mean()} for p in C.columns}).T
     print(tab.dropna(axis=1, how="all").round(3).to_string())
     print("\nadds by weekday, per team-week:")
-    print(d.groupby("policy")[list(DOW)].mean().round(2).to_string())
+    print(d.groupby("policy")[[c for c in d.columns if c[:3] in DOW]].mean().round(2).to_string())
     print("\ncategory won % by policy:")
     print((100 * d.groupby("policy")[model.CATS].mean()).round(1).to_string())
     pr = d[d.policy == "none"].set_index(k).proj.reindex(C.index)
