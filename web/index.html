@@ -689,6 +689,10 @@ async function loadState() {
 // ---------- formatting ----------
 const isPoints = () => S.state?.mode === "points";
 const oneWin = () => S.state?.scoring === "one_win";
+// Dec 14: a stream's or lineup's gain is your share of this week's categories (or your chance to win, one-win), not the
+// "87% to win" over it: say which, and give the plan's chance to win before → after (its path's win, from /api/week)
+const wkGain = () => oneWin() ? "to win this week" : "on this week's categories";
+const planWin = w => { const p = (w.paths || []).find(x => x.pick); return p && !oneWin() ? `, ${w.win.toFixed(1)}% → ${p.win.toFixed(1)}% to win` : ""; };
 // 9-cat's headline number: share of categories won (categories leagues, where each one counts in the standings) or the chance to win the week
 const WIN = () => oneWin() ? { h: "Win odds", of: "weekly win odds", def: "chance to win a typical week vs the league" }
   : { h: "Win %", of: "win %", def: "share of categories you'd win in a typical week vs the league, the way the standings count them" };
@@ -1369,10 +1373,10 @@ function addPlan(w) {
   const head = `<div class="panel-h"><div><h2>Add plan</h2><p>${A ? `${A.left} of ${A.max} adds left, reset ${esc(dayName(A.resets))}. ` : ""}Who to stream and on which day.</p></div><button class="btn" data-go="pickups/streams">All streams</button></div>`;
   if (none) return `<div class="panel" id="add-plan">${head}<div class="panel-b small">No adds left this week${A.claims ? `: your pending ${A.claims > 1 ? "claims hold" : "claim holds"} the last` : ""}. They reset ${esc(dayName(A.resets))}.
     ${A.claims ? `<button class="btn" data-act="claims-toggle" style="margin-left:6px">Show streams without the claim</button>` : ""}</div></div>`;
-  const rows = m.map(x => `<li><span class="when">${day(x.day)}</span><span>Add <b>${nameBtn(x.add)}</b>${claimTag(w, x)} ${into(x, nameBtn)}: <span class="${tone(x.gain)}">${delta(x.gain, "win%")}</span> this week${x.games != null ? `, ${plural(x.games, "start")}` : ""}${x.end ? `, until ${esc(dayName(x.end))}` : ""}.</span>${skipBtn(x.add)}</li>`).join("");
+  const rows = m.map(x => `<li><span class="when">${day(x.day)}</span><span>Add <b>${nameBtn(x.add)}</b>${claimTag(w, x)} ${into(x, nameBtn)}: <span class="${tone(x.gain)}">${delta(x.gain, "win%")}</span> ${wkGain()}${x.games != null ? `, ${plural(x.games, "start")}` : ""}${x.end ? `, until ${esc(dayName(x.end))}` : ""}.</span>${skipBtn(x.add)}</li>`).join("");
   const alt = x => `<li><span class="when">${x.adds ? plural(x.adds, "add") : "No adds"}</span><span>${x.moves.length ? x.moves.map(v => `${day(v.day)}: ${nameBtn(v.add)} ${into(v, nameBtn)}`).join("; ") : "Keep the adds"} · <span style="color:${oddsInk(x.win / 100)}">${x.win.toFixed(1)}%</span> to win</span><button class="btn" data-act="path-use" data-key="${esc(x.key)}">Use this</button></li>`;
   const others = (w.paths || []).filter(x => x.key && !x.pick).slice(0, 2);
-  const sum = m.length ? `Together <span class="${tone(P.gain)}">${delta(P.gain, "win%")}</span> this week${P.cats ? `: ${gives(P.cats)}` : ""}.` : "No stream raises your odds this week.";
+  const sum = m.length ? `Together <span class="${tone(P.gain)}">${delta(P.gain, "win%")}</span> ${wkGain()}${planWin(w)}${P.cats ? `: ${gives(P.cats)}` : ""}.` : "No stream raises your odds this week.";
   const news = P?.news?.kept ? ` Keeps your last add for late news: if one of your players is ruled out later, an add then is worth <span class="pos">${delta(P.news.worth, "win%")}</span> on average.` : "";
   return `<div class="panel" id="add-plan">${head}${rows ? `<ul class="mu-list">${rows}</ul>` : ""}
     <div class="panel-b small" style="border-top:1px solid var(--line-soft)">${w.chosen ? `<b>Your pick.</b> ` : ""}${sum}${news}${w.chosen ? ` <button class="btn" data-act="path-use" data-key="" style="margin-left:6px">Undo</button>` : ""}</div>
@@ -1430,7 +1434,7 @@ function doNow(w) {
     p.kind === "drop" ? `<button class="btn" data-act="drops-go">Who to drop</button>` : p.kind === "lineup" ? lineup : p.kind === "data" ? go("AI GM", "gm") : go("My team", "season/team")));
   (w.plan?.moves || []).forEach(m => add(m.day === today || m.submit_by === today ? 3 : 2,
     m.submit_by ? `Claim by ${m.submit_by === today ? "today" : esc(dayName(m.submit_by))}` : m.day === today ? tipAt : esc(dayName(m.day)),
-    `Add <b>${nameBtn(m.add)}</b> ${into(m, nameBtn)}: <span class="${tone(m.gain)}">${delta(m.gain, "win%")}</span> this week (the add plan).`, go("Add plan", "matchup/add-plan")));
+    `Add <b>${nameBtn(m.add)}</b> ${into(m, nameBtn)}: <span class="${tone(m.gain)}">${delta(m.gain, "win%")}</span> ${wkGain()} (the add plan).`, go("Add plan", "matchup/add-plan")));
   const B = w.add_by;
   if (B && (!A || A.left)) add(B.day <= today ? 3 : 2, B.day < today ? "Now" : B.day === today ? "Today" : esc(dayName(B.day)), `Make your adds by then: once ${esc(B.player)} plays, his tag drops and Yahoo blocks adds until he's moved.`, go("Add plan", "matchup/add-plan"));
   (st.check?.notes || []).forEach(n => add(2, "This week", `${esc(n.text)}${n.fix ? ` <span class="muted">${esc(n.fix)}</span>` : ""}`, go("My team", "season/team")));
@@ -1467,8 +1471,8 @@ function lineupPanel(w) {
   const changed = X.days.some(x => x.in.length || x.out.length), gl = and(goal.map(lab));
   const sum = W.streamBusy ? `<span class="muted">Testing lineups for ${gl || "every category"}…</span>`
     : X.goal ? `Playing for ${gl} only: ${X.goal_gain > 0 ? `<span class="pos">${delta(X.goal_gain, "win%")}</span> on ${goal.length > 1 ? "their average odds" : "its odds"}` : "nothing you can change helps it"}.
-        ${changed ? `Against your best per-game lineups that's <span class="${tone(X.gain)}">${delta(X.gain, "win%")}</span> this week overall${moved ? `: ${moved}` : ""}.` : ""}`
-    : changed ? `Against starting your best per-game values: <span class="${tone(X.gain)}">${delta(X.gain, "win%")}</span> this week${moved ? `. Odds: ${moved}` : ""}.`
+        ${changed ? `Against your best per-game lineups that's <span class="${tone(X.gain)}">${delta(X.gain, "win%")}</span> ${wkGain()} overall${moved ? `: ${moved}` : ""}.` : ""}`
+    : changed ? `Against starting your best per-game values: <span class="${tone(X.gain)}">${delta(X.gain, "win%")}</span> ${wkGain()}${moved ? `. Odds: ${moved}` : ""}.`
     : `Same as starting your best per-game values: no sit, start or swap raises your odds against ${esc(w.opponent)}.`;
   const change = x => { const swap = x.out.filter(n => !x.bench.includes(n));
     return cap([x.in.length && `start <b>${and(x.in.map(esc))}</b>${swap.length ? ` over ${and(swap.map(esc))}` : ""}`,
@@ -1610,7 +1614,7 @@ function streamPlan(w) {
   return `<div class="panel-b small" style="border-bottom:1px solid var(--line-soft)">${left}${A ? `The best way to spend ${A.left > 1 ? "them" : "it"}` : "The best streams in a row (no weekly add limit)"}, each on top of the one before. A later one can replace an earlier streamer once his games are used.</div>
     <div class="tw" style="border-bottom:1px solid var(--line-soft)"><table><thead><tr><th>Day</th><th>Add</th><th>Drop</th><th class="n" title="${oneWin() ? "Change in your chance to win this week" : "Change in your share of this week's categories"}, on top of the moves above">This week</th><th title="The categories whose odds this move changes most, on top of the moves above">Gives</th>${m[0].games != null ? `<th class="n" title="Games he starts for you this week">Starts</th>` : ""}<th></th></tr></thead><tbody>
     ${m.map(x => `<tr><td>${x.day === w.today ? "Today" : esc(dayName(x.day))}</td><td class="pname">${nameBtn(x.add)}${x.end ? `<span class="tag" title="Cut after this day, when your player in an IL slot is back">until ${esc(dayName(x.end))}</span>` : ""}${claimTag(w, x)}</td><td>${x.drop ? nameBtn(x.drop) : `<span class="muted">${freed(w)}</span>`}</td><td class="n val ${tone(x.gain)}">${delta(x.gain, "win%")}</td><td class="small">${x.cats ? gives(x.cats) : ""}</td>${x.games != null ? `<td class="n">${x.games}</td>` : ""}<td class="n">${skipBtn(x.add)}</td></tr>`).join("")}</tbody></table></div>
-    <div class="panel-b small muted" style="border-bottom:1px solid var(--line-soft)">Together <span class="pos">${delta(P.gain, "win%")}</span> this week${P.cats ? `: ${gives(P.cats)}` : ""}.${m.some(x => x.then?.length) ? ` ${thenBack(m.find(x => x.then?.length).then)}.` : ""}${hold}${keep}</div>`;
+    <div class="panel-b small muted" style="border-bottom:1px solid var(--line-soft)">Together <span class="pos">${delta(P.gain, "win%")}</span> ${wkGain()}${planWin(w)}${P.cats ? `: ${gives(P.cats)}` : ""}.${m.some(x => x.then?.length) ? ` ${thenBack(m.find(x => x.then?.length).then)}.` : ""}${hold}${keep}</div>`;
 }
 // /api/week's body: the keep and skip lists, Play for (weights or cats), the path picked (Use this), how many adds to use and
 // the deep search (B20), all remembered in this browser
