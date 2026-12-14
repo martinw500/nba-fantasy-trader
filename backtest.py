@@ -1367,18 +1367,20 @@ def returns(seasons=("2022-23", "2023-24", "2024-25", "2025-26")):
     print("6+ missed, games 1-3 back, by season:", by.round(3).to_dict(), "\nmodel.RAMP:", model.RAMP)
 
     lg = model.load()
-    played, x = set(zip(lg.logs.key, lg.logs.GAME_DATE.dt.date.astype(str))), []
+    played, x, first = set(zip(lg.logs.key, lg.logs.GAME_DATE.dt.date.astype(str))), [], {}
     done = lg.logs.GAME_DATE.max().date().isoformat()
     for f in sorted(glob.glob(str(model.DATA / "injuries_2026-*.json"))):
         day = f[-15:-5]
         for name, i in json.loads(open(f, encoding="utf-8").read()).items():
             k, r = lg.find(name, strict=False), i.get("return") or ""
+            first.setdefault((name, r), day)  # Dec 14: the day ESPN first gave this date (how long it has stood)
             if (k not in lg.p.index or r <= day or i.get("status") not in model.RETURN_LATE or model.REST.search(i.get("note", ""))
                     or model.LISTED.search(i.get("note", "")) or lg.p_week.at[k, "MIN"] < 15):
                 continue
             for j, gd in enumerate([gd for gd in lg.sched.get(lg.nba.get(k), ()) if r <= gd <= done][:4], 1):
-                x.append((name, day, i["status"], j, (k, gd) in played, float(lg.rate[k])))
-    x = pd.DataFrame(x, columns=["player", "feed", "status", "j", "played", "rate"])
+                x.append((name, day, i["status"], j, (k, gd) in played, float(lg.rate[k]),
+                          (pd.Timestamp(day) - pd.Timestamp(first[(name, r)])).days, r))
+    x = pd.DataFrame(x, columns=["player", "feed", "status", "j", "played", "rate", "age", "ret"])
 
     def fit(y):
         qs = np.linspace(0.05, 0.95, 91)
@@ -1394,6 +1396,15 @@ def returns(seasons=("2022-23", "2023-24", "2024-25", "2025-26")):
         boot = [fit(pd.concat([y[y.player == p] for p in rng.choice(ps, len(ps))])) for _ in range(100)]
         print(f"RETURN_LATE[{s}] fit {fit(y):.2f} (90% over players {np.quantile(boot, 0.05):.2f}-{np.quantile(boot, 0.95):.2f}), "
               f"model {model.RETURN_LATE[s]}")
+    # Dec 14 (Martin on Edwards' 7-week-old Dec 21): does a date that has stood a while run later? Each date's last
+    # feed before it, by how long it had stood then (14 players with 14+ days on Dec 14: too few to ship a split)
+    y = x[x.status == "O"].sort_values("feed").groupby(["player", "ret", "j"]).last().reset_index()
+    for lab, z in (("stood < 14 days", y[y.age < 14]), ("stood 14+ days", y[y.age >= 14])):
+        if len(z):
+            ps = z.player.unique()
+            boot = [fit(pd.concat([z[z.player == p] for p in rng.choice(ps, len(ps))])) for _ in range(200)]
+            print(f"O dates {lab}: {len(ps)} players, played by game {z.groupby('j').played.mean().round(2).to_dict()}, "
+                  f"q {fit(z):.2f} (90% {np.quantile(boot, 0.05):.2f}-{np.quantile(boot, 0.95):.2f})")
 
 
 def lineups():
@@ -1587,6 +1598,14 @@ def league():
     import yahoo
     snaps = [(f, s) for f in map(str, model.snapshots())
              if (s := yahoo.parse_text(open(f, encoding="utf-8").read())).get("pulled") and s.get("week") and s.get("from")]
+    # Dec 14: the API pulls too (each day's latest, since Nov 23; a day the text snapshots cover keeps the text one):
+    # every one for the week finals (week 6's is filed on a pull: it raised StopIteration), the rest of week only from
+    # those pulled before any game tipped (no `matchup.held`: Nov 26, Dec 9, Dec 14 so far), since a day's latest pull is mostly after tip-off
+    seen = {s["pulled"][:10] for _, s in snaps}
+    pulls = [(f, s) for f in map(str, model.pulls()) if (s := model.read_snap(f)).get("pulled") and s.get("week")
+             and s.get("from") and s["pulled"][:10] not in seen]
+    every = snaps + pulls
+    snaps += [(f, s) for f, s in pulls if not ((s.get("matchup") or {}).get("held") or {}).get("teams")]
     day = lambda d, n: (date.fromisoformat(d) + timedelta(n)).isoformat()
     vec = lambda tot: np.array([float(tot.get(c, 0)) for c in model.RAW])
     names = lambda ps: {p["name"] for p in ps}
@@ -1646,7 +1665,7 @@ def league():
             print(f"  week {w}: no final in data/history.jsonl (python model.py recap writes it)")
             continue
         fin = finals[w]
-        s1 = next(s for f, s in snaps if f.endswith(fin["file"]))
+        s1 = next(s for f, s in every if f.endswith(fin["file"]))
         same = {t: max(s1["teams"], key=lambda u: len(names(ps) & names(s1["teams"][u]))) for t, ps in s0["teams"].items()}
         tot = {t: np.array([x[c] for c in model.RAW]) for t, x in fin["totals"].items()}
         for pr in model.replay(f0).record()["pairs"]:
