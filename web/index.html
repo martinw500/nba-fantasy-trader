@@ -2702,6 +2702,7 @@ function render() {
     <nav class="jump hue" id="jump" style="--h:${R.h}" aria-label="Sections"></nav>`;
   v.innerHTML = head + card + demo + stale + offline + what + moved + body;
   jumpRow();
+  if (S.jumpLater && secEl(S.jumpLater)) jumpTo(S.jumpLater, false);
   v.querySelectorAll(".plist, .deals").forEach((e, i) => { if (keep[i]) e.scrollTop = keep[i]; });
   $("#tip")?.setAttribute("hidden", "");  // its label was just redrawn
   v.querySelectorAll(".tw").forEach(edge);
@@ -2738,17 +2739,20 @@ async function setAim(aim) {
 function setView(h, push = true) {
   const [r, sec] = route(h), same = r === S.view;
   if (!same) S.scroll[S.view] = scrollY;
-  S.view = r; S.card = {};
+  S.view = r; S.card = {}; S.jumpLater = sec || null;
   const hash = "#" + r + (sec ? "/" + sec : "");
   if (push && !same) history.pushState(null, "", hash); else history.replaceState(null, "", hash);
   render(); navInView();
   if (sec) jumpTo(sec, false); else window.scrollTo(0, same ? 0 : S.scroll[r] || 0);
 }
 // a section: a whole view (v-<view>) or a panel's id
+// Dec 14: a link to a section (fresh load, the feature search, a button) holds it while the room's data loads: each
+// render jumps there again (the section drawn late, or panels above it growing) until you scroll, click or type
+["wheel", "touchstart", "keydown", "pointerdown"].forEach(e => addEventListener(e, () => { S.jumpLater = null; }, { capture: true, passive: true }));
 const secEl = k => document.getElementById("v-" + k) || document.getElementById(k);
 function jumpTo(k, smooth = true) {
   const el = secEl(k);
-  if (!el) return toast("That isn't on the page right now");
+  if (!el) { S.jumpLater = k; return $("#view .skel") ? undefined : toast("That isn't on the page right now"); }
   const y = el.getBoundingClientRect().top + scrollY - topH() - ($("#jump:not([hidden])")?.offsetHeight || 0) - 12;
   window.scrollTo({ top: y, behavior: smooth ? SMOOTH : "instant" });
 }
@@ -2773,7 +2777,7 @@ let spyQ = 0;
 addEventListener("scroll", () => { spyQ ||= requestAnimationFrame(() => { spyQ = 0; spy(); }); }, { passive: true });
 // phones: the nav is a sideways-scrolling tab row, so bring the current tab into it
 function navInView() { const n = $(".nav[aria-current]"), sd = $(".side"); if (n && sd.scrollWidth > sd.clientWidth) sd.scrollLeft = n.offsetLeft - 8; }
-addEventListener("hashchange", () => { const h = location.hash.slice(1), [r, sec] = route(h); if (r !== S.view) setView(h, false); else if (sec) { if (!secEl(sec)) render(); jumpTo(sec); } });  // a section not drawn yet (Pickups' other side) needs a render first
+addEventListener("hashchange", () => { const h = location.hash.slice(1), [r, sec] = route(h); if (r !== S.view) setView(h, false); else if (sec) { S.jumpLater = sec; if (!secEl(sec)) render(); jumpTo(sec); } });  // a section not drawn yet (Pickups' other side) needs a render first
 
 // Q33: a trend line's crosshair snaps to the nearest snapshot and its value reads out beside it
 document.addEventListener("pointermove", e => {
@@ -3124,7 +3128,7 @@ render(); navInView();
 if (inRoom("compare") && link.has("players")) setCompare(link.get("players").split(",").filter(Boolean));
 loadState().then(() => {
   const sec0 = route(hashView)[1];
-  if (S.state && sec0) jumpTo(sec0, false);
+  if (S.state && sec0) { S.jumpLater = sec0; jumpTo(sec0, false); }
   if (S.state && inRoom("waivers") && (link.has("add") || link.has("drop"))) { Object.assign(S.move, { add: link.get("add"), drop: link.get("drop") || "", day: link.get("day") || "" }); return evalMove(); }
   if (!S.state || !inRoom("trades") || !(link.has("give") || link.has("get"))) return;
   const names = k => (link.get(k) || "").split(",").filter(Boolean);
