@@ -27,7 +27,8 @@ shared factor's load (M9: fits WEEK_LOAD), 2022-23 to 2025-26, both modes.
 python backtest.py volatility: each player's own game-to-game variance / mean, whether it repeats and whether This
 week's odds get better with it, 2022-23 to 2025-26 (M32, Nov 26: they don't; DISPERSION stays league-wide).
 python backtest.py jumps: every API pull, each player's expected minutes in each game this week from one pull to the next;
-a big change with no news, or a ramp that skips, is a bug (Dec 14; ~30 s).
+a big change with no news, or a ramp that skips, is a bug (Dec 14; ~5 s). G2 (Dec 14): then each player's season value and
+market price and each team's standings, playoff and title odds the same way (season_jumps(), SEASON_CUT / SEASON_CEIL).
 python backtest.py guard: rosters + jumps, exit 1 on any problem (hooks/pre-commit runs it with test_model.py).
 python backtest.py rosters: every API snapshot, as pulled and with what-ifs, This week's plan and the roster check held
 to Yahoo's roster rules (Dec 14; ~45 s).
@@ -3314,6 +3315,7 @@ def _jump_day(p):
     """jumps(): one pull's view of every player with a 10+ minute line: {player: (next game, expected minutes in it,
     its parts, his news, his team, his teammates' news, games played)}."""
     import contextlib, io
+    from datetime import date, timedelta
     with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
         L = model.replay(p)
     news = lambda k: (L.meta.get(k, {}).get("status", ""), (L.inj.get(k) or {}).get("status"), (L.inj.get(k) or {}).get("return"),
@@ -3330,7 +3332,25 @@ def _jump_day(p):
             ramp, plays = L._ramp.get((k, d), 1.0), L._plays(k, d)
             out[k, d] = (d, base * ramp * plays, (round(base, 1), round(ramp, 2), round(plays, 2)), news(k), L.nba.get(k),
                          mates, int(gp.get(k, 0)), L.today, L.week_end)
-    return out
+    # G2 (Dec 14): the season's numbers on the same pull. Each player in the market's top 300 or on a roster: his season
+    # value (value(), the cards' and trades' per-game z), his market price (League.market) and what can move them: his
+    # news, team, teammates' news, games, owner (on waivers the pickup line counts), the pickup line's window, his ESPN
+    # and FantasyPros rows, Yahoo's ranks. FantasyPros' copy as replay() picks it (L doesn't keep it)
+    v, mk, owner = L.value(), L.market, {k: t for t, ks in L.rosters.items() for k in ks}
+    fs = [x for x in model.DATA.glob("fp_ros_20??-??-??.json")
+          if (date.fromisoformat(L.today) - timedelta(model.FP_STALE)).isoformat() <= x.name[-15:-5] <= L.today]
+    fp = model.fp_line(json.loads(max(fs).read_text(encoding="utf-8")).get("players") or {}, L.p) if fs else pd.DataFrame()
+    row = lambda df, k: tuple(df.loc[k, model.RAW].round(2)) if k in df.index else None
+    pl = {k: (float(v[k]), float(mk.at[k, "value"]), int(mk.at[k, "rank"]), news(k), L.nba.get(k),
+              tuple(sorted((j, news(j)) for j in team.get(L.nba.get(k), ()) if j != k and float(L.p_week.at[j, "MIN"]) >= 20)),
+              int(gp.get(k, 0)), owner.get(k), L.pick_min.get(k), str(L.espn.get(L.p.at[k, "PLAYER_NAME"])), row(fp, k),
+              tuple((L.meta.get(k, {}).get("rank") or {}).values()))
+          for k in set(mk.index[mk["rank"] <= 300]) | set(owner) if k in v.index}
+    st, po = L.standings(), L.playoffs or {"teams": {}}
+    live = L._so_far()
+    tm = {t: (st[t]["win"], po["teams"].get(t, {}).get("playoffs"), po["teams"].get(t, {}).get("title"), frozenset(ks),
+              tuple(L.snap.get("records", {}).get(t, {}).values()), str(live.get(t))) for t, ks in L.rosters.items()}
+    return out, {"pl": pl, "tm": tm, "today": L.today, "week_end": L.week_end}
 
 
 def jumps(cut=4.0):
@@ -3348,7 +3368,7 @@ def jumps(cut=4.0):
     from pathlib import Path
     files = sorted(Path("snapshots").glob("yahoo-*.json"))
     with ProcessPoolExecutor(min(len(files), os.cpu_count() or 4)) as ex:
-        days = list(ex.map(_jump_day, files))
+        days, seas = zip(*ex.map(_jump_day, files))
     rows = []
     for f0, a, f1, b in zip(files, days, files[1:], days[1:]):
         for k in a.keys() & b.keys():
@@ -3373,6 +3393,61 @@ def jumps(cut=4.0):
             print(f"  {r[0]} {r[1]:32s} {r[2]:5} -> {r[3]:5} min   (line, ramp, plays) {r[4]} -> {r[5]}")
     bad = len(by.get("UNEXPLAINED", ())) + len(by.get("RAMP SKIP", ()))
     print(f"\n{bad} to look at (UNEXPLAINED + RAMP SKIP)")
+    return bad + season_jumps(files, seas)
+
+
+# G2 (Dec 14): season jumps' cutoffs, from the 22 pulls Nov 23-Dec 14. A change of CUT+ needs a cause; past CEIL it
+# needs a strong one (a player's own news, team or owner; a team's own roster or a new week), whatever else moved.
+# Seen: with every cause counted the biggest value change left was 0.14 (the z pool drifting), the biggest market one
+# 4.9 (rank 9 -> 7, others re-ranked around him); weak causes alone (games, teammates, projections, Yahoo's ranks)
+# moved value 1.85 at most (a free agent's game on the pickup line) and the market 16.7 (McDaniels on Yahoo's Cur rank);
+# with no roster move or new week, standings 1.5, playoffs 7.0, title 2.6 points (a day's games in the live week)
+SEASON_CUT = {"value": 0.5, "market": 6.0, "standings": 1.0, "playoffs": 4.0, "title": 2.0}
+SEASON_CEIL = {"value": 2.5, "market": 25.0, "standings": 2.5, "playoffs": 10.0, "title": 5.0}
+
+
+def season_jumps(files, seas):
+    """G2 (Dec 14): jumps() for the season's numbers, on the same replays (_jump_day()'s second half): each player's
+    season value (value(), z a game) and market price (League.market, 100 for #1), each team's standings win %, playoff
+    and title odds, from one pull to the next. A change of SEASON_CUT+ is tagged by cause: for a player his news, team,
+    teammates' news, a game, owner (on waivers his line has the pickup term), the pickup line's 14-day window, his ESPN or
+    FantasyPros row, Yahoo's ranks (market only); for a team its roster (adds, drops, trades), a new week (its record),
+    other teams' rosters, its players' news or games, the live week's totals. None: UNEXPLAINED. Past SEASON_CEIL with
+    no strong cause (a player's news, team or owner; a team's roster or a new week): TOO BIG, like RAMP SKIP (games,
+    teammates and projections move a line a little a day, never that much). -> the count of both."""
+    rows = []
+    for f1, a, b in zip(files[1:], seas, seas[1:]):
+        for k in a["pl"].keys() & b["pl"].keys():
+            x, y = a["pl"][k], b["pl"][k]
+            why = {w for w, c in (("his news", x[3] != y[3]), ("team", x[4] != y[4]), ("teammates' news", x[5] != y[5]),
+                                  ("played", y[6] > x[6]), ("owner", x[7] != y[7]), ("pickup window", x[8] != y[8]),
+                                  ("ESPN", x[9] != y[9]), ("FantasyPros", x[10] != y[10]), ("Yahoo rank", x[11] != y[11])) if c}
+            for i, what, ok in ((0, "value", why - {"Yahoo rank"}), (1, "market", why & {"his news", "team", "played", "ESPN", "Yahoo rank"})):
+                rows.append((f1.stem[-10:], f"{k} {what}", x[i], y[i], ok, ok & {"his news", "team", "owner"}, what))
+        moved = {t for t in a["tm"] if t in b["tm"] and a["tm"][t][3] != b["tm"][t][3]}
+        for t in a["tm"].keys() & b["tm"].keys():
+            x, y = a["tm"][t], b["tm"][t]
+            ks = [k for k in x[3] & y[3] if k in a["pl"] and k in b["pl"]]
+            why = {w for w, c in (("roster", t in moved), ("new week", x[4] != y[4] or a["week_end"] != b["week_end"]),
+                                  ("other rosters", bool(moved - {t})), ("its players' news", any(a["pl"][k][3] != b["pl"][k][3] for k in ks)),
+                                  ("its players' games", any(b["pl"][k][6] > a["pl"][k][6] for k in ks)),
+                                  ("live week", any(a["tm"][u][5] != b["tm"][u][5] for u in a["tm"].keys() & b["tm"].keys()))) if c}
+            for i, what in ((0, "standings"), (1, "playoffs"), (2, "title")):
+                if x[i] is not None and y[i] is not None:
+                    rows.append((f1.stem[-10:], f"{t} {what}", 100 * x[i], 100 * y[i], why - ({"live week"} if i == 0 else set()),
+                                 why & {"roster", "new week"}, what))
+    rows = [r for r in rows if abs(r[3] - r[2]) >= SEASON_CUT[r[6]]]
+    by = {}
+    for r in rows:
+        cause = ("UNEXPLAINED" if not r[4] else "TOO BIG" if not r[5] and abs(r[3] - r[2]) >= SEASON_CEIL[r[6]] else r[6])
+        by.setdefault(cause, []).append(r)
+    print(f"\nSeason: {len(rows)} changes past {', '.join(f'{w} {c:g}' for w, c in SEASON_CUT.items())} (points; value in z a game)")
+    for cause, rs in sorted(by.items(), key=lambda x: (x[0] not in ("UNEXPLAINED", "TOO BIG"), x[0])):
+        print(f"\n{cause}: {len(rs)}")
+        for r in sorted(rs, key=lambda r: -abs(r[3] - r[2]))[:None if cause in ("UNEXPLAINED", "TOO BIG") else 5]:
+            print(f"  {r[0]} {r[1]:40s} {r[2]:7.2f} -> {r[3]:7.2f}   {', '.join(sorted(r[4])) or 'no news'}")
+    bad = len(by.get("UNEXPLAINED", ())) + len(by.get("TOO BIG", ()))
+    print(f"\n{bad} to look at (season: UNEXPLAINED + TOO BIG)")
     return bad
 
 
