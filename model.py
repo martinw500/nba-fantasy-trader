@@ -5185,7 +5185,10 @@ class League:
                 nm["cats"] = cats(prev, odds(self.week_vec(*self._plan_side({"moves": [*ms, nm], **act}, punt))))
         if _on:
             return {"plan": plan, "paths": paths}
-        call = lambda c, x: "punt" if c in punt else "safe" if x >= 1 - WEAK else "lost" if x <= WEAK else "chase"
+        # Martin, Dec 14: "chase" lit 7 of 9; now only the 2 in-between categories nearest 50% (the most movable), the rest "close"
+        band = sorted((abs(float(x) - 0.5), c) for c, x in zip(self.cats, p) if c not in punt and WEAK < x < 1 - WEAK)
+        top = {c for _, c in band[:2]}
+        call = lambda c, x: "punt" if c in punt else "safe" if x >= 1 - WEAK else "lost" if x <= WEAK else "chase" if c in top else "close"
         stuck, pairs = self._stuck(), {}  # who each one stuck in an IL slot is counted in for (Q29)
         if stuck:
             self._week_roster(me, punt, pairs)

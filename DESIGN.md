@@ -170,8 +170,8 @@ Each room sets `--h` and gets three steps from one ramp: `room` (icon stroke), `
 - **pos / neg**: fill colors for z-score cells, mixed with transparency up to 50% by magnitude (`|z| / 2.5`).
 - **pos-ink / neg-ink**: the text versions of the same hues for signed numbers (`+1.20`, `-0.85`). `pos` / `neg` are fills only (2.9:1 as text): odds as coloured text go through `oddsInk()` (pos-ink / neg-ink / muted), dots and bars through `oddsColor()`.
 - **warn-soft / warn-ink**: data-source notices (demo data, a stale snapshot).
-- **warn** (amber fill): the one category worth chasing (its Call tag solid amber, its row at 12%), Do now's this-week rows (12%), and the middle of the odds scale on bars. Text on it is dark amber, never white.
-- **Odds bars** (Q39b2): category odds draw as a 72px, 6px-high bar on `line-soft`, filled to the odds in pos (≥60), warn (between) or neg (≤40), the percent beside it in pos-ink / neg-ink / muted. The match's win odds (stat-lg) and each day's "to win after it" use the same inks. Over 99 shows ">99", under 1 "<1".
+- **warn** (amber fill): the one or two categories worth chasing (the in-between ones nearest 50%, Dec 14; the rest of the middle are "Close", plain tag) (its Call tag solid amber, its row at 12%), Do now's this-week rows (12%), and the middle of the odds scale on bars. Text on it is dark amber, never white.
+- **Odds bars** (Q39b2): category odds draw as a 72px, 6px-high bar on `line-soft`, filled to the odds in pos (≥65), warn (between) or neg (≤35), the same cutoffs as the Ahead / Behind calls (Martin, Dec 14), the percent beside it in pos-ink / neg-ink / muted. The match's win odds (stat-lg) and each day's "to win after it" use the same inks. Over 99 shows ">99", under 1 "<1".
 
 ### Named Rules
 **The Color Has a Job Rule.** Saturated colour appears only where it encodes a number's sign and size, a primary action, how urgent something is (Do now), what's switched on (What this counts), or which room you're in (the room hue). Never as decoration.
