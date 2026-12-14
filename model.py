@@ -2211,7 +2211,9 @@ class League:
                 continue
             t, done = self.nba.get(k), 0
             missed = sum(d > last[k] for d in team.get(t, ())) if k in last else 10 ** 9
-            missed += sum(self.today <= d < days[0] for d in self.sched.get(t, ()))
+            # not tonight's game once it has tipped (Dec 14, backtest.py jumps: on every pull after tip-off it read as missed,
+            # so everyone whose team played tonight ran at RAMP's 0.96 / 0.98 for his next two games)
+            missed += sum(self.today <= d < days[0] and not (d == self.today and self._locked(k)) for d in self.sched.get(t, ()))
             if not missed and k in last:  # Dec 14 (Martin on Tobias Harris, 15 min in his first game back): already
                 ds = team.get(t, [])  # back, he's `done` games into his ramp, after the games he missed before them
                 done = next((i for i, d in enumerate(reversed(ds)) if d not in seen[k]), len(ds))
