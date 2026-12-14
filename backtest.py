@@ -26,6 +26,11 @@ python backtest.py corr: how a week's category misses move together, and matchup
 shared factor's load (M9: fits WEEK_LOAD), 2022-23 to 2025-26, both modes.
 python backtest.py volatility: each player's own game-to-game variance / mean, whether it repeats and whether This
 week's odds get better with it, 2022-23 to 2025-26 (M32, Nov 26: they don't; DISPERSION stays league-wide).
+python backtest.py jumps: every API pull, each player's expected minutes in each game this week from one pull to the next;
+a big change with no news, or a ramp that skips, is a bug (Dec 14; ~30 s).
+python backtest.py guard: rosters + jumps, exit 1 on any problem (hooks/pre-commit runs it with test_model.py).
+python backtest.py rosters: every API snapshot, as pulled and with what-ifs, This week's plan and the roster check held
+to Yahoo's roster rules (Dec 14; ~45 s).
 python backtest.py lineups: whose games count on a night the snapshot was pulled before tip-off: the guess vs the
 snapshot's lineup, against the next snapshot's totals (B8), and This week's expected starts for that night.
 python backtest.py league: the real league's weeks end to end: each pre-tip snapshot's rest-of-week totals and category
@@ -33,7 +38,7 @@ odds against what the teams banked by the week's last snapshot (Nov 9; rerun as 
 python backtest.py stream: streaming policies (most games, generic value, this week's categories, waiting till
 later in the week, timed) on the same simulated team-weeks with real box scores, 2022-23 to 2025-26 (Nov 22; checked
 Nov 23). Add pos (the real slots), opp (the opponent streams), held (mid-week news, the last add kept for it), beam
-(the whole week's plan searched), adds (adds a week): STREAM_RUNS.
+(the whole week's plan searched), adds (adds a week), two (14-day matchups, Dec 13): STREAM_RUNS.
 python backtest.py habits: each team's lineup and streaming habits from Yahoo's daily lineups (yahoo.lineups()), then
 the opponent's rest of This week with and without them on this league's finished weeks (fits HABIT_K: Y5, Nov 24).
 python backtest.py fill: the real league's missed games on Yahoo's daily lineups, and how many were covered by an IL
@@ -71,8 +76,8 @@ import pandas as pd
 import model
 
 ARGS = [a for a in sys.argv[1:]
-        if a not in ("replay", "teammates", "onoff", "minor", "backups", "usage", "bench", "rookies", "yahoo", "experts", "trend", "rates", "availability", "late", "playoffs", "recency", "gameday", "news", "ahead", "lineups", "corr", "returns", "season", "league", "fill", "stream", "habits", "opponent", "offers", "replacement", "surplus", "fp", "volatility", "pickups",
-                     "base", "pos", "opp", "held", "beam", "adds")]
+        if a not in ("replay", "teammates", "onoff", "minor", "backups", "usage", "bench", "rookies", "yahoo", "experts", "trend", "rates", "availability", "late", "playoffs", "recency", "gameday", "news", "ahead", "lineups", "corr", "returns", "season", "league", "fill", "stream", "habits", "opponent", "offers", "replacement", "surplus", "fp", "volatility", "pickups", "rosters", "jumps", "guard",
+                     "base", "pos", "opp", "held", "beam", "adds", "two")]
 SEASON = ARGS[0] if ARGS else "2025-26"
 PREV, PREV2 = (f"{int(SEASON[:4]) - n}-{int(SEASON[2:4]) - n + 1:02d}" for n in (1, 2))
 LEAGUES, TEAMS, ROSTER = 20, 12, 13
@@ -1365,18 +1370,20 @@ def returns(seasons=("2022-23", "2023-24", "2024-25", "2025-26")):
     print("6+ missed, games 1-3 back, by season:", by.round(3).to_dict(), "\nmodel.RAMP:", model.RAMP)
 
     lg = model.load()
-    played, x = set(zip(lg.logs.key, lg.logs.GAME_DATE.dt.date.astype(str))), []
+    played, x, first = set(zip(lg.logs.key, lg.logs.GAME_DATE.dt.date.astype(str))), [], {}
     done = lg.logs.GAME_DATE.max().date().isoformat()
     for f in sorted(glob.glob(str(model.DATA / "injuries_2026-*.json"))):
         day = f[-15:-5]
         for name, i in json.loads(open(f, encoding="utf-8").read()).items():
             k, r = lg.find(name, strict=False), i.get("return") or ""
+            first.setdefault((name, r), day)  # Dec 14: the day ESPN first gave this date (how long it has stood)
             if (k not in lg.p.index or r <= day or i.get("status") not in model.RETURN_LATE or model.REST.search(i.get("note", ""))
                     or model.LISTED.search(i.get("note", "")) or lg.p_week.at[k, "MIN"] < 15):
                 continue
             for j, gd in enumerate([gd for gd in lg.sched.get(lg.nba.get(k), ()) if r <= gd <= done][:4], 1):
-                x.append((name, day, i["status"], j, (k, gd) in played, float(lg.rate[k])))
-    x = pd.DataFrame(x, columns=["player", "feed", "status", "j", "played", "rate"])
+                x.append((name, day, i["status"], j, (k, gd) in played, float(lg.rate[k]),
+                          (pd.Timestamp(day) - pd.Timestamp(first[(name, r)])).days, r))
+    x = pd.DataFrame(x, columns=["player", "feed", "status", "j", "played", "rate", "age", "ret"])
 
     def fit(y):
         qs = np.linspace(0.05, 0.95, 91)
@@ -1392,6 +1399,15 @@ def returns(seasons=("2022-23", "2023-24", "2024-25", "2025-26")):
         boot = [fit(pd.concat([y[y.player == p] for p in rng.choice(ps, len(ps))])) for _ in range(100)]
         print(f"RETURN_LATE[{s}] fit {fit(y):.2f} (90% over players {np.quantile(boot, 0.05):.2f}-{np.quantile(boot, 0.95):.2f}), "
               f"model {model.RETURN_LATE[s]}")
+    # Dec 14 (Martin on Edwards' 7-week-old Dec 21): does a date that has stood a while run later? Each date's last
+    # feed before it, by how long it had stood then (14 players with 14+ days on Dec 14: too few to ship a split)
+    y = x[x.status == "O"].sort_values("feed").groupby(["player", "ret", "j"]).last().reset_index()
+    for lab, z in (("stood < 14 days", y[y.age < 14]), ("stood 14+ days", y[y.age >= 14])):
+        if len(z):
+            ps = z.player.unique()
+            boot = [fit(pd.concat([z[z.player == p] for p in rng.choice(ps, len(ps))])) for _ in range(200)]
+            print(f"O dates {lab}: {len(ps)} players, played by game {z.groupby('j').played.mean().round(2).to_dict()}, "
+                  f"q {fit(z):.2f} (90% {np.quantile(boot, 0.05):.2f}-{np.quantile(boot, 0.95):.2f})")
 
 
 def lineups():
@@ -1585,6 +1601,14 @@ def league():
     import yahoo
     snaps = [(f, s) for f in map(str, model.snapshots())
              if (s := yahoo.parse_text(open(f, encoding="utf-8").read())).get("pulled") and s.get("week") and s.get("from")]
+    # Dec 14: the API pulls too (each day's latest, since Nov 23; a day the text snapshots cover keeps the text one):
+    # every one for the week finals (week 6's is filed on a pull: it raised StopIteration), the rest of week only from
+    # those pulled before any game tipped (no `matchup.held`: Nov 26, Dec 9, Dec 14 so far), since a day's latest pull is mostly after tip-off
+    seen = {s["pulled"][:10] for _, s in snaps}
+    pulls = [(f, s) for f in map(str, model.pulls()) if (s := model.read_snap(f)).get("pulled") and s.get("week")
+             and s.get("from") and s["pulled"][:10] not in seen]
+    every = snaps + pulls
+    snaps += [(f, s) for f, s in pulls if not ((s.get("matchup") or {}).get("held") or {}).get("teams")]
     day = lambda d, n: (date.fromisoformat(d) + timedelta(n)).isoformat()
     vec = lambda tot: np.array([float(tot.get(c, 0)) for c in model.RAW])
     names = lambda ps: {p["name"] for p in ps}
@@ -1644,7 +1668,7 @@ def league():
             print(f"  week {w}: no final in data/history.jsonl (python model.py recap writes it)")
             continue
         fin = finals[w]
-        s1 = next(s for f, s in snaps if f.endswith(fin["file"]))
+        s1 = next(s for f, s in every if f.endswith(fin["file"]))
         same = {t: max(s1["teams"], key=lambda u: len(names(ps) & names(s1["teams"][u]))) for t, ps in s0["teams"].items()}
         tot = {t: np.array([x[c] for c in model.RAW]) for t, x in fin["totals"].items()}
         for pr in model.replay(f0).record()["pairs"]:
@@ -1993,7 +2017,13 @@ POLICY = {"none": {"adds": 0}, "games": {"metric": "games"}, "value": {"metric":
           "spent": {"timed": True, "spent": True}, "keep-fri": {"timed": True, "keep": 4},
           "keep-sun": {"timed": True, "keep": 6}, "keep": {"timed": True, "keep": 7},
           "seq": {"search": (1, 1)}, "seq-all": {"search": (1, 1), "pool": None}, "seq8": {"search": (8, 1)},
-          "beam": {"search": (8, 8)}}
+          "beam": {"search": (8, 8)},
+          # Dec 13 (Martin: "you made me waste all my adds so early on"): a 14-day matchup on 4 adds (span 2), adds kept
+          # back for the second week (day 7 on) or its Thursday (day 10): strict, or released when one of yours is newly out
+          "keep1-wk2": {"timed": True, "keep": 7, "strict": True}, "keep1-wk2-news": {"timed": True, "keep": 7},
+          "keep2-wk2": {"timed": True, "keep": 7, "hold": 2, "strict": True},
+          "keep2-wk2-news": {"timed": True, "keep": 7, "hold": 2},
+          "keep2-thu2-news": {"timed": True, "keep": 10, "hold": 2}, "keep1-sun2-news": {"timed": True, "keep": 13}}
 SLOTS = ["PG", "SG", "G", "SF", "PF", "F", "C", "C", "Util", "Util"]  # the real league's starters (league.json)
 SLOT_MASK = [sum(1 << model.POS.index(x) for x in model.SLOT_POS.get(s, {s})) for s in SLOTS]  # positions as bits
 POS_OF = [{x for i, x in enumerate(model.POS) if m >> i & 1} for m in range(32)]
@@ -2098,7 +2128,7 @@ def stream_check(trials=400):
                 assert np.allclose(dE[i], E[S].sum(0) - E[S0].sum(0)) and np.isclose(dg[i], p[S].sum() - p[S0].sum()), (G, y, x)
 
 
-def stream_season(season, leagues=range(3), policies=STREAMS, adds=4, pos=False, opp="none", news=False):
+def stream_season(season, leagues=range(3), policies=STREAMS, adds=4, pos=False, opp="none", news=False, span=1):
     """One season of streaming (Nov 22, Martin: "for streamers i wanna target my weakness ... wouldnt it be better to
     get the most possible games but also target later on in the week?"; checked Nov 23). Each week from 2, each matchup
     of the drafted `leagues` (round_robin()), each side in turn streams with up to `adds` adds while the other plays
@@ -2137,15 +2167,16 @@ def stream_season(season, leagues=range(3), policies=STREAMS, adds=4, pos=False,
     g = g.assign(i=g.key.map(idx), d=(g.GAME_DATE - week1).dt.days)
     gdays = g.groupby("i").GAME_DATE.apply(lambda d: np.sort(d.to_numpy()))
     rng, rows = np.random.default_rng(0), []
-    for w in range(2, int(g.week.max())):
+    N = 7 * span  # days in a matchup: span NBA weeks (Dec 13: 2 for the real league's 14-day weeks 7 and 17)
+    for w in range(2, int(g.week.max()) - span + 1, span):
         line, avail = projections(g, base, pre, keys, w)
         mon = week1 + pd.Timedelta(weeks=w)
         last = g[g.week < w].sort_values("GAME_DATE").groupby("key")[T].last()
         team = pd.Series(keys, index=keys).map(last).fillna(pd.Series(keys, index=keys).map(first_team))
         back = guess(sat(g, line, team, w), mon, rng)
-        dates = [mon + pd.Timedelta(days=d) for d in range(7)]
+        dates = [mon + pd.Timedelta(days=d) for d in range(N)]
         out = np.array([[k in back and dt < back[k] for k in keys] for dt in dates])
-        plays = np.array([[dt in days.get(t, ()) for t in team] for dt in dates])  # (7, n): his team plays
+        plays = np.array([[dt in days.get(t, ()) for t in team] for dt in dates])  # (N, n): his team plays
         P = plays & ~out  # plays, as far as Monday knows
         L = line[RAW].to_numpy()
         # his chance to play each day, as This week (M27, M28; team_weeks' schedule mode): a player who played his team's
@@ -2154,17 +2185,17 @@ def stream_season(season, leagues=range(3), policies=STREAMS, adds=4, pos=False,
         lastg, was = past.groupby(T).GAME_DATE.max(), set(zip(past.key, past.GAME_DATE))
         fresh = np.array([(k, lastg.get(team[k])) in was for k in keys])
         b2b = plays & np.array([[dt - pd.Timedelta(days=1) in days.get(t, ()) for t in team] for dt in dates])
-        p = plays * np.where(fresh, model.fresh_plays(avail, np.cumsum(plays, 0), b2b), avail)  # (7, n)
-        E = p[..., None] * L  # (7, n, RAW): expected line each day
-        Y, played = np.zeros((7, n, len(RAW))), np.zeros((7, n), bool)
-        wk = g[g.week == w]
+        p = plays * np.where(fresh, model.fresh_plays(avail, np.cumsum(plays, 0), b2b), avail)  # (N, n)
+        E = p[..., None] * L  # (N, n, RAW): expected line each day
+        Y, played = np.zeros((N, n, len(RAW))), np.zeros((N, n), bool)
+        wk = g[(g.week >= w) & (g.week < w + span)]
         Y[wk.d.to_numpy() - 7 * w, wk.i.to_numpy()] = wk[RAW].to_numpy()
         played[wk.d.to_numpy() - 7 * w, wk.i.to_numpy()] = True
         # K[d][e]: on morning d, does he play day e as far as known; newly[d]: players newly out by then (news)
-        K, newly = np.repeat(P[None], 7, 0), [set() for _ in range(7)]
+        K, newly = np.repeat(P[None], N, 0), [set() for _ in range(N)]
         if news:
             nrng = np.random.default_rng(w)
-            for d in range(1, 7):
+            for d in range(1, N):
                 K[d], newly[d] = K[d - 1], set(newly[d - 1])
                 t = plays[d - 1]
                 K[d][d:, t & played[d - 1]] = plays[d:, t & played[d - 1]]
@@ -2194,7 +2225,7 @@ def stream_season(season, leagues=range(3), policies=STREAMS, adds=4, pos=False,
             spec = POLICY[pol]
             return {"R": list(R), "spec": spec, "cheap": set(sorted(R, key=lambda k: zv[k])[:3]), "added": {},
                     "left": spec.get("adds", adds), "A": np.zeros(len(RAW)), "Ae": np.zeros(len(RAW)), "mine": set(),
-                    "played": 0, "on": np.zeros(7), "plan": np.nan}
+                    "played": 0, "on": np.zeros(N), "plan": np.nan}
 
         def add(me, x, y, d, X):
             me["R"].remove(y), me["R"].append(x), me["cheap"].discard(y), me["cheap"].add(x), X.remove(x), me["mine"].add(x)
@@ -2205,15 +2236,15 @@ def stream_season(season, leagues=range(3), policies=STREAMS, adds=4, pos=False,
             score = lambda rest: model.cat_probs(rest, restB, CATS, A0, B0).sum(-1)
 
             def state(G, alive, added, moves):
-                rest = sum(E[e][starts(G[e])].sum(0) for e in range(d, 7))
+                rest = sum(E[e][starts(G[e])].sum(0) for e in range(d, N))
                 return {"G": G, "alive": alive, "added": added, "moves": moves, "rest": rest, "score": float(score(rest))}
 
             def expand(st, Xa):  # [(scores (start days, len(Xa)), drop, first start day)]
                 out = []
                 for y in sorted(st["alive"] & (me["cheap"] | set(st["added"]))):
                     s0 = max(d, st["added"].get(y, -1) + 1)  # a streamer goes from the day after his add
-                    if s0 < 7:
-                        cE = np.cumsum([delta(st["G"][e], y, Xa, Kd, e)[0] for e in range(6, s0 - 1, -1)], 0)[::-1]
+                    if s0 < N:
+                        cE = np.cumsum([delta(st["G"][e], y, Xa, Kd, e)[0] for e in range(N - 1, s0 - 1, -1)], 0)[::-1]
                         out.append((score(st["rest"] + cE), y, s0))
                 return out
 
@@ -2222,7 +2253,7 @@ def stream_season(season, leagues=range(3), policies=STREAMS, adds=4, pos=False,
                                                          key=lambda k: -zv[k])) for e in st["G"]}
                 return state(G, st["alive"] - {y} | {x}, {**st["added"], x: s}, st["moves"] + ((x, y, s),))
 
-            root = state({e: day(me["R"], e, Kd) for e in range(d, 7)}, set(me["R"]), dict(me["added"]), ())
+            root = state({e: day(me["R"], e, Kd) for e in range(d, N)}, set(me["R"]), dict(me["added"]), ())
             Xa = np.array(X, int)
             if not len(Xa):
                 return
@@ -2265,27 +2296,28 @@ def stream_season(season, leagues=range(3), policies=STREAMS, adds=4, pos=False,
             spec, Kd = me["spec"], K[d]
             metric = spec.get("metric", "cats")
             metric = "games" if metric == "mix" and d < 3 else "cats" if metric == "mix" else metric
-            restB = sum(E[e][starts(day(op["R"], e, Kd))].sum(0) for e in range(d, 7))
+            restB = sum(E[e][starts(day(op["R"], e, Kd))].sum(0) for e in range(d, N))
             A0, B0 = (me["Ae"], op["Ae"]) if spec.get("blind") else (me["A"], op["A"])
             if "search" in spec:
                 return search(me, d, X, restB, A0, B0, Kd, *spec["search"], spec.get("pool", model.League.TIMED))
             held_y, held_x = set(), set()
             while True:
-                kept = d < spec.get("keep", 0) and not newly[d] & set(me["R"])  # the last add waits for news
+                # the last add (hold: that many) waits until day keep, or (not strict) till one of yours is newly out
+                kept = spec.get("hold", 1) * (d < spec.get("keep", 0) and (spec.get("strict", False) or not newly[d] & set(me["R"])))
                 Xa = np.array([k for k in X if k not in held_x], int)
                 if me["left"] - kept - len(held_y) <= 0 or not len(Xa):
                     break
-                G = {e: day(me["R"], e, Kd) for e in range(d, 7)}
-                restA = sum(E[e][starts(G[e])].sum(0) for e in range(d, 7))
+                G = {e: day(me["R"], e, Kd) for e in range(d, N)}
+                restA = sum(E[e][starts(G[e])].sum(0) for e in range(d, N))
                 if metric in ("cats", "weak"):
                     p0 = model.cat_probs(restA, restB, CATS, A0, B0)
                     base_, behind = p0.sum(), p0 < 0.5
                 best = (0.0, None)
                 for y in sorted(me["cheap"] - held_y):
                     s0 = max(d, me["added"].get(y, -1) + 1)  # a streamer goes from the day after his add
-                    if s0 > (6 if spec.get("timed") else d):
+                    if s0 > (N - 1 if spec.get("timed") else d):
                         continue
-                    parts = [delta(G[e], y, Xa, Kd, e) for e in range(s0, 7)]
+                    parts = [delta(G[e], y, Xa, Kd, e) for e in range(s0, N)]
                     cE, cg = np.cumsum([q[0] for q in parts[::-1]], 0)[::-1], np.cumsum([q[1] for q in parts[::-1]], 0)[::-1]
                     for j in range(len(parts) if spec.get("timed") else 1):  # j: start day s0 + j
                         if spec.get("spent") and Kd[s0 + j:, y].any():
@@ -2310,7 +2342,7 @@ def stream_season(season, leagues=range(3), policies=STREAMS, adds=4, pos=False,
 
         def run(R, O, pol, X):
             sides = [side(R, pol), side(O, opp)]
-            for d in range(7):
+            for d in range(N):
                 for i in (1, 0):  # the opponent's moves first, then yours
                     if sides[i]["left"] and d >= sides[i]["spec"].get("from", 0):
                         stream(sides[i], sides[1 - i], d, X)
@@ -2328,7 +2360,7 @@ def stream_season(season, leagues=range(3), policies=STREAMS, adds=4, pos=False,
             fa0 = [k for k in fa if k not in rostered]
             for a, b in round_robin()[w % (TEAMS - 1)]:
                 for me, them in ((a, b), (b, a)):
-                    S = [[starts(day(drafts[l][t], e, K[0])) for e in range(7)] for t in (me, them)]
+                    S = [[starts(day(drafts[l][t], e, K[0])) for e in range(N)] for t in (me, them)]
                     proj = float(model.cat_probs(*(sum(E[e][x].sum(0) for e, x in enumerate(s)) for s in S), CATS).sum())
                     for pol in policies:
                         rows.append((season, w, l, me, pol, proj, *run(drafts[l][me], drafts[l][them], pol, list(fa0))))
@@ -2347,9 +2379,13 @@ STREAM_RUNS = {  # python backtest.py stream [base] [pos] [opp] [held] [beam] [a
     "beam": [{"policies": ("none", "target", "planner", "seq", "seq-all", "seq8", "beam"), "ref": "planner",
               "title": "the whole week planned each morning"}],
     "adds": [{"policies": ("none", "planner-1", "planner-2", "planner-3", "planner", "planner-6", "spent"),
-              "ref": "planner", "title": "adds a week, and drops only once their games are done"}]}
-COLS = ["season", "week", "league", "team", "policy", "proj", "cats", "won", "adds", "played", *DOW, *model.CATS, "plan",
-        "opp adds", "exp"]
+              "ref": "planner", "title": "adds a week, and drops only once their games are done"}],
+    "two": [{"policies": ("none", "target", "planner", "keep1-wk2", "keep1-wk2-news", "keep2-wk2", "keep2-wk2-news",
+                          "keep2-thu2-news", "keep1-sun2-news"), "span": 2, "news": True, "ref": "planner",
+             "title": "14-day matchups (2 NBA weeks) on 4 adds, with news"}]}
+COLS = lambda span=1: ["season", "week", "league", "team", "policy", "proj", "cats", "won", "adds", "played",
+                        *(DOW[i % 7] + ("" if i < 7 else str(i // 7 + 1)) for i in range(7 * span)), *model.CATS, "plan",
+                        "opp adds", "exp"]
 
 
 def stream(seasons=("2022-23", "2023-24", "2024-25", "2025-26"), leagues=5, ref="target", title="the opponent never streams", **kw):
@@ -2363,7 +2399,7 @@ def stream(seasons=("2022-23", "2023-24", "2024-25", "2025-26"), leagues=5, ref=
     tasks = [(s, range(leagues)[i::parts]) for s in seasons for i in range(parts)]
     with ProcessPoolExecutor(min(len(tasks), os.cpu_count() or 4)) as ex:
         rows = [r for rs in ex.map(functools.partial(stream_season, **kw), *zip(*tasks)) for r in rs]
-    return report_stream(pd.DataFrame(rows, columns=COLS), ref, title)
+    return report_stream(pd.DataFrame(rows, columns=COLS(kw.get("span", 1))), ref, title)
 
 
 def report_stream(d, ref="target", title="the opponent never streams"):
@@ -2382,7 +2418,7 @@ def report_stream(d, ref="target", title="the opponent never streams"):
                             "opp adds": d[d.policy == p]["opp adds"].mean()} for p in C.columns}).T
     print(tab.dropna(axis=1, how="all").round(3).to_string())
     print("\nadds by weekday, per team-week:")
-    print(d.groupby("policy")[list(DOW)].mean().round(2).to_string())
+    print(d.groupby("policy")[[c for c in d.columns if c[:3] in DOW]].mean().round(2).to_string())
     print("\ncategory won % by policy:")
     print((100 * d.groupby("policy")[model.CATS].mean()).round(1).to_string())
     pr = d[d.policy == "none"].set_index(k).proj.reindex(C.index)
@@ -3185,9 +3221,171 @@ def pickup_league(H=14):
                   f"  since: {gp[j]:.0f} games, value/game {pg[j]:+5.2f}, total {tot[j]:5.1f}")
 
 
+def _roster_build(p, what=None):
+    """rosters(): model.replay() of snapshot p with what-ifs (replay() builds League without them)."""
+    import contextlib, functools, io
+    orig = model.League
+    model.League = functools.partial(orig, what=what) if what else orig
+    try:
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            return model.replay(p)
+    finally:
+        model.League = orig
+
+
+def _roster_audit(L, label):
+    """rosters(): what's wrong with This week's plan and the roster check on league L, as lines."""
+    import contextlib, io
+    from datetime import date, timedelta
+    bad, me = [], L.me
+    with contextlib.redirect_stdout(io.StringIO()):
+        wk, rc, cks = L.this_week(), L.roster_check(), {c["check"]: c for c in L.checks()}
+    for c in ("roster", "owners", "adds"):
+        if c in cks and not cks[c]["ok"] and not (c == "adds" and "John Ball" in cks[c]["text"]):  # Dec 11: the
+            bad.append(f"check {c}: {cks[c]['text'][:150]}")  # commissioner put Giddey back (Martin: not a bug)
+    lg, plan = L._claimed._leaning(), wk.get("plan") or {}
+    keys, start, until = lg._plan_side(plan) or lg._week_side(me)
+    on = lambda d: [k for k in keys if (start.get(k) or today) <= d and (until.get(k) is None or until[k] >= d)]
+    if len(keys) != len(set(keys)):
+        bad.append(f"twice on the plan's roster: {L.names([k for k in set(keys) if keys.count(k) > 1])}")
+    if x := [k for k in keys if any(k in ks for t, ks in L.rosters.items() if t != me)]:
+        bad.append(f"the plan plays other teams' players: {L.names(x)}")
+    adds = [m for m in plan.get("moves", ()) if m.get("add")]
+    for m in adds:
+        if (k := L.find(m["add"])) not in L.fa and k not in L._claims:
+            bad.append(f"the plan adds {m['add']}, not a free agent")
+        if m.get("drop") and L.find(m["drop"]) not in set(L.rosters[me]) | {L.find(a["add"]) for a in adds}:
+            bad.append(f"the plan drops {m['drop']}, not on the roster")
+    if len(adds) > wk["adds"]["left"]:
+        bad.append(f"the plan makes {len(adds)} adds, {wk['adds']['left']} left")
+    today = max(L.today, wk.get("today", L.today))
+    days = [(date.fromisoformat(today) + timedelta(i)).isoformat()
+            for i in range((date.fromisoformat(L.week_end) - date.fromisoformat(today)).days + 1)]
+    if over := [f"{d}: {len(on(d))} for {L.roster_n} ({', '.join(L.names(on(d)))})" for d in days if len(on(d)) > L.roster_n]:
+        bad.append("too many active: " + " | ".join(over[:2]))
+    if len(lg.il[me]) > L.il_n:
+        bad.append(f"{len(lg.il[me])} parked for {L.il_n} IL slots")
+    kinds, stuck = {p["kind"] for p in rc["problems"]}, L._stuck()
+    if "open" in kinds and (stuck and not L._parkable(len(stuck)) or "drop" in kinds):
+        bad.append(f"an open spot with {L.names(stuck)} stuck in an IL slot or a drop needed")
+    return [f"{label}: {b}" for b in bad]
+
+
+def _roster_run(p):
+    """rosters(): snapshot p as pulled, each of your IL players set healthy, your first healthy active player and
+    the first two set out for the week. -> (problem lines, scenarios run)."""
+    try:
+        L = _roster_build(p)
+    except Exception as e:
+        return [f"{p.name}: replay failed: {type(e).__name__}: {e}"], 0
+    me, out, n = L.me, [], 0
+    act = L.names([k for k in L._playing(L.rosters[me]) if L.meta.get(k, {}).get("status", "") not in model.OUT])
+    scen = [("as pulled", None)] + [(f"{x} healthy", {x: {"health": "healthy"}}) for x in L.names(sorted(L.il[me]))]
+    scen += [(f"{', '.join(xs)} out", {x: {"health": "out", "until": L.week_end} for x in xs}) for xs in (act[:1], act[:2]) if xs]
+    for label, what in scen:
+        try:
+            out += _roster_audit(L if what is None else _roster_build(p, what), f"{p.name} [{label}]")
+            n += 1
+        except Exception as e:
+            out.append(f"{p.name} [{label}]: crashed: {type(e).__name__}: {e}")
+    return out, n
+
+
+def rosters():
+    """Dec 14 (Martin: "thers always so many issues with rostering and whos on the team ... make sure it always works
+    properly"): every API snapshot replayed as pulled and with what-ifs (each of your IL players healthy, one and two
+    of your starters out for the week), and on each, This week's plan and the roster check held to Yahoo's rules: no
+    day with more active than spots, nobody twice or another team's, adds only free agents and no more than are left,
+    drops only yours, parked within the IL slots, no open spot while a player stuck in an IL slot fills it, every
+    load check on rosters, owners and adds passing. Prints each break. ~45 s on 12 cores."""
+    import os
+    from concurrent.futures import ProcessPoolExecutor
+    from pathlib import Path
+    files = sorted(Path("snapshots").glob("yahoo-*.json"))
+    with ProcessPoolExecutor(min(len(files), os.cpu_count() or 4)) as ex:
+        res = list(ex.map(_roster_run, files))
+    bad = [b for bs, _ in res for b in bs]
+    print(f"{len(files)} snapshots, {sum(n for _, n in res)} scenarios, {len(bad)} problems")
+    for b in bad:
+        print(" ", b)
+    return len(bad)
+
+def _jump_day(p):
+    """jumps(): one pull's view of every player with a 10+ minute line: {player: (next game, expected minutes in it,
+    its parts, his news, his team, his teammates' news, games played)}."""
+    import contextlib, io
+    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+        L = model.replay(p)
+    news = lambda k: (L.meta.get(k, {}).get("status", ""), (L.inj.get(k) or {}).get("status"), (L.inj.get(k) or {}).get("return"),
+                      L.gameday.get(k, (None,))[:2])  # Yahoo's tag, ESPN's status and date (O -> DTD moves q), a listing
+    team = {}
+    for k in L.p_week.index:
+        team.setdefault(L.nba.get(k), []).append(k)
+    gp = L.logs.groupby("key").size() if L.logs is not None else pd.Series(dtype=int)
+    out = {}
+    for k in L.p_week.index[L.p_week.MIN >= 10]:
+        base = float(L.p_week.at[k, "MIN"])
+        mates = tuple(sorted((j, news(j)) for j in team.get(L.nba.get(k), ()) if j != k and float(L.p_week.at[j, "MIN"]) >= 20))
+        for d in L.game_days(k, L.week_end):  # each game this week, so the same game is compared from pull to pull
+            ramp, plays = L._ramp.get((k, d), 1.0), L._plays(k, d)
+            out[k, d] = (d, base * ramp * plays, (round(base, 1), round(ramp, 2), round(plays, 2)), news(k), L.nba.get(k),
+                         mates, int(gp.get(k, 0)), L.today, L.week_end)
+    return out
+
+
+def jumps(cut=4.0):
+    """Dec 14 (Martin: "theres so many errors that youre finding?? why cant you check and make sure we stop getting
+    these errors"): every bug that day sat on a player's day-to-day change (a claim not cleared, a return date passing,
+    his 2nd game back), where no test walks a real player. So: every API pull replayed (model.replay()), each 10+ minute
+    player's expected minutes in each game left this week (this week's line x his ramp x his chance to play), and each
+    change of `cut`+ minutes in the same game from one pull to the next, tagged by what changed: his news, a teammate's news (20+ min regulars),
+    his team, a new matchup week, a game he played. A big change with none of those is printed as UNEXPLAINED (a bug
+    to look at), and so is a ramp that moves more than RAMP's biggest step (0.12) in one pull, whatever the cause (RAMP
+    SKIP: Harris's 0.72 -> 1.0 after his first game back would have passed as "played"); the rest are counted by cause,
+    the biggest of each listed. ~30 s on 12 cores. Ends with the count of the two that need looking at."""
+    import os
+    from concurrent.futures import ProcessPoolExecutor
+    from pathlib import Path
+    files = sorted(Path("snapshots").glob("yahoo-*.json"))
+    with ProcessPoolExecutor(min(len(files), os.cpu_count() or 4)) as ex:
+        days = list(ex.map(_jump_day, files))
+    rows = []
+    for f0, a, f1, b in zip(files, days, files[1:], days[1:]):
+        for k in a.keys() & b.keys():
+            x, y = a[k], b[k]
+            if abs(y[1] - x[1]) < cut and not (abs(y[2][1] - x[2][1]) > 0.15 and x[3] == y[3] and x[6]):
+                continue
+            if abs(y[2][1] - x[2][1]) > 0.15 and x[3] == y[3] and x[6]:  # (his first game this season starts one)  # RAMP's steps are 0.12 at most: a bigger one with no news
+                # of his skipped part of it (Harris); news (hurt, a new date) moves him to another row, rightly
+                why = ["RAMP SKIP"]
+                rows.append((f1.stem[-10:], f"{k[0]} ({k[1][5:]})", round(x[1], 1), round(y[1], 1), x[2], y[2], why))
+                continue
+            why = [w for w, c in (("his news", x[3] != y[3]), ("team", x[4] != y[4]), ("teammates' news", x[5] != y[5]),
+                                  ("new week", x[8] != y[8]), ("played", y[6] > x[6])) if c]
+            rows.append((f1.stem[-10:], f"{k[0]} ({k[1][5:]})", round(x[1], 1), round(y[1], 1), x[2], y[2], why))
+    print(f"{len(files)} pulls, {len(rows)} changes of {cut}+ min in the same game")
+    by = {}
+    for r in rows:
+        by.setdefault(" + ".join(r[6]) or "UNEXPLAINED", []).append(r)
+    for cause, rs in sorted(by.items(), key=lambda x: (x[0] not in ("UNEXPLAINED", "RAMP SKIP"), -len(x[1]))):
+        print(f"\n{cause}: {len(rs)}")
+        for r in sorted(rs, key=lambda r: -abs(r[3] - r[2]))[:None if cause in ("UNEXPLAINED", "RAMP SKIP", "played") else 5]:
+            print(f"  {r[0]} {r[1]:32s} {r[2]:5} -> {r[3]:5} min   (line, ramp, plays) {r[4]} -> {r[5]}")
+    bad = len(by.get("UNEXPLAINED", ())) + len(by.get("RAMP SKIP", ()))
+    print(f"\n{bad} to look at (UNEXPLAINED + RAMP SKIP)")
+    return bad
+
+
+
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")
-    if "replay" in sys.argv:
+    if "guard" in sys.argv:  # Dec 14: the pre-commit hook (hooks/pre-commit): roster rules and day-to-day jumps, 0 or fail
+        sys.exit(1 if rosters() + jumps() else 0)
+    elif "rosters" in sys.argv:
+        rosters()
+    elif "jumps" in sys.argv:
+        jumps()
+    elif "replay" in sys.argv:
         replay()
     elif "recency" in sys.argv:
         recency()

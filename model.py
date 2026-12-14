@@ -977,9 +977,14 @@ def scores(force=False):
         for i, g in games.items():
             if g["status"] > 1 and g.get("box") != 3:  # under way, or final without its final box score yet
                 try:
-                    b = boxscore.BoxScore(i, timeout=30).get_dict()["game"]
+                    try:
+                        b = boxscore.BoxScore(i, timeout=30).get_dict()["game"]
+                    except ValueError:  # an empty answer (Dec 6: the two late games, 4th quarter, for minutes): once more
+                        time.sleep(2)
+                        b = boxscore.BoxScore(i, timeout=30).get_dict()["game"]
                     g.update(status=b["gameStatus"], box=b["gameStatus"], players=_box(b),
-                             period=b.get("period"), clock=b.get("gameClock"))  # how much is left (game_left())
+                             period=b.get("period"), clock=b.get("gameClock"),  # how much is left (game_left())
+                             at=datetime.now(timezone.utc).isoformat(timespec="seconds"))  # when (checks()' totals)
                 except Exception as e:  # the box only exists from tip-off; keep the last one
                     print(f"Couldn't fetch game {i}'s box score ({e}).", file=sys.stderr)
         return {"games": games}
@@ -1671,37 +1676,6 @@ def moved(snap, ms):
     return snap, out, gone_ids
 
 
-def claimed(snap):
-    """Q35: the snapshot with your pending waiver claims on it (yahoo.py's pull, `claims`: Yahoo shows them only to
-    their team), each as it will process: the add off the free agents onto your bench carrying the day it clears
-    (`claim`), the drop off your roster to the free agents. League reads them back (_claims): This week plays the add
-    from that day and the drop until the day before (_week_mine), adds() counts the claim in its week, and the drop is
-    never offered back (_dropped). One the pull already shows, or that can't go through any more (the add taken, the
-    drop gone), is left out, so `claims` keeps only the ones applied.
-    ponytail: every claim goes through (a team ahead in the waiver order can take him first)."""
-    if not snap.get("claims"):
-        return snap
-    snap = {**snap, "teams": {t: [dict(p) for p in ps] for t, ps in snap["teams"].items()},
-            "free_agents": [dict(p) for p in snap.get("free_agents", [])]}
-    mine, fa, kept = snap["teams"][snap["me"]], snap["free_agents"], []
-    at = lambda ps, n: next((p for p in ps if n and norm(p["name"]) == norm(n)), None)
-    for c in snap["claims"]:
-        a, d = at(fa, c["add"]), at(mine, c.get("drop"))
-        if not a or (c.get("drop") and not d) or d is a:
-            continue
-        fa.remove(a)
-        # Nov 25: one Out with no drop goes into a free IL slot (Q29: only O is IL-eligible), as This week parks him;
-        # on the bench he was a 14th active player and every season number counted him (Morant: 56.8 -> 60.8% win)
-        il = not d and a.get("status") == "O" and sum(p.get("slot") in ("IL", "IL+") for p in mine) < snap["settings"].get("il", 0)
-        mine.append({**{k: v for k, v in a.items() if k != "slot"}, "slot": "IL" if il else "BN", **({"il": "IL"} if il else {}),
-                     "claim": c["clears"]})
-        if d:
-            mine.remove(d)
-            fa.append({k: v for k, v in d.items() if k not in ("slot", "waiver")})
-        kept.append(c)
-    return {**snap, "claims": kept}
-
-
 class League:
     streams = True  # M20: other teams' open spots streamed this week; no_streams() turns it off
     """A league snapshot (see yahoo.py) joined with NBA stats."""
@@ -1866,6 +1840,7 @@ class League:
         self.held_day, self.held = h.get("day"), set(h.get("teams", ()))
         if self.held_day == self.today and self.sched and not self.rolled:
             self.tipped |= self.held
+            self.left.update(h.get("left", {}))  # Yahoo's totals stop at the pull: the rest of its games from there (Dec 6)
         # teammates' injuries: the lifts players had in this season's box scores while regulars sat (had()) come off,
         # so a teammate's minutes while he sat aren't counted as the new normal. Then the injured go back on: each
         # team's players out with a return date sit together in stretches between their returns (stretches()), each
@@ -1891,6 +1866,21 @@ class League:
                          self.proj.index, self.proj.index.difference(base.index))
         self.lift = lift.set_axis(pd.MultiIndex.from_tuples([(k, j, *spans[s][:2]) for k, j, s in lift.index],
                                                             names=["key", "by", "from", "until"]))
+        # Dec 14 (Martin: Hyland while LaMelo's questionable, Edwards past a 7-week-old date): a regular who may still
+        # sit a game from his date on (_late: RETURN_LATE^j, his own line's chance) or is listed for one (GAMEDAY)
+        # hands his teammates that game's lift times his chance to sit it, with whoever's out then sitting too. Before,
+        # the lift stopped dead at his date while his own line had him likely still out (docs/MODEL.md 4)
+        sit = {(j, g[0]): 1 - g[1] for j in regs if (g := self.gameday.get(j)) and g[0] >= (self.inj[j].get("return") or "")}
+        sit.update({(j, d): q ** n for j in regs if (q := self._late(j)) for n, d in enumerate(self.game_days(j, self.week_end), 1)})
+        if sit := {x: w for x, w in sit.items() if w > 0.01}:
+            sets = [frozenset({j} | {k for k, r in out.items() if r > d}) for j, d in sit]
+            tl = priced_in(lifts(takers, self.nba, sets, self.adj), cur.index[cur.GP > 0], cur.GP,
+                           self.proj.index, self.proj.index.difference(base.index))
+            keep = [i for i, (k, j, s) in enumerate(tl.index) if j == list(sit)[s][0]]
+            tl = tl.iloc[keep].mul([sit[x] for x in (list(sit)[s] for _, _, s in tl.index[keep])], axis=0)
+            nxt = lambda d: (date.fromisoformat(d) + timedelta(1)).isoformat()
+            self.lift = pd.concat([self.lift, tl.set_axis(pd.MultiIndex.from_tuples(
+                [(k, j, list(sit)[s][1], nxt(list(sit)[s][1])) for k, j, s in tl.index], names=self.lift.index.names))])
         self.ahead = ahead = self._boost("9999")  # each player's lift averaged over the rest of the season
         line.loc[ahead.index, ahead.columns] += ahead
         # P1: FantasyPros' rest-of-season line blended in (fpros: fantasypros()' players, from load()), on the season
@@ -2034,6 +2024,8 @@ class League:
         return date after today or sat it (the live box score's inactive / not playing; one who got in always counts).
         Empty once the snapshot's totals hold today (`from`).
         ponytail: on a day after the snapshot's, the lineup the manager really set may have differed"""
+        if (t := self.__dict__.get("_tip_real")) is not None:  # _claimed()'s copies: Yahoo's lineup, the claim not in yet
+            return t
         if not self.tipped or self.matchup.get("from", "") > self.today:
             return set()
         plays = lambda k: self.today in self.sched.get(self.nba.get(k), ()) and (k in self.played_today or k not in self.sat_today
@@ -2076,12 +2068,12 @@ class League:
         him for the day, M18), else today."""
         return (date.fromisoformat(self.today) + timedelta(1)).isoformat() if any(map(self._locked, drops)) else self.today
 
-    def starts(self, keys, start=None, until=None, by=None, plays=False, ramp=False, live=True):
+    def starts(self, keys, start=None, until=None, by=None, plays=False, ramp=False, live=False):
         """{player: games he starts the rest of this week}. Yahoo only scores starters, so each day the best `lineup`
         players with a game count and bench games fill in on light days. start: {player: first day}, for claims and
         timed adds; until: {player: last day}, for a drop made later in the week (Q11); by: the ranking (_days).
         plays: his expected starts instead: each game at his chance to play it (_plays()), a bench player filling in
-        for a starter who sits (M19, _subs). Today's starters in games under way hold their slots and count only the part of the game still to play (_left(), Dec 6):
+        for a starter who sits (M19, _subs). Today's starters in games under way hold their slots and count 0, or with `live` (week_vec(), stats only) the part of the game still to play (_left(), Dec 6):
         their stats are in the score so far (M18, _held). ramp: each start weighted by his line's share that game, back
         from missing games (B11, _ramp) and by the NBA opponent's factor per stat (D1): _gm, for week_vec().
         ponytail: best = per-game value, each in a slot his positions fit (_lineup); a lineup set by hand can count fewer."""
@@ -2095,7 +2087,7 @@ class League:
             for k, x in zip(ks, w):
                 if x and (d != self.today or not self._locked(k)):
                     n[k] += x * (self._gm.get((k, d), 1.0) if ramp else 1)  # ramp: an array per RAW stat (D1)
-                elif x and live:  # a held starter in a game under way: the part still to play (Dec 6; live=False: games, a count)
+                elif x and live:  # a held starter in a game under way: the part still to play, for stats (Dec 6); a count of games leaves it out
                     n[k] += x * self._left(k) * (self._gm.get((k, d), 1.0) if ramp else 1)
         return n
 
@@ -2202,23 +2194,34 @@ class League:
         """{(player, date): his line's share that game} this week for one back from missing games (B11): RAMP for his
         j-th game left, by his team's games he'll have missed (box scores since his last one, plus the ones left before
         his first game here; none this season and injured: the longest). 15+ minute lines, as measured.
-        ponytail: his j-th game left is taken as his j-th back, though one late back (RETURN_LATE) is earlier in his ramp"""
+        One already back picks up where he is (Dec 14: Harris, back Dec 13 after the season's first 25 games, read as
+        fully ramped from his 2nd game). ponytail: his j-th game left is taken as his j-th back, though one late back
+        (RETURN_LATE) is earlier in his ramp"""
         if self.logs is None or not len(self.logs):
             return {}
         T = "TEAM_ABBREVIATION"
         team = self.logs.drop_duplicates([T, "GAME_DATE"]).groupby(T).GAME_DATE.apply(
             lambda x: [d.date().isoformat() for d in x])
         last = self.logs.groupby("key").GAME_DATE.max().map(lambda d: d.date().isoformat())
+        seen = self.logs.groupby("key").GAME_DATE.apply(lambda x: {d.date().isoformat() for d in x})
         hurt = set(self.inj) | {k for ks in self.il.values() for k in ks}
         out = {}
         for k in self.p_week.index[self.p_week.MIN >= 15]:
             if not (days := self.game_days(k, self.week_end)) or (k not in last and k not in hurt):
                 continue
-            t = self.nba.get(k)
+            t, done = self.nba.get(k), 0
             missed = sum(d > last[k] for d in team.get(t, ())) if k in last else 10 ** 9
-            missed += sum(self.today <= d < days[0] for d in self.sched.get(t, ()))
+            # not tonight's game once it has tipped (Dec 14, backtest.py jumps: on every pull after tip-off it read as missed,
+            # so everyone whose team played tonight ran at RAMP's 0.96 / 0.98 for his next two games)
+            missed += sum(self.today <= d < days[0] and not (d == self.today and self._locked(k)) for d in self.sched.get(t, ()))
+            if not missed and k in last:  # Dec 14 (Martin on Tobias Harris, 15 min in his first game back): already
+                ds = team.get(t, [])  # back, he's `done` games into his ramp, after the games he missed before them
+                done = next((i for i, d in enumerate(reversed(ds)) if d not in seen[k]), len(ds))
+                missed = len(ds) - done - max((i for i, d in enumerate(ds[:len(ds) - done]) if d in seen[k]), default=-1) - 1
+                if not done or not missed:  # a player new to the team since: no ramp read off its games
+                    continue
             f = next(f for m, f in RAMP if missed <= m) if missed else ()
-            out.update({(k, d): f[j] for j, d in enumerate(days) if j < len(f)})
+            out.update({(k, d): f[done + j] for j, d in enumerate(days) if done + j < len(f)})
         return out
 
     @functools.cached_property
@@ -2779,7 +2782,7 @@ class League:
         season-average week, vec()."""
         if not self.sched:
             return self.vec(keys)
-        g = self.starts([k for k in keys if k in self._ix], start, until, by, plays=True, ramp=True)
+        g = self.starts([k for k in keys if k in self._ix], start, until, by, plays=True, ramp=True, live=True)
         if not g:
             return np.zeros(len(RAW))
         W = np.array([np.broadcast_to(v, len(RAW)) for v in g.values()])  # starts per RAW stat (D1's factor in)
@@ -2867,6 +2870,8 @@ class League:
         back = {k: g for k in self.il[me] if self.back.get(k, 0) > 0 and (g := self.game_days(k, self.week_end))}
         keys, start, until, pairs, held, by, blocks = list(act), {}, {}, {}, [], None, []
         for a, (d, c) in self._claims.items():  # Q35: a pending claim plays from the day it clears, its drop until then
+            if a not in self.rosters[me]:  # _claimed()'s copy only: on Yahoo's roster the claim isn't in yet
+                continue
             start[a] = c
             if d and self.sched and d in self._ix:
                 keys.append(d)
@@ -3074,9 +3079,11 @@ class League:
         # in an IL slot is activated today and the out players park in his slot too, as roster_check() says
         stuck = self._stuck() if self.mode != "points" and not self._drop_pick() else []
         park = self._parkable(len(stuck)) if self.mode != "points" else []
-        if not park and kept == self.kept and (lean is None) == (self.lean is None) and (lean is None or np.array_equal(lean, self.lean)):
+        # Dec 14 (AI GM note): stuck with nothing to park still activates him; it returned self, so This week offered his
+        # open spot a no-drop add on top of him (LaMelo, Hield and Coulibaly active together: 14 for 13 spots)
+        if not park and not stuck and kept == self.kept and (lean is None) == (self.lean is None) and (lean is None or np.array_equal(lean, self.lean)):
             return self
-        lg = self._copy({}, self.fa, park and {self.me: self.il[self.me] - set(stuck) | set(park)})
+        lg = self._copy({}, self.fa, (park or stuck) and {self.me: self.il[self.me] - set(stuck) | set(park)})
         lg.kept, lg.lean, lg.parks = kept, lean, (*self.parks, *park)
         return lg
 
@@ -3307,7 +3314,7 @@ class League:
             if now:  # the live week: banked totals plus the rest of it, as This week counts it
                 V = np.stack([self._rest(t) for t in teams])
                 S = np.array([[float(live[t].get(c, 0)) for c in RAW] for t in teams])
-                st = [sum(self.starts(*self._week_side(t), live=False).values()) for t in teams]  # games left: a count
+                st = [sum(self.starts(*self._week_side(t)).values()) for t in teams]
             elif self.sched:  # a later week, each team's games under the daily lineup limit (_capped)
                 V, st = map(list, zip(*(self._capped(keys[t], t, w["start"], w["end"]) for t in teams)))
                 V = np.stack(V)
@@ -4885,6 +4892,8 @@ class League:
             return {**nc.this_week(opp, punt, limit, keep, _on, weights, cats, choose, deep, adds, pool),
                     "claims_ignored": [{"add": self.p.at[a, "PLAYER_NAME"], "clears": c} for a, (_, c) in self._claims.items()
                                        if c <= self.week_end]}
+        if claims and (wc := self._claimed) is not self:  # Dec 13: the claims come in on This week's copy only
+            return wc.this_week(opp, punt, limit, keep, _on, weights, cats, choose, deep, adds, pool)
         if pool is not None:  # your pick (none: nobody): everyone else on your roster is kept, as keep does (B19 too)
             inn = {self.find(n) for n in pool}
             keep = list(dict.fromkeys([*keep, *(self.p.at[k, "PLAYER_NAME"] for k in self._playing(self.rosters[self.me]) if k not in inn)]))
@@ -4953,7 +4962,7 @@ class League:
                     break
                 if a not in seen:
                     seen.add(a)
-                    c = self.starts(mine + [a] if d else fk[a]["side"][0], st, un, live=False)  # kept: the drop's starts before the add (games: a count)
+                    c = self.starts(mine + [a] if d else fk[a]["side"][0], st, un)  # kept: the drop's starts before the add
                     q = odds(self.week_vec(mine + [a], st, un)) if d else odds(fk[a]["lc"].week_vec(*fk[a]["side"]))
                     streams.append({**self.player(a, punt), **({"games": c[a], "kept": c[d] if d else 0} if self.sched else {}),
                                     "gain": round(g, 1), "drop": d and name(d), "day": s, "season": season([d] * bool(d), [a]),
@@ -5186,7 +5195,7 @@ class League:
                    if m.get("opponent") == opp and all(t in m.get("games", {}) for t in (me, opp)) else {}),
                 "win": round(100 * win, 1), "score": [round(float(p.sum()), 1), round(len(self.cats) - float(p.sum()), 1)],
                 "lineups": self.start_sit(opp, punt, side=self._plan_side(plan, punt)),  # on the plan's roster
-                **({"games": {t: sum(self.starts(*wk[x], live=False).values()) for t, x in (("you", me), ("them", opp))}}  # games not started (Dec 6: a game under way's share made it 29.953...)
+                **({"games": {t: sum(self.starts(*wk[x]).values()) for t, x in (("you", me), ("them", opp))}}
                    if self.sched else {}),
                 "cats": {c: {"you": [total(so_far[me], c), total(so_far[me] + left[me], c)],
                              "them": [total(so_far[opp], c), total(so_far[opp] + left[opp], c)],
@@ -5401,10 +5410,16 @@ class League:
         None with no moves. B20: a move without `end` (the held late-news add) in that spot was played past the cut,
         14 active on Sunday; a claim dated before it clears played those days. Start / sit runs on it (Martin, Nov 17:
         Saturday's lineup had Huerter and not Gafford, the plan's add that day).
-        ponytail: an open-spot fill is rebuilt as a plain add on this roster, not on the fill's copy (_fills)"""
+        An open-spot fill (no drop) starts from the roster with it on (_fills()' copy): the player back from an IL slot
+        whose spot it takes is then parked or in later for a cut, as the plan scored it (Dec 14, AI GM note: Rollins
+        into LaMelo's spot had LaMelo back today here, 14 active for 13 spots in Start / sit)."""
         if not plan or not plan.get("moves") and not plan.get("activate"):
             return None
         keys, start, until = self._week_side(self.me, punt)
+        if fill := [self.find(m["add"]) for m in plan.get("moves", ()) if m.get("add") and not m["drop"]]:
+            lc = self._copy({self.me: self.rosters[self.me] + fill}, [k for k in self.fa if k not in fill])
+            keys, start, until = lc._week_side(self.me, punt)
+            keys = [k for k in keys if k not in fill]  # back in below, each from his day
         if act := plan.get("activate"):  # B20: a deep plan activating your player back from an IL slot another way
             keys, start, until = next((x[:3] for x in self._bases(punt)[1:] if self.names([x[4]["player"]])[0] == act["name"]
                                        and x[4].get("day") == act.get("day")), (keys, start, until))
@@ -5499,6 +5514,8 @@ class League:
         ponytail: Play for's categories (this_week(cats=)) aren't passed to the day table's copy, only weights"""
         if self.mode == "points" or not self.sched:
             return None
+        if (wc := self._claimed) is not self:  # This week's roster: a pending claim from the day it clears
+            return wc.game_night(opp, punt, keep, weights, week)
         w = week or self.this_week(opp, punt, keep=keep, weights=weights)
         lg, me, d0, opp = self._leaning(weights, {self.find(n) for n in keep}), self.me, self.today, w.get("opponent")
         clock = lambda iso: datetime.fromisoformat(iso).astimezone().strftime("%I:%M %p").lstrip("0")
@@ -5587,13 +5604,42 @@ class League:
 
     @functools.cached_property
     def _claims(self):
-        """Q35: your pending waiver claims as claimed() put them on the snapshot: {add: (drop or None, the day it
-        clears)}, only ones clearing after today."""
-        out = {}
+        """Q35: your pending waiver claims (yahoo.py's `claims`): {add: (drop or None, the day it clears)}, only ones
+        clearing after today that can still go through (the add a free agent, the drop yours; on _claimed()'s copy the
+        add is yours and the drop a free agent)."""
+        out, me = {}, self.rosters.get(self.me, ())
         for c in self.snap.get("claims") or ():
-            if c["clears"] > self.today and (a := self.find(c["add"], strict=False)) in self.rosters.get(self.me, ()):
-                out[a] = (c.get("drop") and self.find(c["drop"], strict=False), c["clears"])
+            a, d = self.find(c["add"], strict=False), c.get("drop") and self.find(c["drop"], strict=False)
+            if c["clears"] > self.today and a and (a in self.fa and (not c.get("drop") or d in me)
+                                                   or a in me and (not c.get("drop") or d in self.fa)):
+                out[a] = (d or None, c["clears"])
         return out
+
+    @property
+    def _claimed(self):
+        """Dec 13 (Martin: "assume it doesnt change anything to the roster until it actually happens"): a pending claim
+        leaves your roster as Yahoo has it (the drop yours, the add a free agent) everywhere but This week, which runs
+        on this copy: each claim clearing this week as it will process, the add on your roster (one Out with no drop
+        in a free IL slot, Nov 25: on the bench Morant was a 14th active player), the drop on the free agents, and
+        _week_mine() plays the add from the day it clears and the drop until the day before. Today's lineup stays
+        Yahoo's (_tipoff): Dec 12, Cissoko's claim drop held a Util slot in a game under way and Tonight left him out
+        (F and C empty). self with none.
+        ponytail: Waivers' and a trade's week numbers (add_drop(), _week_side() on self) don't see the claim"""
+        if (c := self.__dict__.get("_claimed_c")) and c[0] is self:  # cached per league, not carried onto its copies
+            return c[1]
+        me, mine = self.me, {a: v for a, v in self._claims.items() if v[1] <= self.week_end and a in self.fa}
+        if not mine:
+            self._claimed_c = (self, self)
+            return self
+        drops = {d for d, _ in mine.values() if d}
+        free = max(self.snap["settings"].get("il", 0) - len(self.il[me]), 0)
+        park = {a for a, (d, _) in mine.items() if not d and self.meta[a].get("status") == "O"}
+        park = set(sorted(park)[:free])
+        lg = self._copy({me: [k for k in self.rosters[me] if k not in drops] + list(mine)},
+                        [k for k in self.fa if k not in mine] + list(drops), {me: self.il[me] | park})
+        lg._tip_real = self._tipoff
+        self._claimed_c = (self, lg)
+        return lg
 
     def no_streams(self):
         """M20 off (Martin, Nov 28: "cant i select whether they stream or not"): the league with no other team's open
@@ -5604,14 +5650,11 @@ class League:
 
     def _no_claims(self):
         """Q38 (Martin, Nov 25: "im porbably not ognna get the ja morant anyway ... why cant i js see the reuglar stream
-        screen"): the league with your pending claims clearing this week withdrawn: each add back on waivers, its drop
-        kept, the adds they held free from today. None without one."""
-        me, mine = self.me, {a: v for a, v in self._claims.items() if v[1] <= self.week_end}
-        if not mine:
+        screen"): the league with your pending claims clearing this week withdrawn: the roster as it is (each add on
+        waivers, its drop kept), the adds they held free from today. None without one."""
+        if not any(c <= self.week_end for _, c in self._claims.values()):
             return None
-        drops = {d for d, _ in mine.values() if d}
-        lg = self._copy({me: [k for k in self.rosters[me] if k not in mine] + [d for d in drops if d not in self.rosters[me]]},
-                        [k for k in self.fa if k not in drops] + list(mine), {me: self.il[me] - set(mine)})
+        lg = self._copy({}, self.fa)
         lg.__dict__["_claims"] = {}
         return lg
 
@@ -6186,11 +6229,13 @@ class League:
         "IL" / "IL+" among his eligible positions, the API's pulls), else (text snapshots, demo) a tag other than O.
         Martin, Nov 24: in mchc only Out can sit in an IL slot, so a Q / GTD / DTD one there is stuck too. Yahoo (help
         SLN6863): "you can't complete any transaction that adds a player" until he's moved. One the model parks only
-        on a copy (_parkable, _stash, a trade) isn't on the snapshot's IL slot, so he's never stuck (docs/MODEL.md 5)."""
+        on a copy (_parkable, _stash, a trade) isn't on the snapshot's IL slot, so he's never stuck (docs/MODEL.md 5).
+        A what-if "healthy" one is stuck too (AI GM note, Dec 14: LaMelo set healthy in his IL slot still left an open
+        spot and a no-drop add, 14 actives for 13 spots: healthy means his O tag is gone, and Yahoo's flag with it)."""
         team = team or self.me
         snap = {k: p for p in self.snap["teams"].get(team, ()) if (k := self.find(p["name"], strict=False))}
         return [k for k in self.rosters[team] if k in self.il[team] and (p := snap.get(k)) and p.get("slot") in ("IL", "IL+")
-                and not p.get("il", p.get("status") == "O")]
+                and (self.what.get(k, {}).get("health") == "healthy" or not p.get("il", p.get("status") == "O"))]
 
     def _parkable(self, extra=0):
         """Your players in active spots who are out now, as many as your free IL slots take, longest out first: This
@@ -6203,7 +6248,11 @@ class League:
         frees once he's moved (roster_check). One in a pending offer parks too (Nov 30, Martin: cancel it, move him,
         resend it; skipping him cost Kuzma): roster_check()'s park fix says to cancel first."""
         me = self.me
-        hurt = [k for k in self._playing(self.rosters[me]) if self.meta.get(k, {}).get("status") in OUT - {"SUSP"}]
+        # Dec 14: not one Yahoo has in an IL slot and says isn't eligible (stuck, ESPN's out or not: Kuzma, Nov 29):
+        # activated on This week's copy, he was parked back and stuck again, round and round (RecursionError)
+        no = {k for p in self.snap["teams"].get(me, ()) if p.get("slot") in ("IL", "IL+") and not p.get("il", p.get("status") == "O")
+              and (k := self.find(p["name"], strict=False))}
+        hurt = [k for k in self._playing(self.rosters[me]) if self.meta.get(k, {}).get("status") in OUT - {"SUSP"} and k not in no]
         hurt.sort(key=lambda k: self.inj.get(k, {}).get("return") or SEASON_OFF, reverse=True)
         return hurt[:max(self.il_n - len(self.il[me]) + extra, 0)]
 
@@ -6310,7 +6359,7 @@ class League:
         """A9a (Martin, Nov 25: "make its all very liek actually sturdy"): the league checked against itself and
         Yahoo's own numbers, at every load (load(), `checked`); a failure goes in roster_check()'s problems (kind
         data). Nov 25's pending claim made a 14th active player on 13 spots and nothing flagged it: check 1 does.
-        raw: the snapshot as pulled, before claimed() / moved() (Yahoo's numbers are on those rosters); days: Yahoo's
+        raw: the snapshot as pulled, before moved() (Yahoo's numbers are on those rosters); days: Yahoo's
         daily lineups (lineup_days()). -> [{check, ok, text}], ok None when it can't run here (why in text).
         roster: each team's active players (any slot read but IL / IL+ / NA: a hand-typed row has none) <= spots,
         IL / IL+ <= settings' il, after claims and plan picks. owners: nobody on two rosters, or on one and the free
@@ -6371,6 +6420,12 @@ class League:
         past = [] if fresh else list(pd.date_range(self.matchup.get("week_start", self.today), self.today, inclusive="left").strftime("%Y-%m-%d"))
         gone = [d for d in past if d not in (days or {})]
         bad = []
+        # a live box older than the pull (nba.com's box answered empty, the old copy kept: Dec 6, LAC-MIN and LAL-OKC
+        # 4th quarters, Yahoo's 19:20 totals 2-77 a stat above it for 7 teams) is behind Yahoo, and so are the live
+        # numbers built on it (Tonight so far, games tipped since the pull): still a failure, named so it says why
+        pulled = datetime.fromisoformat(raw["pulled"]) if raw.get("pulled") else None
+        stale = {t for g_ in self.live.values() if g_["date"] == self.today and g_.get("status", 1) == 2
+                 and (not pulled or not g_.get("at") or datetime.fromisoformat(g_["at"]) < pulled) for t in g_["teams"]}
         if not fresh and not gone:
             g, now = self._box_since(past[0]) if past else self.box.iloc[:0], self.box[self.box.GAME_DATE == pd.Timestamp(self.today)].set_index("key")
             for pr in raw.get("matchups", ()):
@@ -6387,7 +6442,10 @@ class League:
                     off = [f"{c} {y[c]:g} vs {lo[c]:g}" + (f"-{lo[c] + hi[c]:g}" if 0 < hi[c] < np.inf else " or more" if hi[c] else "") for c in RAW
                            if c in y and not lo[c] - tol(c) <= y[c] <= lo[c] + hi[c] + tol(c)]
                     if off:
-                        bad.append(f"{t}: Yahoo's {', '.join(off)} from the box scores")
+                        late = sorted({"-".join(g_["teams"]) for g_ in self.live.values() if g_["date"] == self.today
+                                       and set(g_["teams"]) & stale & {self.nba.get(k) for k in st}})
+                        bad.append(f"{t}: Yahoo's {', '.join(off)} from the box scores"
+                                   + (f" (nba.com's live box for {', '.join(late)} is older than Yahoo's pull: live numbers lag until it answers)" if late else ""))
         res("totals", bad, fresh or (f"no Yahoo lineups for {gone[0]}" if gone else None))
         rec, wk = self.snap.get("records") or {}, self.matchup.get("week_start", self.today)
         done = sum(1 for w in self.snap.get("schedule", ()) if w.get("matchups") and w["end"] < wk)
@@ -6582,7 +6640,7 @@ def load(path=DATA / "league.json", refetch=(), what=None, made=None):
     fp = fantasypros().get("players")  # P1: blended only while the copy is at most FP_STALE days old
     fp = fp if (t := mtime(DATA / "fp_ros.json")) and time.time() - t < FP_STALE * 86400 else None
     raw = positions(json.loads(Path(path).read_text(encoding="utf-8")))
-    snap, notes, shown = moved(claimed(raw), made)
+    snap, notes, shown = moved(raw, made)  # Dec 13: a pending claim stays off the roster (_claimed)
     days = lineup_days()
     if shown:
         moves(undo=shown)

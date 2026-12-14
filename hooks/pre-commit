@@ -1,0 +1,12 @@
+#!/bin/sh
+# Dec 14 (Martin: "why cant you check and make sure we stop getting these errors"): before a commit that touches the
+# model, the self-check and backtest.py guard (roster rules on every pull, day-to-day jumps) must pass. ~1.5 min.
+# Installed by: git config core.hooksPath hooks. Skip once with git commit --no-verify (say why in the message).
+git diff --cached --name-only | grep -qE '^(model|backtest|app|yahoo)\.py$' || exit 0
+cd "$(git rev-parse --show-toplevel)" || exit 1
+echo "pre-commit: test_model.py"
+.venv/bin/python test_model.py | tail -1 | grep -qx ok || { echo "pre-commit: test_model.py failed"; exit 1; }
+echo "pre-commit: backtest.py guard"
+out=$(mktemp)
+.venv/bin/python backtest.py guard > "$out" 2>&1 || { grep -E "problems|to look at|^  " "$out" | head -40; rm -f "$out"; echo "pre-commit: guard failed"; exit 1; }
+grep -E "problems|to look at" "$out"; rm -f "$out"

@@ -107,13 +107,23 @@ def _tipped(now):
     had tipped off at the pull: Yahoo's totals carry their stats live, so the model locks them and never adds their
     game again (League.held). None when nba.com's scoreboard can't be read.
     Nov 23: the snapshots' rule (the week from tomorrow once any game tipped) dropped every later tip that night from
-    This week, and its Today panel said none of your players had a game while Start / sit listed five."""
+    This week, and its Today panel said none of your players had a game while Start / sit listed five.
+    Dec 6 (AI GM note): a game counts once nba.com says it has started, on a scoreboard fetched now, not once its listed
+    tip has passed: LAC-MIN and LAL-OKC were listed for 5 PM MT and hadn't started at the 17:07 pull, so Yahoo still had
+    them as games left and its totals had none of them; held put them in, the games check failed for 7 of 12 teams by 1-2
+    games, and their live lines would never have counted. Lineup locks keep the listed time (League.tonight). A failed
+    refetch keeps the listed-time rule: a stale "not started" would count a game's live lines on top of Yahoo's.
+    Returns {team: share of its game still to play at the pull} (model.game_left()): the rest of a held game counts
+    from there, since Yahoo's totals stop at the pull (Dec 6: counted from the clock now, the minutes since the pull
+    were in neither, up to 15 a game until the next pull)."""
     import model
     try:
-        games = [g for g in model.scores()["games"].values() if g["date"] == now.date().isoformat()]
+        games = [g for g in model.scores(force=True)["games"].values() if g["date"] == now.date().isoformat()]
     except Exception:
         return None
-    return sorted({t for g in games if g["status"] != 1 or datetime.fromisoformat(g["tip"]) <= now for t in g["teams"]})
+    stale = "live.json" in model.FAILED
+    return {t: model.game_left(g) for g in games if g["status"] != 1 or stale and datetime.fromisoformat(g["tip"]) <= now
+            for t in g["teams"]}
 
 
 WORKERS = 6  # Yahoo calls at once (Y2): it rate-limits with HTTP 999
@@ -316,7 +326,7 @@ def _pull(league_id, ask, get, fresh):
     out["trades"] = [trade(tx) for q in ("types=trade", f"types=pending_trade;team_key={mine}") if mine or q == "types=trade"
                      for tx in get(f"{L}/transactions;{q}").findall("league/transactions/transaction")]
     # Q35: your waiver claims still pending (Yahoo shows them only to their team), each as it will process:
-    # {add, drop (or None), clears}. model.claimed() puts them on the roster before anything is computed
+    # {add, drop (or None), clears}. The roster stays as Yahoo has it; model.League._claimed() plays them in This week
     for tx in (get(f"{L}/transactions;types=waiver;team_key={mine}").findall("league/transactions/transaction") if mine else ()):
         side = lambda kind: [_x(p, "name/full") for p in tx.findall("players/player") if _x(p, "transaction_data/type") == kind]
         if (add := side("add")) and re.fullmatch(r"\d{4}-\d\d-\d\d", when := _x(tx, "waiver_date") or _x(tx, ".//waiver_date")):
@@ -334,7 +344,7 @@ def _pull(league_id, ask, get, fresh):
         et = now.astimezone(ET)
         out["from"] = (et.date() + timedelta(days=1 if et.time() >= time(19) else 0)).isoformat()
     else:  # today still counts: its games that tipped are in Yahoo's totals (held), the later ones still to play
-        out["from"], out["held"] = now.date().isoformat(), {"day": now.date().isoformat(), "teams": tipped}
+        out["from"], out["held"] = now.date().isoformat(), {"day": now.date().isoformat(), "teams": sorted(tipped), "left": tipped}
     out["projections"] = last["projections"]
     return out
 
