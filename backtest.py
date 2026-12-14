@@ -26,6 +26,9 @@ python backtest.py corr: how a week's category misses move together, and matchup
 shared factor's load (M9: fits WEEK_LOAD), 2022-23 to 2025-26, both modes.
 python backtest.py volatility: each player's own game-to-game variance / mean, whether it repeats and whether This
 week's odds get better with it, 2022-23 to 2025-26 (M32, Nov 26: they don't; DISPERSION stays league-wide).
+python backtest.py jumps: every API pull, each player's expected minutes in each game this week from one pull to the next;
+a big change with no news, or a ramp that skips, is a bug (Dec 14; ~30 s).
+python backtest.py guard: rosters + jumps, exit 1 on any problem (hooks/pre-commit runs it with test_model.py).
 python backtest.py rosters: every API snapshot, as pulled and with what-ifs, This week's plan and the roster check held
 to Yahoo's roster rules (Dec 14; ~45 s).
 python backtest.py lineups: whose games count on a night the snapshot was pulled before tip-off: the guess vs the
@@ -73,7 +76,7 @@ import pandas as pd
 import model
 
 ARGS = [a for a in sys.argv[1:]
-        if a not in ("replay", "teammates", "onoff", "minor", "backups", "usage", "bench", "rookies", "yahoo", "experts", "trend", "rates", "availability", "late", "playoffs", "recency", "gameday", "news", "ahead", "lineups", "corr", "returns", "season", "league", "fill", "stream", "habits", "opponent", "offers", "replacement", "surplus", "fp", "volatility", "pickups", "rosters",
+        if a not in ("replay", "teammates", "onoff", "minor", "backups", "usage", "bench", "rookies", "yahoo", "experts", "trend", "rates", "availability", "late", "playoffs", "recency", "gameday", "news", "ahead", "lineups", "corr", "returns", "season", "league", "fill", "stream", "habits", "opponent", "offers", "replacement", "surplus", "fp", "volatility", "pickups", "rosters", "jumps", "guard",
                      "base", "pos", "opp", "held", "beam", "adds", "two")]
 SEASON = ARGS[0] if ARGS else "2025-26"
 PREV, PREV2 = (f"{int(SEASON[:4]) - n}-{int(SEASON[2:4]) - n + 1:02d}" for n in (1, 2))
@@ -3305,12 +3308,83 @@ def rosters():
     print(f"{len(files)} snapshots, {sum(n for _, n in res)} scenarios, {len(bad)} problems")
     for b in bad:
         print(" ", b)
+    return len(bad)
+
+def _jump_day(p):
+    """jumps(): one pull's view of every player with a 10+ minute line: {player: (next game, expected minutes in it,
+    its parts, his news, his team, his teammates' news, games played)}."""
+    import contextlib, io
+    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+        L = model.replay(p)
+    news = lambda k: (L.meta.get(k, {}).get("status", ""), (L.inj.get(k) or {}).get("status"), (L.inj.get(k) or {}).get("return"),
+                      L.gameday.get(k, (None,))[:2])  # Yahoo's tag, ESPN's status and date (O -> DTD moves q), a listing
+    team = {}
+    for k in L.p_week.index:
+        team.setdefault(L.nba.get(k), []).append(k)
+    gp = L.logs.groupby("key").size() if L.logs is not None else pd.Series(dtype=int)
+    out = {}
+    for k in L.p_week.index[L.p_week.MIN >= 10]:
+        base = float(L.p_week.at[k, "MIN"])
+        mates = tuple(sorted((j, news(j)) for j in team.get(L.nba.get(k), ()) if j != k and float(L.p_week.at[j, "MIN"]) >= 20))
+        for d in L.game_days(k, L.week_end):  # each game this week, so the same game is compared from pull to pull
+            ramp, plays = L._ramp.get((k, d), 1.0), L._plays(k, d)
+            out[k, d] = (d, base * ramp * plays, (round(base, 1), round(ramp, 2), round(plays, 2)), news(k), L.nba.get(k),
+                         mates, int(gp.get(k, 0)), L.today, L.week_end)
+    return out
+
+
+def jumps(cut=4.0):
+    """Dec 14 (Martin: "theres so many errors that youre finding?? why cant you check and make sure we stop getting
+    these errors"): every bug that day sat on a player's day-to-day change (a claim not cleared, a return date passing,
+    his 2nd game back), where no test walks a real player. So: every API pull replayed (model.replay()), each 10+ minute
+    player's expected minutes in each game left this week (this week's line x his ramp x his chance to play), and each
+    change of `cut`+ minutes in the same game from one pull to the next, tagged by what changed: his news, a teammate's news (20+ min regulars),
+    his team, a new matchup week, a game he played. A big change with none of those is printed as UNEXPLAINED (a bug
+    to look at), and so is a ramp that moves more than RAMP's biggest step (0.12) in one pull, whatever the cause (RAMP
+    SKIP: Harris's 0.72 -> 1.0 after his first game back would have passed as "played"); the rest are counted by cause,
+    the biggest of each listed. ~30 s on 12 cores. Ends with the count of the two that need looking at."""
+    import os
+    from concurrent.futures import ProcessPoolExecutor
+    from pathlib import Path
+    files = sorted(Path("snapshots").glob("yahoo-*.json"))
+    with ProcessPoolExecutor(min(len(files), os.cpu_count() or 4)) as ex:
+        days = list(ex.map(_jump_day, files))
+    rows = []
+    for f0, a, f1, b in zip(files, days, files[1:], days[1:]):
+        for k in a.keys() & b.keys():
+            x, y = a[k], b[k]
+            if abs(y[1] - x[1]) < cut and not (abs(y[2][1] - x[2][1]) > 0.15 and x[3] == y[3] and x[6]):
+                continue
+            if abs(y[2][1] - x[2][1]) > 0.15 and x[3] == y[3] and x[6]:  # (his first game this season starts one)  # RAMP's steps are 0.12 at most: a bigger one with no news
+                # of his skipped part of it (Harris); news (hurt, a new date) moves him to another row, rightly
+                why = ["RAMP SKIP"]
+                rows.append((f1.stem[-10:], f"{k[0]} ({k[1][5:]})", round(x[1], 1), round(y[1], 1), x[2], y[2], why))
+                continue
+            why = [w for w, c in (("his news", x[3] != y[3]), ("team", x[4] != y[4]), ("teammates' news", x[5] != y[5]),
+                                  ("new week", x[8] != y[8]), ("played", y[6] > x[6])) if c]
+            rows.append((f1.stem[-10:], f"{k[0]} ({k[1][5:]})", round(x[1], 1), round(y[1], 1), x[2], y[2], why))
+    print(f"{len(files)} pulls, {len(rows)} changes of {cut}+ min in the same game")
+    by = {}
+    for r in rows:
+        by.setdefault(" + ".join(r[6]) or "UNEXPLAINED", []).append(r)
+    for cause, rs in sorted(by.items(), key=lambda x: (x[0] not in ("UNEXPLAINED", "RAMP SKIP"), -len(x[1]))):
+        print(f"\n{cause}: {len(rs)}")
+        for r in sorted(rs, key=lambda r: -abs(r[3] - r[2]))[:None if cause in ("UNEXPLAINED", "RAMP SKIP", "played") else 5]:
+            print(f"  {r[0]} {r[1]:32s} {r[2]:5} -> {r[3]:5} min   (line, ramp, plays) {r[4]} -> {r[5]}")
+    bad = len(by.get("UNEXPLAINED", ())) + len(by.get("RAMP SKIP", ()))
+    print(f"\n{bad} to look at (UNEXPLAINED + RAMP SKIP)")
+    return bad
+
 
 
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")
-    if "rosters" in sys.argv:
+    if "guard" in sys.argv:  # Dec 14: the pre-commit hook (hooks/pre-commit): roster rules and day-to-day jumps, 0 or fail
+        sys.exit(1 if rosters() + jumps() else 0)
+    elif "rosters" in sys.argv:
         rosters()
+    elif "jumps" in sys.argv:
+        jumps()
     elif "replay" in sys.argv:
         replay()
     elif "recency" in sys.argv:
