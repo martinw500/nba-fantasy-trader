@@ -1077,7 +1077,7 @@ async function loadDrops() {
   D.loading = false;
   if (S.drops === D && ["team", "week", "waivers"].some(inRoom)) render();
 }
-const backOn = b => `${and(b.map(x => esc(x.name)))} ${b.length > 1 ? "are" : "is"} back${b[0].return ? ` (${esc(dayName(b[0].return))})` : ""}`;
+const backOn = b => `${and(b.map(x => esc(x.name) + (x.return ? ` (${esc(dayName(x.return))})` : "")))} ${b.length > 1 ? "are" : "is"} back`;  // each his own date (Dec 14: three names, the first one's date)
 // B17: the next cut waits while This week leaves the player back in his IL slot (then.wait)
 const thenCut = (t, tom) => t ? ` ${tom ? "tomorrow" : "now"}, then ${and(t.cut.map(esc))} ${t.wait ? `next week, when you activate ${and(t.wait.map(esc))}` : `when ${backOn(t.back)}`}` : tom ? " tomorrow" : "";
 function dropPanel() {
@@ -1087,15 +1087,19 @@ function dropPanel() {
   if (!d) return `<div class="panel" id="drops">${head}<div class="panel-b">${SKEL}</div></div>`;
   const pk = d.picks, p1 = v => v == null ? `<span class="muted">—</span>` : v.toFixed(1) + "%", by = n => d.rows.find(r => r.name === n);
   const ov = by(pk.overall), sp = by(pk.season);
+  // Dec 14: the free agent who beats activating is usually the same on every row (Gafford over Kuzma on 13 of 14): said
+  // once above the table, each row's number in its Season tip; a row tag only when rows name different players
+  const fas = d.rows.filter(r => r.fa), oneFa = fas.length > 1 && fas.every(r => r.fa.name === fas[0].fa.name) ? fas[0].fa.name : null;
+  const faWhy = r => `With ${r.fa.name} added instead of activating ${d.activate.join(" and ")}: ${r.fa.season.toFixed(2)}% for the season`;
   const why = pk.overall === pk.season ? "" : ` His season number is within 0.1 of ${esc(pk.season)}'s, so this week decides.`;
   const picks = `<div class="panel-b small" style="border-bottom:1px solid var(--line-soft)"><b>${d.need ? "Drop" : "For an add, drop"} ${nameBtn(pk.overall)}${thenCut(ov.then, ov.tomorrow)}.</b>${why}
-    <span class="muted">Best for this week: ${esc(pk.week)} (${p1(by(pk.week).week)}). Best for the season: ${esc(pk.season)} (${sp.season.toFixed(2)}%).</span></div>`;
+    <span class="muted">Best for this week: ${esc(pk.week)} (${p1(by(pk.week).week)}). Best for the season: ${esc(pk.season)} (${sp.season.toFixed(2)}%).${oneFa ? ` * Adding ${esc(oneFa)} instead of activating ${and(d.activate.map(esc))} does better on these rows (hover the Season number).` : ""}</span></div>`;
   const tag = (on, t, tip, cls = "") => on ? `<span class="tag ${cls}" title="${esc(tip)}">${t}</span>` : "";
   const cut = r => ({ drop: [r.name], activate: r.stuck ? d.activate.filter(n => n !== r.name) : d.activate });  // the row's roster
   const rows = d.rows.map(r => `<tr><td class="pname">${nameBtn(r.name)}${tag(r.name === pk.overall, "Overall", "The season pick, unless another drop is within 0.1 on the season: then the better one this week", "safe")}${tag(r.name === pk.week && r.name !== pk.overall, "This week", "Best for this week")}${tag(r.name === pk.season && r.name !== pk.overall, "Season", "Best for the season")}
       ${tag(r.tomorrow, "tomorrow", "His game today has tipped off, so Yahoo won't let you drop him until tomorrow. His numbers count tonight's game")}${tag(r.stuck, "IL slot", "Drop him, or leave him in the IL slot: the same numbers, but Yahoo won't let you add anyone while he's there")}${tag(r.status, esc(r.status), "Injury tag", "out")}
-      ${tag(r.chip, "trade chip", "The market ranks him in its first 8 rounds: he's worth more in a trade than dropped")}${r.fa ? tag(true, `${esc(r.fa.name)} over ${and(d.activate.map(esc))}`, `Dropping him and adding ${r.fa.name} instead of activating ${d.activate.join(" and ")}: ${r.fa.season.toFixed(2)}% for the season`) : ""}</td>
-    <td class="n val">${p1(r.week)}</td><td class="n">${p1(r.next)}</td><td class="n">${r.season.toFixed(2)}%</td>
+      ${tag(r.chip, "trade chip", "The market ranks him in its first 8 rounds: he's worth more in a trade than dropped")}${r.fa && !oneFa ? tag(true, `${esc(r.fa.name)} over ${and(d.activate.map(esc))}`, `Dropping him and adding ${r.fa.name} instead of activating ${d.activate.join(" and ")}: ${r.fa.season.toFixed(2)}% for the season`) : ""}</td>
+    <td class="n val">${p1(r.week)}</td><td class="n">${p1(r.next)}</td><td class="n"${r.fa && oneFa ? ` title="${esc(faWhy(r))}"` : ""}>${r.season.toFixed(2)}%${r.fa && oneFa ? `<span class="muted">*</span>` : ""}</td>
     ${r.playoffs != null ? `<td class="n">${chance(r.playoffs)}</td><td class="n">${(100 * r.title).toFixed(1)}%</td>` : ""}
     <td class="names small">${r.then ? and(r.then.cut.map(esc)) : `<span class="muted">—</span>`}</td>
     <td class="n" style="white-space:nowrap"><button class="btn ghost" data-act="drop-try" data-drop="${esc(r.name)}" title="Open this drop in Waivers' Try a move">Try</button>${useBtn(cut(r), "Pick this drop without making it yet: This week, Start / sit, the add plan and Schedule are rebuilt on it")}</td></tr>`).join("");
