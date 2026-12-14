@@ -1435,7 +1435,7 @@ function doNow(w) {
   const drop = needDrop(), d = drop ? drops() : null, pk = d?.picks?.overall, row = d?.rows.find(r => r.name === pk);
   const best = pk ? ` Best: drop <b>${nameBtn(pk)}</b>${thenCut(row.then, row.tomorrow)}.` : "";
   (st.check?.problems || []).forEach(p => add(3, "Now", `${esc(p.text)}${p.kind === "drop" ? best : p.kind === "il" && drop ? "" : ` <span class="muted">${esc(p.fix)}</span>`}`,
-    p.kind === "drop" ? `<button class="btn" data-act="drops-go">Who to drop</button>` : p.kind === "lineup" ? lineup : p.kind === "data" ? go("AI GM", "gm") : go("My team", "season/team")));
+    p.kind === "drop" ? `<button class="btn" data-act="drops-go">Who to drop</button>` : p.kind === "open" ? go("Add plan", "matchup/add-plan") : p.kind === "lineup" ? lineup : p.kind === "data" ? go("AI GM", "gm") : go("My team", "season/team")));
   (w.plan?.moves || []).forEach(m => add(m.day === today || m.submit_by === today ? 3 : 2,
     m.submit_by ? `Claim by ${m.submit_by === today ? "today" : esc(dayName(m.submit_by))}` : m.day === today ? tipAt : esc(dayName(m.day)),
     `Add <b>${nameBtn(m.add)}</b> ${into(m, nameBtn)}: <span class="${tone(m.gain)}">${delta(m.gain, "win%")}</span> ${wkGain()} (the add plan).`, go("Add plan", "matchup/add-plan")));

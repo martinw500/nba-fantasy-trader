@@ -4851,7 +4851,7 @@ class League:
         day = "today" if f[0]["day"] == self.today else date.fromisoformat(f[0]["day"]).strftime("%A")
         now = round(100 * float(match_prob(odds(left[self.me]), self.cats, WEEK_LOAD)), 1)
         return (f"Add {self.names([f[0]['a']])[0]} {day}, no drop: {now}% to win this week goes to {f[0]['win']}%. "
-                "This week lists the others.")
+                "The add plan lists the others.")
 
     def this_week(self, opp=None, punt=(), limit=5, keep=(), _on=None, weights=None, cats=(), choose=None, deep=False, adds=None,
                   pool=None, claims=True):
@@ -6294,7 +6294,7 @@ class League:
                                 + ("a drop." if need == 1 else f"{need} drops.")
                                 + (f" No rush either: {said(stuck)} can stay in the IL slot until you're ready, it only blocks "
                                    "adds." if stuck else ""),
-                        "fix": "Drop " + ("one" if need == 1 else str(need)) + ": see Who to drop on My team."})
+                        "fix": "Drop " + ("one" if need == 1 else str(need)) + ": see Who to drop on Pickups."})
         if park:
             out.append({"kind": "park", "players": self.names(park),
                         "text": f"{said(park)} {many(park, 'is', 'are')} out and in an active spot while an IL slot is free.",
@@ -6307,7 +6307,7 @@ class League:
             out.append({"kind": "open", "players": [],
                         "text": f"You have {n - len(park)} players for {self.roster_n} active spots. An open spot holds "
                                 "nothing, so every day it's open costs you games.",
-                        "fix": self._leaning()._fill_fix(punt) or "Add a free agent (Waivers)."})
+                        "fix": self._leaning()._fill_fix(punt) or "Add a free agent (Pickups)."})
         if self.slot_day == self.today and self.slots and (sl := self.slotted.get(me)):
             plays = lambda k: self.today in self.sched.get(self.nba.get(k), ()) and not self._locked(k)
             on = [k for k, s in sl.items() if s in self.slots]
