@@ -1238,11 +1238,17 @@ def test_all():
     assert sl.player("twin a")["lift"] == [{"by": "Twin C", "return": "2026-11-03", "games": 4, "days": 8, "term": "medium",
                                            **{c: round(float(up[c]), 1) for c in ["MIN"] + model.COUNTING}}]
     assert "lift" not in no.player("twin a") and "lift" not in sl.player("twin c") and "lift" in sl.card("Twin D")
-    # no games before his return (Twin C back Oct 27, no AAA game on the 26th): no lift, and none listed
+    # no games before his return (Twin C back Oct 27, no AAA game on the 26th): no stretch lift. Dec 14: from his date
+    # on he may still sit (his own line: RETURN_LATE^j), so each of those games lifts Twin A by that chance, no more
     gone = model.League(snap, pd.concat([base, twins]), pd.concat([cur, twins]), today=model.date(2026, 10, 26),
                         sched={"AAA": week[1:], "BBB": week, "XXX": week},
                         inj={"Twin C": {"status": "O", "note": "Ankle.", "return": "2026-10-27"}})
-    assert len(gone.lift) and not gone.lifted and not gap(gone.p_week, no.p_week, "twin a").any()
+    tail = gone.lift.xs(("twin a", "twin c"), level=("key", "by"))
+    tail = tail[tail.index.get_level_values("from") >= "2026-10-27"]  # the stretch before his date: nothing to play
+    q = model.RETURN_LATE["O"] ** np.arange(1, len(tail) + 1)
+    assert list(tail.index.get_level_values("from")) == gone.game_days("twin c", gone.week_end) and np.allclose(tail.MIN, up.MIN * q)
+    g_a = gap(gone.p_week, no.p_week, "twin a")[model.RAW.index("PTS")]
+    assert 0 < g_a < up.PTS and np.isclose(g_a, up.PTS * q.sum() / len(gone.game_days("twin a", gone.week_end)))
     # B23 (AI GM note, Nov 25): a what-if out lifts his teammates exactly as ESPN listing him to that date does (season
     # line, This week, the card's list), and a what-if healthy takes ESPN's lift away
     wl = lambda **k: model.League(snap, pd.concat([base, twins]), pd.concat([cur, twins]), today=model.date(2026, 10, 26), sched=sl.sched, **k)
@@ -1262,10 +1268,12 @@ def test_all():
                                 "Twin D": {"status": "O", "note": "Knee.", "return": "2026-10-30"}})
     finally:
         model.ROOM = old_room
-    ta = two.lift.xs("twin a", level="key").groupby(level="from").sum()
+    rows = two.lift.xs("twin a", level="key")  # Dec 14: a one-day row is a game Twin D may still sit after his date
+    day1 = (pd.to_datetime(rows.index.get_level_values("until")) - pd.to_datetime(rows.index.get_level_values("from"))).days == 1
+    ta, tl = rows[~day1].groupby(level="from").sum(), rows[day1]
     assert list(ta.index) == ["2026-10-26", "2026-10-30"] and np.allclose(ta.MIN, 36 - no.p_week.at["twin a", "MIN"])
-    assert ta.PTS.iloc[0] > ta.PTS.iloc[1] > 0
-    assert np.allclose(gap(two.p_week, no.p_week, "twin a"), (ta[model.RAW].iloc[0] + ta[model.RAW].iloc[1]) / 2)
+    assert ta.PTS.iloc[0] > ta.PTS.iloc[1] > 0 and set(tl.index.get_level_values("by")) == {"twin d"} and (tl.MIN == 0).all()
+    assert np.allclose(gap(two.p_week, no.p_week, "twin a"), (ta[model.RAW].iloc[0] + ta[model.RAW].iloc[1]) / 2 + tl[model.RAW].sum() / 4)
     assert [(x["by"], x["games"]) for x in two.player("twin a")["lift"]] == [("Twin C", 4)]  # Twin D's: no minutes
     assert "twin d" not in two.lift.xs("2026-10-26", level="from").index.get_level_values("key")  # out: takes nothing
     # ... and Start / sit plays each game on its own day's lift, not the week's average: Twin A's Oct 26 game gets the
@@ -1273,7 +1281,7 @@ def test_all():
     # lineup lists both teammates (Twin D's shots without minutes count too)
     wp, r = two._week_plan("Them"), [two._plays("twin a", d) for d in week[:4]]
     one, flat = [wp["one"][d, "twin a"] for d in week[:4]], no.p_week.loc["twin a", model.RAW].to_numpy(float)
-    assert np.allclose(one[0], r[0] * (flat + ta[model.RAW].iloc[0])) and np.allclose(one[2], r[2] * (flat + ta[model.RAW].iloc[1]))
+    assert np.allclose(one[0], r[0] * (flat + ta[model.RAW].iloc[0])) and np.allclose(one[2], r[2] * (flat + ta[model.RAW].iloc[1] + tl.xs("2026-10-30", level="from")[model.RAW].sum()))
     assert np.allclose(sum(x / p for x, p in zip(one, r)) / 4, two.p_week.loc["twin a", model.RAW].to_numpy(float))
     mon = next(o for o in two.start_sit("Them")["days"][0]["options"] if o["name"] == "Twin A")
     assert sorted((x["name"], x["term"]) for x in mon["lift"]["out"]) == [("Twin C", "medium"), ("Twin D", "short")] and mon["lift"]["MIN"] > 0.5 and 0 < mon["plays"] <= 100

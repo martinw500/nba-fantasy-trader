@@ -1866,6 +1866,21 @@ class League:
                          self.proj.index, self.proj.index.difference(base.index))
         self.lift = lift.set_axis(pd.MultiIndex.from_tuples([(k, j, *spans[s][:2]) for k, j, s in lift.index],
                                                             names=["key", "by", "from", "until"]))
+        # Dec 14 (Martin: Hyland while LaMelo's questionable, Edwards past a 7-week-old date): a regular who may still
+        # sit a game from his date on (_late: RETURN_LATE^j, his own line's chance) or is listed for one (GAMEDAY)
+        # hands his teammates that game's lift times his chance to sit it, with whoever's out then sitting too. Before,
+        # the lift stopped dead at his date while his own line had him likely still out (docs/MODEL.md 4)
+        sit = {(j, g[0]): 1 - g[1] for j in regs if (g := self.gameday.get(j)) and g[0] >= (self.inj[j].get("return") or "")}
+        sit.update({(j, d): q ** n for j in regs if (q := self._late(j)) for n, d in enumerate(self.game_days(j, self.week_end), 1)})
+        if sit := {x: w for x, w in sit.items() if w > 0.01}:
+            sets = [frozenset({j} | {k for k, r in out.items() if r > d}) for j, d in sit]
+            tl = priced_in(lifts(takers, self.nba, sets, self.adj), cur.index[cur.GP > 0], cur.GP,
+                           self.proj.index, self.proj.index.difference(base.index))
+            keep = [i for i, (k, j, s) in enumerate(tl.index) if j == list(sit)[s][0]]
+            tl = tl.iloc[keep].mul([sit[x] for x in (list(sit)[s] for _, _, s in tl.index[keep])], axis=0)
+            nxt = lambda d: (date.fromisoformat(d) + timedelta(1)).isoformat()
+            self.lift = pd.concat([self.lift, tl.set_axis(pd.MultiIndex.from_tuples(
+                [(k, j, list(sit)[s][1], nxt(list(sit)[s][1])) for k, j, s in tl.index], names=self.lift.index.names))])
         self.ahead = ahead = self._boost("9999")  # each player's lift averaged over the rest of the season
         line.loc[ahead.index, ahead.columns] += ahead
         # P1: FantasyPros' rest-of-season line blended in (fpros: fantasypros()' players, from load()), on the season
