@@ -26,6 +26,8 @@ python backtest.py corr: how a week's category misses move together, and matchup
 shared factor's load (M9: fits WEEK_LOAD), 2022-23 to 2025-26, both modes.
 python backtest.py volatility: each player's own game-to-game variance / mean, whether it repeats and whether This
 week's odds get better with it, 2022-23 to 2025-26 (M32, Nov 26: they don't; DISPERSION stays league-wide).
+python backtest.py rosters: every API snapshot, as pulled and with what-ifs, This week's plan and the roster check held
+to Yahoo's roster rules (Dec 14; ~45 s).
 python backtest.py lineups: whose games count on a night the snapshot was pulled before tip-off: the guess vs the
 snapshot's lineup, against the next snapshot's totals (B8), and This week's expected starts for that night.
 python backtest.py league: the real league's weeks end to end: each pre-tip snapshot's rest-of-week totals and category
@@ -71,7 +73,7 @@ import pandas as pd
 import model
 
 ARGS = [a for a in sys.argv[1:]
-        if a not in ("replay", "teammates", "onoff", "minor", "backups", "usage", "bench", "rookies", "yahoo", "experts", "trend", "rates", "availability", "late", "playoffs", "recency", "gameday", "news", "ahead", "lineups", "corr", "returns", "season", "league", "fill", "stream", "habits", "opponent", "offers", "replacement", "surplus", "fp", "volatility", "pickups",
+        if a not in ("replay", "teammates", "onoff", "minor", "backups", "usage", "bench", "rookies", "yahoo", "experts", "trend", "rates", "availability", "late", "playoffs", "recency", "gameday", "news", "ahead", "lineups", "corr", "returns", "season", "league", "fill", "stream", "habits", "opponent", "offers", "replacement", "surplus", "fp", "volatility", "pickups", "rosters",
                      "base", "pos", "opp", "held", "beam", "adds", "two")]
 SEASON = ARGS[0] if ARGS else "2025-26"
 PREV, PREV2 = (f"{int(SEASON[:4]) - n}-{int(SEASON[2:4]) - n + 1:02d}" for n in (1, 2))
@@ -3197,9 +3199,100 @@ def pickup_league(H=14):
                   f"  since: {gp[j]:.0f} games, value/game {pg[j]:+5.2f}, total {tot[j]:5.1f}")
 
 
+def _roster_build(p, what=None):
+    """rosters(): model.replay() of snapshot p with what-ifs (replay() builds League without them)."""
+    import contextlib, functools, io
+    orig = model.League
+    model.League = functools.partial(orig, what=what) if what else orig
+    try:
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            return model.replay(p)
+    finally:
+        model.League = orig
+
+
+def _roster_audit(L, label):
+    """rosters(): what's wrong with This week's plan and the roster check on league L, as lines."""
+    import contextlib, io
+    from datetime import date, timedelta
+    bad, me = [], L.me
+    with contextlib.redirect_stdout(io.StringIO()):
+        wk, rc, cks = L.this_week(), L.roster_check(), {c["check"]: c for c in L.checks()}
+    for c in ("roster", "owners", "adds"):
+        if c in cks and not cks[c]["ok"] and not (c == "adds" and "John Ball" in cks[c]["text"]):  # Dec 11: the
+            bad.append(f"check {c}: {cks[c]['text'][:150]}")  # commissioner put Giddey back (Martin: not a bug)
+    lg, plan = L._claimed._leaning(), wk.get("plan") or {}
+    keys, start, until = lg._plan_side(plan) or lg._week_side(me)
+    on = lambda d: [k for k in keys if (start.get(k) or today) <= d and (until.get(k) is None or until[k] >= d)]
+    if len(keys) != len(set(keys)):
+        bad.append(f"twice on the plan's roster: {L.names([k for k in set(keys) if keys.count(k) > 1])}")
+    if x := [k for k in keys if any(k in ks for t, ks in L.rosters.items() if t != me)]:
+        bad.append(f"the plan plays other teams' players: {L.names(x)}")
+    adds = [m for m in plan.get("moves", ()) if m.get("add")]
+    for m in adds:
+        if (k := L.find(m["add"])) not in L.fa and k not in L._claims:
+            bad.append(f"the plan adds {m['add']}, not a free agent")
+        if m.get("drop") and L.find(m["drop"]) not in set(L.rosters[me]) | {L.find(a["add"]) for a in adds}:
+            bad.append(f"the plan drops {m['drop']}, not on the roster")
+    if len(adds) > wk["adds"]["left"]:
+        bad.append(f"the plan makes {len(adds)} adds, {wk['adds']['left']} left")
+    today = max(L.today, wk.get("today", L.today))
+    days = [(date.fromisoformat(today) + timedelta(i)).isoformat()
+            for i in range((date.fromisoformat(L.week_end) - date.fromisoformat(today)).days + 1)]
+    if over := [f"{d}: {len(on(d))} for {L.roster_n} ({', '.join(L.names(on(d)))})" for d in days if len(on(d)) > L.roster_n]:
+        bad.append("too many active: " + " | ".join(over[:2]))
+    if len(lg.il[me]) > L.il_n:
+        bad.append(f"{len(lg.il[me])} parked for {L.il_n} IL slots")
+    kinds, stuck = {p["kind"] for p in rc["problems"]}, L._stuck()
+    if "open" in kinds and (stuck and not L._parkable(len(stuck)) or "drop" in kinds):
+        bad.append(f"an open spot with {L.names(stuck)} stuck in an IL slot or a drop needed")
+    return [f"{label}: {b}" for b in bad]
+
+
+def _roster_run(p):
+    """rosters(): snapshot p as pulled, each of your IL players set healthy, your first healthy active player and
+    the first two set out for the week. -> (problem lines, scenarios run)."""
+    try:
+        L = _roster_build(p)
+    except Exception as e:
+        return [f"{p.name}: replay failed: {type(e).__name__}: {e}"], 0
+    me, out, n = L.me, [], 0
+    act = L.names([k for k in L._playing(L.rosters[me]) if L.meta.get(k, {}).get("status", "") not in model.OUT])
+    scen = [("as pulled", None)] + [(f"{x} healthy", {x: {"health": "healthy"}}) for x in L.names(sorted(L.il[me]))]
+    scen += [(f"{', '.join(xs)} out", {x: {"health": "out", "until": L.week_end} for x in xs}) for xs in (act[:1], act[:2]) if xs]
+    for label, what in scen:
+        try:
+            out += _roster_audit(L if what is None else _roster_build(p, what), f"{p.name} [{label}]")
+            n += 1
+        except Exception as e:
+            out.append(f"{p.name} [{label}]: crashed: {type(e).__name__}: {e}")
+    return out, n
+
+
+def rosters():
+    """Dec 14 (Martin: "thers always so many issues with rostering and whos on the team ... make sure it always works
+    properly"): every API snapshot replayed as pulled and with what-ifs (each of your IL players healthy, one and two
+    of your starters out for the week), and on each, This week's plan and the roster check held to Yahoo's rules: no
+    day with more active than spots, nobody twice or another team's, adds only free agents and no more than are left,
+    drops only yours, parked within the IL slots, no open spot while a player stuck in an IL slot fills it, every
+    load check on rosters, owners and adds passing. Prints each break. ~45 s on 12 cores."""
+    import os
+    from concurrent.futures import ProcessPoolExecutor
+    from pathlib import Path
+    files = sorted(Path("snapshots").glob("yahoo-*.json"))
+    with ProcessPoolExecutor(min(len(files), os.cpu_count() or 4)) as ex:
+        res = list(ex.map(_roster_run, files))
+    bad = [b for bs, _ in res for b in bs]
+    print(f"{len(files)} snapshots, {sum(n for _, n in res)} scenarios, {len(bad)} problems")
+    for b in bad:
+        print(" ", b)
+
+
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")
-    if "replay" in sys.argv:
+    if "rosters" in sys.argv:
+        rosters()
+    elif "replay" in sys.argv:
         replay()
     elif "recency" in sys.argv:
         recency()
