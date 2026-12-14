@@ -2653,8 +2653,8 @@ function renderShell() {
   const st = S.state;
   document.querySelectorAll(".nav").forEach(b => b.dataset.view === S.view ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current"));
   if (!st) return;
-  const tb = $('.nav[data-view="season"]'), flag = tb?.querySelector(".flag"), on = !!st.check?.problems.length;  // Q29: My team is in Season
-  if (tb && on && !flag) tb.querySelector(".key").insertAdjacentHTML("beforebegin", `<span class="flag" role="img" aria-label="Your roster needs a fix" title="Your roster needs a fix"></span>`);
+  const tb = $('.nav[data-view="matchup"]'), flag = tb?.querySelector(".flag"), on = !!st.check?.problems.length;  // Dec 14: roster problems are in Matchup's Do now
+  if (tb && on && !flag) tb.querySelector(".key").insertAdjacentHTML("beforebegin", `<span class="flag" role="img" aria-label="Your roster needs a fix" title="Your roster needs a fix: see Do now"></span>`);
   if (!on && flag) flag.remove();
   $("#league").innerHTML = `<b>${esc(st.league)}</b><span>${st.mode === "points" ? "Points" : st.cats.length + "-cat"} · ${st.teams.length} teams${st.demo ? " · demo data" : ""} ·
     <select id="me-team" class="me" aria-label="Your team" title="Which team is yours">${st.teams.map(t => opt(t, t, st.me)).join("")}</select></span>`;
