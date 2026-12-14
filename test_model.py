@@ -1343,6 +1343,14 @@ def test_all():
     assert wl._ramp == {("twin c", "2026-10-26"): 0.96, ("twin c", "2026-10-28"): 0.98} and no._ramp == {}
     pc = wl.p_week.at["twin c", "PTS"] * sum(wl._plays("twin c", d) * wl._ramp.get(("twin c", d), 1) for d in week[:4])
     assert np.isclose(wl.week_vec(["twin c"])[model.RAW.index("PTS")], pc) and wl.starts(["twin c"])["twin c"] == 4
+    # Dec 14 (Tobias Harris, 15 min in his first game back): one already back picks up his ramp where he is. Twin C
+    # missed AAA's first 3 and played the 4th: his next games are the 2nd-4th of the 3-5 row, not a full line
+    b3 = pd.DataFrame([{**line(f"Twin {t}", 180), "TEAM_ABBREVIATION": "AAA", "GAME_ID": g,
+                        "GAME_DATE": pd.Timestamp(2026, 10, 20 + g)} for g in range(4) for t in "AC" if t == "A" or g == 3])
+    w3 = model.League(snap, pd.concat([base, twins]), pd.concat([cur, twins]), today=model.date(2026, 10, 26),
+                      sched={"AAA": week, "BBB": week[:1] + week[3:], "XXX": week}, logs=b3.assign(key=b3.PLAYER_NAME.map(model.norm)))
+    assert [w3._ramp[("twin c", d)] for d in week[:3]] == list(model.RAMP[1][1][1:4]) and ("twin c", week[3]) not in w3._ramp
+    assert not any(k == "twin a" for k, _ in w3._ramp)
     # ... but a regular with no game this season and no injury listing isn't sitting out: he's left the league (Oct 30:
     # Westbrook and Rozier took up to 9 minutes a game off their old teammates' lines). Twin C in no box score: played
     # this season, he's a sitter and Twin A's shots in those games come off his line (his minutes are capped at ROOM

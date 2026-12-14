@@ -2194,23 +2194,32 @@ class League:
         """{(player, date): his line's share that game} this week for one back from missing games (B11): RAMP for his
         j-th game left, by his team's games he'll have missed (box scores since his last one, plus the ones left before
         his first game here; none this season and injured: the longest). 15+ minute lines, as measured.
-        ponytail: his j-th game left is taken as his j-th back, though one late back (RETURN_LATE) is earlier in his ramp"""
+        One already back picks up where he is (Dec 14: Harris, back Dec 13 after the season's first 25 games, read as
+        fully ramped from his 2nd game). ponytail: his j-th game left is taken as his j-th back, though one late back
+        (RETURN_LATE) is earlier in his ramp"""
         if self.logs is None or not len(self.logs):
             return {}
         T = "TEAM_ABBREVIATION"
         team = self.logs.drop_duplicates([T, "GAME_DATE"]).groupby(T).GAME_DATE.apply(
             lambda x: [d.date().isoformat() for d in x])
         last = self.logs.groupby("key").GAME_DATE.max().map(lambda d: d.date().isoformat())
+        seen = self.logs.groupby("key").GAME_DATE.apply(lambda x: {d.date().isoformat() for d in x})
         hurt = set(self.inj) | {k for ks in self.il.values() for k in ks}
         out = {}
         for k in self.p_week.index[self.p_week.MIN >= 15]:
             if not (days := self.game_days(k, self.week_end)) or (k not in last and k not in hurt):
                 continue
-            t = self.nba.get(k)
+            t, done = self.nba.get(k), 0
             missed = sum(d > last[k] for d in team.get(t, ())) if k in last else 10 ** 9
             missed += sum(self.today <= d < days[0] for d in self.sched.get(t, ()))
+            if not missed and k in last:  # Dec 14 (Martin on Tobias Harris, 15 min in his first game back): already
+                ds = team.get(t, [])  # back, he's `done` games into his ramp, after the games he missed before them
+                done = next((i for i, d in enumerate(reversed(ds)) if d not in seen[k]), len(ds))
+                missed = len(ds) - done - max((i for i, d in enumerate(ds[:len(ds) - done]) if d in seen[k]), default=-1) - 1
+                if not done or not missed:  # a player new to the team since: no ramp read off its games
+                    continue
             f = next(f for m, f in RAMP if missed <= m) if missed else ()
-            out.update({(k, d): f[j] for j, d in enumerate(days) if j < len(f)})
+            out.update({(k, d): f[done + j] for j, d in enumerate(days) if done + j < len(f)})
         return out
 
     @functools.cached_property
