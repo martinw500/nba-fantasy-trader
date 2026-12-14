@@ -1883,7 +1883,7 @@ function tradeResultOdds(r) {
     r.you_add.length && `You pick up ${r.you_add.map(esc).join(", ")} with the open spot.`,
     r.they_drop.length && `${them} drops ${r.they_drop.map(esc).join(", ")}.`,
     r.they_add.length && `${them} picks up ${r.they_add.map(esc).join(", ")}.`,
-    r.il_cut && `When ${and(r.il_cut.back.map(esc))} ${r.il_cut.back.length > 1 ? "are" : "is"} back: now you'd cut ${and(r.il_cut.now.map(esc)) || "nobody"}; after this deal ${and(r.il_cut.after.map(esc)) || "nobody"}.`].filter(Boolean).join(" ");
+    r.il_cut && r.il_cut.now.join() !== r.il_cut.after.join() && `When ${and(r.il_cut.back.map(esc))} ${r.il_cut.back.length > 1 ? "are" : "is"} back: now you'd cut ${and(r.il_cut.now.map(esc)) || "nobody"}; after this deal ${and(r.il_cut.after.map(esc)) || "nobody"}.`].filter(Boolean).join(" ");
   const tot = c => v => c.endsWith("%") ? v.toFixed(1) + "%" : v.toFixed(1);
   const odds = o => `<td class="n">${ba(o, v => Math.round(v) + "%")}</td><td class="n val ${tone(o[1] - o[0])}">${delta(o[1] - o[0], "win%")}</td>`;
   const cats = `<div class="tw"><table><thead><tr><th>Category</th><th class="n" title="Expected weekly total">You: total</th><th class="n" title="Chance you win it, averaged over every opponent">Your odds</th><th></th>
