@@ -198,7 +198,7 @@ One system sans for everything (Segoe UI Variable on Windows), tabular numerals 
 - Shell: 208px sidebar + fluid main, content max 1360px, 32px gutters and 28px above the title (16px on phones).
 - Panels stack with a 24px gap (Q39b2; was 20). A panel is a header (title + one-line description + actions) over a body or a full-bleed table. The description says what the panel is for in one line; how it's computed goes in an instant tip on the title or the column header (see Instant tips).
 - `grid2` places two panels side by side; it collapses to one column under 980px.
-- Below 760px the sidebar turns into a horizontally scrolling tab row (the sync line, "Yahoo synced 5 min ago", moves under the league name in the top bar), the punt chips sit on one sideways-scrolling row, and tables scroll inside their panel.
+- Below 760px the sidebar turns into a horizontally scrolling tab row (the sync line, "Yahoo synced 5 min ago", moves under the league name in the top bar), and tables scroll inside their panel. The top bar is two rows (Dec 14, 187 → 122 px): the league (name, your team, the sync line; the format and team count are laptop-only), the search ("Player or feature") and Refresh, then Optimize for and the punt chips on one sideways-scrolling row. Matchup's category table drops its so-far → projected columns (`.m-hide`), so Category, the odds bar and Call fit 390 px. Every button is at least 32px tall, and no room scrolls sideways at page level.
 - A table wider than its panel fades out on the side that has more (`.tw.more-l` / `.more-r`, a mask set from its scroll position on render, scroll and resize).
 
 ## Elevation & Depth

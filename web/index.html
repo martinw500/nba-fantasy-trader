@@ -394,8 +394,15 @@ td.rh .seg.xs { margin-left: 0; }  /* a roster row's Plays / Out (Dec 14) */
   .top, .content { padding-left: 16px; padding-right: 16px; }
   .punts { margin-left: 0; width: 100%; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }  /* one row that scrolls sideways */
   .punts .chip { flex: none; }
-  .top-find { flex: 1 1 140px; width: auto; }
+  .top-find { flex: 1 1 120px; width: auto; min-width: 0; }
   #refresh { order: 1; }  /* beside the search, not on a row of its own */
+  /* Dec 14: league, search and refresh share the first row (187 → about 110 px): the league is its name, your team and
+     the sync line, the format and team count are on a laptop only */
+  .top { gap: 8px 10px; padding-block: 8px; flex-wrap: wrap; }
+  .league { flex: 0 1 auto; max-width: 40%; }
+  .league b { font-size: 14px; overflow: hidden; text-overflow: ellipsis; }
+  .league span { font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .league .meta { display: none; }
   .punts { order: 2; }
   .finds { order: 3; }
   .grid2[style] { grid-template-columns: 1fr !important; }
@@ -476,7 +483,8 @@ b.mu-c { color: var(--warn-ink); }
 #start-sit td.small { min-width: 160px; }
 @media (max-width: 760px) {
   .mu-score .side-by { margin-left: 0; }
-  .mu-bar { width: 36px; }  /* keeps Your odds and Call nearer the screen on a phone (Q37) */
+  .mu-bar { width: 56px; }  /* Dec 14: the totals are hidden on a phone, so the bars get room back */
+  .mu-cats .m-hide, #score .legend .m-hide { display: none; }  /* Dec 14: Category, odds and Call fit 390 px; the totals are on a laptop */
   .mu-day { padding: 10px 14px; }
   .mu-lineups, .counts { grid-template-columns: 1fr; }
   .mu-lineups > div + div { border-left: 0; border-top: 1px solid var(--line-soft); }
@@ -608,6 +616,7 @@ const store = {
 // kept in this browser, like Last week's Show
 const isOpen = k => store.get("open." + k, false);
 const foldBtn = (k, shut, open = "Show fewer") => `<button class="btn" data-act="fold" data-key="${k}" aria-expanded="${isOpen(k)}">${isOpen(k) ? open : shut}</button>`;
+if (matchMedia("(max-width: 760px)").matches) $("#top-player").placeholder = "Player or feature";  // Dec 14: fits the phone's shared row
 const [hashView, hashQuery] = location.hash.slice(1).split("?");
 const link = new URLSearchParams(hashQuery);
 // Q39c: five rooms, one per job (DESIGN.md "Navigation"), keys 1–5. Each room is its old views in a row (views), each
@@ -1305,11 +1314,11 @@ function viewWeek() {
   // Q39b2: win odds as the one big number in its odds ink, a solid pill, the facts beside; odds as bars, the chase row lit
   const scorePanel = `<div class="panel" id="score"><div class="mu-score"><div class="mu-win"><b style="color:${oddsInk(w.win / 100)}">${chance(w.win / 100)}</b><span>${tip("to win", "Chance you win more categories than you lose, from the score so far and the games left")}</span></div>
       <span class="pill mu-pill ${verdict[0]}">${verdict[1]}</span><dl class="side-by">${facts}</dl></div>
-      <div class="tw"><table class="mu-cats"><thead><tr><th>Category</th><th class="n">${tip("You", youTip)}</th><th class="n">${esc(w.opponent)}</th><th class="n">Your odds</th><th>Call</th></tr></thead><tbody>
-      ${cats.map(([c, d]) => `<tr class="${punted(c) ? "punted-col" : ""}${d.call === "chase" ? " mu-chase" : ""}"><td class="pname">${lab(c)}</td><td class="n">${side(c, d.you)}</td><td class="n">${side(c, d.them)}</td>
+      <div class="tw"><table class="mu-cats"><thead><tr><th>Category</th><th class="n m-hide">${tip("You", youTip)}</th><th class="n m-hide">${esc(w.opponent)}</th><th class="n">Your odds</th><th>Call</th></tr></thead><tbody>
+      ${cats.map(([c, d]) => `<tr class="${punted(c) ? "punted-col" : ""}${d.call === "chase" ? " mu-chase" : ""}"><td class="pname">${lab(c)}</td><td class="n m-hide">${side(c, d.you)}</td><td class="n m-hide">${side(c, d.them)}</td>
         <td class="n"><span class="mu-odds" style="color:${oddsInk(d.odds / 100)}"><span class="mu-bar"><i style="width:${Math.max(d.odds, 2)}%;background:${oddsFill(d.odds / 100)}"></i></span>${chance(d.odds / 100)}</span></td>
         <td><span class="tag ${callCls(d.call)}" title="${CALL_TIP[d.call]}">${CALL[d.call]}</span></td></tr>`).join("")}</tbody></table></div>
-      <p class="legend"><b>You / ${esc(w.opponent)}</b> ${w.live ? "so far → projected final" : "projected final"} · <b>Your odds</b> your chance to take the category this week · <b>Ahead</b> 65%+ · <b>Chase</b> the two in-between nearest 50% · <b>Close</b> the rest of 35–65% · <b>Behind</b> 35% or less</p>
+      <p class="legend"><span class="m-hide"><b>You / ${esc(w.opponent)}</b> ${w.live ? "so far → projected final" : "projected final"} · </span><b>Your odds</b> your chance to take the category this week · <b>Ahead</b> 65%+ · <b>Chase</b> the two in-between nearest 50% · <b>Close</b> the rest of 35–65% · <b>Behind</b> 35% or less</p>
       ${advice ? `<div class="panel-b small muted" style="border-top:1px solid var(--line-soft)">${advice}</div>` : ""}
       ${focusRow(w)}
       ${foot ? `<div class="panel-b small muted" style="border-top:1px solid var(--line-soft)">${foot}</div>` : ""}</div>`;
@@ -2666,8 +2675,8 @@ const FEATURES = [
   ["Start / sit", "matchup/start-sit", "start sit bench lineup swap"],
   // Dec 14: health what-ifs live on each player (his card's Will he play?, Plays / Out on your roster rows): the result
   // points the search box at a player
-  ["Will he play? Set a player out, sitting or cleared", "", "out injured injury cleared health what if sits sit plays playing return questionable gtd", () => { const i = $("#top-player"); i.placeholder = "Type a player: his card has Will he play?"; i.focus();
-    i.addEventListener("blur", () => { i.placeholder = "Find a player or a feature"; }, { once: true }); }],
+  ["Will he play? Set a player out, sitting or cleared", "", "out injured injury cleared health what if sits sit plays playing return questionable gtd", () => { const i = $("#top-player"), was = i.placeholder; i.placeholder = "Type a player: his card has Will he play?"; i.focus();
+    i.addEventListener("blur", () => { i.placeholder = was; }, { once: true }); }],
   ["This week's streams", "pickups/streams", "stream streaming adds plan add use week"],
   ["Streams may drop", "pickups/stream-counts", "pool drop keep streams who"],
   ["Your pending claim", "pickups/stream-counts", "claim waiver ignore"],
@@ -2718,8 +2727,7 @@ function renderShell() {
   const tb = $('.nav[data-view="matchup"]'), flag = tb?.querySelector(".flag"), on = !!st.check?.problems.length;  // Dec 14: roster problems are in Matchup's Do now
   if (tb && on && !flag) tb.querySelector(".key").insertAdjacentHTML("beforebegin", `<span class="flag" role="img" aria-label="Your roster needs a fix" title="Your roster needs a fix: see Do now"></span>`);
   if (!on && flag) flag.remove();
-  $("#league").innerHTML = `<b>${esc(st.league)}</b><span>${st.mode === "points" ? "Points" : st.cats.length + "-cat"} · ${st.teams.length} teams${st.demo ? " · demo data" : ""} ·
-    <select id="me-team" class="me" aria-label="Your team" title="Which team is yours">${st.teams.map(t => opt(t, t, st.me)).join("")}</select></span>`;
+  $("#league").innerHTML = `<b>${esc(st.league)}</b><span><span class="meta">${st.mode === "points" ? "Points" : st.cats.length + "-cat"} · ${st.teams.length} teams · </span>${st.demo ? "demo data · " : ""}<select id="me-team" class="me" aria-label="Your team" title="Which team is yours">${st.teams.map(t => opt(t, t, st.me)).join("")}</select></span>`;
   const ys = st.api && (st.sources || []).find(x => x.key === "yahoo");
   const synced = st.pulled ? (ys?.fetched ? `<span title="${esc(when(ys.fetched))}">Yahoo synced ${esc(ago(ys.fetched))}</span>` : `<span title="${esc(when(st.pulled))}">Snapshot pulled ${esc(ago(st.pulled))}</span>`) : esc(st.fetched ? "Rosters as of " + st.fetched : "");
   $("#league").insertAdjacentHTML("beforeend", synced ? `<span class="m-only">${synced}</span>` : "");  // phones: the sidebar is a tab row
