@@ -322,6 +322,15 @@ tr.cmp-group td, tr.cmp-group:hover td { background: var(--panel-2); color: var(
 .seg button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent-ink); }
 .seg.sm { flex: none; }  /* the top bar's Aim for (M30): chip-sized, beside the punt chips */
 .seg.sm button { padding: 2px 9px; font-size: 12px; }
+.seg.xs { flex: none; vertical-align: middle; margin-left: 6px; }
+td.rh .seg.xs { margin-left: 0; }  /* a roster row's Plays / Out (Dec 14) */
+.seg.xs button { padding: 0 7px; font-size: 11px; line-height: 18px; font-weight: 600; }
+.seg.health button { padding-block: 3px; }
+.seg.health .muted { font-weight: 400; }
+.health-until { gap: 6px; }
+.health-until .input { padding-block: 2px; }
+.health-until.on { color: var(--accent-ink); }
+.health-until.on .input { background: var(--accent-soft); color: var(--accent-ink); border-color: var(--accent); }
 .punts .gap { width: 10px; flex: none; }
 .toolbar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 
@@ -863,7 +872,7 @@ function playerCard() {
   return `<div class="pcard">
     <div class="pcard-h"><div><b>${esc(d.name)}</b>${statusTag(d)} <span class="muted small">${[esc(d.nba), esc(d.pos), own].filter(Boolean).join(" · ")}</span></div>
       <div class="toolbar">${act}${(w => `<button class="btn" data-act="watch" data-name="${esc(d.name)}"${w ? ` data-on="1"` : ""} aria-pressed="${w}" title="${w ? "On your watchlist (top of Waivers): click to stop watching" : "Keep an eye on him: he goes on the watchlist at the top of Waivers, marked when something changes"}">${w ? "Watching" : "Watch"}</button>`)((S.state.watch || []).some(x => x.name === d.name))}<button class="btn" data-act="cmp-add" data-name="${esc(d.name)}" title="${inCmp ? "Open Compare" : "Add him to Compare (2 to 4 players side by side)"}">${inCmp ? "Open compare" : "Compare"}</button><button class="btn" data-act="card" data-name="${esc(C.name)}" data-t="${C.t}">Close</button></div></div>
-    <div class="toolbar small" style="align-items:center"><span class="muted">Will he play?</span>${quickHealth(d.name)}<span class="muted">Out until a date, or his line: What if, below.</span></div>
+    <div class="toolbar small" style="align-items:center"><span class="muted">Will he play?</span>${quickHealth(d.name, d.status ? `${esc(d.status)}${d.return ? ` · back ${mdy(d.return)}` : ""}` : "Healthy")}</div>
     ${d.injury ? `<div class="small">${esc(d.injury)}${d.return ? ` <span class="muted">Expected back ${mdy(d.return)}.</span>` : ""}</div>` : ""}
     ${d.lift ? `<div class="small">${d.lift.map(l => `While ${liftWhen(l)}: ${[["MIN", "min"], ...cats.filter(c => l[c] != null).map(c => [c, lab(c)])]
       .filter(([c]) => c === "MIN" || Math.abs(l[c]) >= 0.2).map(([c, n]) => `<span class="${punted(c) ? "punted-col" : ""}">${l[c] > 0 ? "+" : ""}${l[c].toFixed(1)} ${n}</span>`).join(", ")} a game.${liftSeen(l)}`).join(" ")}
@@ -878,25 +887,35 @@ function playerCard() {
     ${d.news?.length ? `<div><h3 class="small muted">Latest news <span title="ESPN's fantasy news. It never changes a number by itself">(ESPN)</span></h3><ul class="news">${d.news.map(x => newsItem(x)).join("")}</ul></div>` : ""}</div>`;
 }
 // Dec 14 (Martin: "set someone as out or cleared to play tdy"): one-click health what-ifs, kept beside his other what-if
-// fields; the same buttons on the card and on Do now's game-time decisions
-function quickHealth(name, small) {
-  const w = (S.state.what || []).find(x => x.name === name) || {}, h = w.health || "";
-  const b = (v, label, tip) => `<button class="btn${small ? "" : " ghost"}" data-act="what-quick" data-name="${esc(name)}" data-health="${v}" aria-pressed="${h === v}" title="${tip}"${small ? ` style="padding-block:1px"` : ""}>${label}</button>`;
-  return `<span class="seg" role="group" aria-label="Will ${esc(name)} play?">${b("healthy", "Plays", "Count him as cleared: healthy from today, every number rebuilt on it")}${b("sit", "Sits next game", "Count him out of his next game only")}${small ? "" : b("out", "Out for season", "Count him out for the rest of the season: his teammates get his minutes")}</span>${h ? ` <button class="btn ghost" data-act="what-quick" data-name="${esc(name)}" data-health="" title="Back to what the injury report says"${small ? ` style="padding-block:1px"` : ""}>As reported</button>` : ""}`;
+// fields. One segmented control, his current state pressed: As reported (his tag), Plays, Sits next game, Out for
+// season, then Out until a date (the card only). Do now's game-time calls get the short one (small)
+function quickHealth(name, tag, small) {
+  const w = (S.state.what || []).find(x => x.name === name) || {}, h = w.health === "out" && w.until ? "until" : w.health || "";
+  // his card's tag follows a health what-if, so the injury report's own is kept from before one is set (this browser)
+  const seen = store.get("reported", {});
+  if (!h && tag && seen[name] !== tag) store.set("reported", { ...seen, [name]: tag });
+  if (h) tag = seen[name] || "";
+  const b = (v, label, tip) => `<button data-act="what-quick" data-name="${esc(name)}" data-health="${v}" aria-pressed="${h === v}" title="${tip}">${label}</button>`;
+  return `<span class="seg health" role="group" aria-label="Will ${esc(name)} play?">${b("", `As reported${tag ? ` <span class="muted">(${tag})</span>` : ""}`, "What the injury report says: no what-if on his health")}${b("healthy", "Plays", "Count him as cleared: healthy from today, every number rebuilt on it")}${b("sit", "Sits next game", "Count him out of his next game only")}${small ? "" : b("out", "Out for season", "Count him out for the rest of the season: his teammates get his minutes")}</span>${small ? ""
+    : `<label class="field health-until${h === "until" ? " on" : ""}" title="Count him out until this date: his teammates get his minutes until then">Out until <input class="input" type="date" data-act="what-until" data-name="${esc(name)}" min="${S.state.matchup_days?.[0] || ""}" value="${h === "until" ? w.until : ""}"></label>`}`;
+}
+// a roster row's compact Plays / Out (Day by day's lineups, My team's roster): the same health what-if as the card's
+// Will he play?, one click on, the pressed one clicked again off
+function rowHealth(name) {
+  if (!S.state.roster.some(p => p.name === name)) return "";  // a planned add isn't yours yet
+  const h = (S.state.what || []).find(x => x.name === name)?.health || "";
+  const b = (v, label, tip) => `<button data-act="what-quick" data-name="${esc(name)}" data-health="${h === v ? "" : v}" aria-pressed="${h === v}" title="${h === v ? `On: ${tip}. Click to go back to the injury report` : `What if ${tip}: every number in the app is rebuilt on it until you clear it`}">${label}</button>`;
+  return `<span class="seg xs row-health" role="group" aria-label="Will ${esc(name)} play?">${b("healthy", "Plays", "he plays from today")}${b("sit", "Out", "he sits his next game")}</span>`;
 }
 // What if (Q27): his line, production, minutes or health as you set them; every view is rebuilt on it until cleared
 const WHAT_LINE = [["", "As projected"], ["form", "Keeps up his last 14 days"], ["season", "This season's averages so far"], ["last", "Last season's level"]];
-const WHAT_HEALTH = [["", "As reported"], ["healthy", "Healthy from today"], ["sit", "Sits his next game"], ["until", "Out until…"], ["out", "Out for the season"]];
 function whatIf(d) {
   const w = (S.state.what || []).find(x => x.name === d.name) || {};
-  const health = w.health === "out" && w.until ? "until" : w.health || "";
   return `<div><h3 class="small muted">What if <span title="Change what the model assumes about him. Every number in the app is then rebuilt on it, on every tab, until you clear it">(your call, not the model's)</span></h3>
     <div class="toolbar" style="margin-top:6px">
       <label class="field">Plays like <select id="wi-line">${WHAT_LINE.map(([v, h]) => opt(v, h, w.line || "")).join("")}</select></label>
       <label class="field" title="All of his counting stats up or down by this much, on top of the line picked">Production <select id="wi-pct">${[["", "As is"], ...[30, 20, 10, -10, -20, -30].map(x => [String(x), (x > 0 ? "+" : "−") + Math.abs(x) + "%"])].map(([v, h]) => opt(v, h, w.pct ? String(w.pct) : "")).join("")}</select></label>
       <label class="field" title="Minutes a game. His line is scaled at the same production per minute">Minutes <input class="input" id="wi-min" type="number" min="4" max="44" step="1" inputmode="numeric" style="width:64px" placeholder="${d.lines?.ros?.MIN != null ? Math.round(d.lines.ros.MIN) : ""}" value="${w.min ?? ""}"></label>
-      <label class="field" title="Out: his teammates get his minutes until he's back">Health <select id="wi-health">${WHAT_HEALTH.map(([v, h]) => opt(v, h, health)).join("")}</select></label>
-      <input class="input" id="wi-until" type="date" aria-label="Out until" min="${S.state.matchup_days?.[0] || ""}" value="${w.until || ""}" ${health === "until" ? "" : "hidden"}>
       <button class="btn primary" data-act="what-set" data-name="${esc(d.name)}">Apply</button>
       ${w.text ? `<button class="btn" data-act="what-clear" data-name="${esc(d.name)}">Clear</button>` : ""}
     </div>${w.text ? `<div class="small" style="margin-top:6px">Now: <b>${esc(w.text)}</b>.</div>` : ""}</div>`;
@@ -1068,7 +1087,7 @@ function viewTeam() {
   const outlook = prof ? `Projected ${ord(prof.rank)} of ${n} · wins ${pct(prof.win)} of ${oneWin() ? "weekly matchups" : "categories"} · ${po ? `${chance(po.playoffs)} to make the playoffs · ${aimTitle() ? `${chance(po.title)} to win the title · ` : ""}` : ""}` : "";
   return `<div class="head"><div><h1>${esc(st.me)}</h1><p class="sub">${outlook}${st.check ? `${st.check.active} of ${st.check.spots} active spots filled${st.check.il ? `, ${st.check.il} in ${st.check.il > 1 ? "IL slots" : "an IL slot"}` : ""}` : `${st.roster.length} players`}${S.punt.length ? ` · punting ${S.punt.map(lab).join(", ")}` : ""}</p></div>${prof ? `<div class="trends">${trendsHead({ season: prof.win * 100, playoffs: po ? po.playoffs * 100 : null })}</div>` : ""}</div>
     ${strip}${todo}
-    <div class="panel"><div class="panel-h"><div><h2>Roster</h2><p>Category cells are z-scores vs a typical rostered player. Green helps you, red hurts.</p></div></div>${playerTable(st.roster)}${needDrop() ? "" : ilPlan(st.il_plan)}</div>
+    <div class="panel"><div class="panel-h"><div><h2>Roster</h2><p>Category cells are z-scores vs a typical rostered player. Green helps you, red hurts.</p></div></div>${playerTable(st.roster, { extra: [{ h: tip("Will he play?", "Plays or Out sets a what-if on his health (Out: he sits his next game) and every number in the app is rebuilt on it. Click it again, or Clear in What this counts, to go back to the injury report. More choices on his card"), v: p => rowHealth(p.name), cls: "rh" }] })}${needDrop() ? "" : ilPlan(st.il_plan)}</div>
     ${newsPanel()}`;
 }
 
@@ -1361,7 +1380,7 @@ function daysPanel(w) {
 }
 // a day's players for both sides (Martin, Nov 28): starters, then who sits; an expected add (M20) tagged
 function dayLineups(P, w) {
-  const side = (ps, who) => `<div><h3>${who}<span>${ps.filter(p => p.start).length} start</span></h3>${ps.length ? `<ul>${ps.map(p => `<li class="${p.start ? "" : "sits"}">${nameBtn(p.name)}<small>${esc(p.nba || "")}${p.start ? "" : " · sits"}</small>${p.add ? `<span class="tag" title="Not on their roster: a free agent the model expects them to stream into their open spot. Turn it off in What this counts">expected add</span>` : ""}</li>`).join("")}</ul>` : `<p class="small muted" style="margin:0">Nobody with a game left.</p>`}</div>`;
+  const side = (ps, who) => `<div><h3>${who}<span>${ps.filter(p => p.start).length} start</span></h3>${ps.length ? `<ul>${ps.map(p => `<li class="${p.start ? "" : "sits"}">${nameBtn(p.name)}<small>${esc(p.nba || "")}${p.start ? "" : " · sits"}</small>${p.add ? `<span class="tag" title="Not on their roster: a free agent the model expects them to stream into their open spot. Turn it off in What this counts">expected add</span>` : ""}${who === "You" ? rowHealth(p.name) : ""}</li>`).join("")}</ul>` : `<p class="small muted" style="margin:0">Nobody with a game left.</p>`}</div>`;
   return `<div class="mu-lineups">${side(P[0], "You")}${side(P[1], esc(w.opponent))}</div>`;
 }
 // today (the old Today panel): both lineups in slot order with live lines, then tonight's totals against what was expected
@@ -1375,7 +1394,7 @@ function todayLineups(w, N) {
   const side = (rows, who) => { const pl = rows.some(r => !r.locked);  // Plays only while someone's game is still to come
     if (!rows.length) return `<div class="panel-b small muted">${who}: nobody plays today.</div>`;
     return `<div class="tw"><table><thead><tr><th>${who}</th><th>Player</th><th>Game</th>${pl ? `<th class="n">Plays</th>` : ""}<th>Tonight</th></tr></thead><tbody>
-    ${rows.map(r => `<tr${r.slot === "BN" ? ` class="muted"` : ""}><td class="muted">${esc(r.slot)}</td><td class="pname">${nameBtn(r.name)}${r.status ? `<span class="tag ${["O", "INJ", "SUSP"].includes(r.status) ? "out" : ""}">${esc(r.status)}</span>` : ""}</td>
+    ${rows.map(r => `<tr${r.slot === "BN" ? ` class="muted"` : ""}><td class="muted">${esc(r.slot)}</td><td class="pname">${nameBtn(r.name)}${r.status ? `<span class="tag ${["O", "INJ", "SUSP"].includes(r.status) ? "out" : ""}">${esc(r.status)}</span>` : ""}${who === "You" && !r.locked ? rowHealth(r.name) : ""}</td>
       <td>${game(r)}</td>${pl ? `<td class="n ${r.locked ? "muted" : r.plays < 70 ? "neg" : ""}">${r.locked ? "—" : r.plays + "%"}</td>` : ""}<td class="line">${r.line ? line(r.line) : `<span class="muted">${r.locked ? "—" : "to come"}</span>`}</td></tr>`).join("")}
     ${who === "You" && empty.length ? `<tr><td class="muted">Empty</td><td colspan="${pl ? 4 : 3}" class="muted" style="white-space:normal">${and(empty)}: nobody else of yours with a game fits</td></tr>` : ""}</tbody></table></div>`; };
   const night = N.night && `<div class="tw" style="border-top:1px solid var(--line-soft)"><table><thead><tr><th>${tip("Tonight", "Your starters' and theirs in games that have tipped off, live from nba.com, against every starter tonight at his chance to play")}</th>
@@ -1442,7 +1461,7 @@ function doNow(w) {
     const ch = N.change;
     if (first && N.you.length) add(3, tipAt, `First tip at ${esc(N.lock.at)}: set your lineup on Yahoo and make today's moves before then.`, lineup);
     if (ch && (ch.start.length || ch.sit.length)) add(3, tipAt, `Your Yahoo lineup (as pulled ${clockOf(ch.pulled)}) ${and([ch.start.length && `benches <b>${and(ch.start.map(esc))}</b>: start ${ch.start.length > 1 ? "them" : "him"}`, ch.sit.length && `starts <b>${and(ch.sit.map(esc))}</b>: bench ${ch.sit.length > 1 ? "them" : "him"}`].filter(Boolean))}.`, lineup);
-    N.decide.forEach(d => add(3, d.at ? `Before ${esc(d.at)}` : "Today", `Check <b>${esc(d.name)}</b>: ${esc(d.as)}, ${d.plays}% to play. Heard he's in or out? ${quickHealth(d.name, 1)}`, lineup));
+    N.decide.forEach(d => add(3, d.at ? `Before ${esc(d.at)}` : "Today", `Check <b>${esc(d.name)}</b>: ${esc(d.as)}, ${d.plays}% to play. Heard he's in or out? ${quickHealth(d.name, "", 1)}`, lineup));
     if (toCome && N.empty.length && A?.left && !N.moves.length) add(3, tipAt, `${N.empty.length > 1 ? "Starting slots are" : "A starting slot is"} empty tonight (${and(N.empty.map(esc))}): nobody of yours fits, so a stream could fill it.`, go("Streams", "pickups/streams"));
   }
   // Dec 14 (Martin): roster problems live here only (the banner over Matchup and Season is gone), with Who to drop's pick;
@@ -2632,6 +2651,10 @@ const FEATURES = [
   ["What this counts: every switch", "matchup/counts", "switches settings assumptions undo counts"],
   ["Do now: reminders", "matchup/do-now", "reminders todo to do tips trade deadline dates reset what should i do"],
   ["Start / sit", "matchup/start-sit", "start sit bench lineup swap"],
+  // Dec 14: health what-ifs live on each player (his card's Will he play?, Plays / Out on your roster rows): the result
+  // points the search box at a player
+  ["Will he play? Set a player out, sitting or cleared", "", "out injured injury cleared health what if sits sit plays playing return questionable gtd", () => { const i = $("#top-player"); i.placeholder = "Type a player: his card has Will he play?"; i.focus();
+    i.addEventListener("blur", () => { i.placeholder = "Find a player or a feature"; }, { once: true }); }],
   ["This week's streams", "pickups/streams", "stream streaming adds plan add use week"],
   ["Streams may drop", "pickups/stream-counts", "pool drop keep streams who"],
   ["Your pending claim", "pickups/stream-counts", "claim waiver ignore"],
@@ -2669,7 +2692,7 @@ function findFeatures(q) {
   const box = $("#finds"), w = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const hits = q.trim().length < 2 ? [] : FEATURES.map((f, i) => [f, i]).filter(([[n, , more]]) => w.every(x => (n + " " + more).toLowerCase().includes(x))).slice(0, 8);
   box.hidden = !hits.length;
-  box.innerHTML = hits.map(([[n, to], i]) => `<button class="btn" data-feat="${i}">${esc(n)} <span>· ${ROOMS[to.split("/")[0]].name}</span></button>`).join("");
+  box.innerHTML = hits.map(([[n, to], i]) => `<button class="btn" data-feat="${i}">${esc(n)} <span>· ${to ? ROOMS[to.split("/")[0]].name : "a player's card"}</span></button>`).join("");
   document.documentElement.style.setProperty("--top-h", topH() + "px");
 }
 function clearFind() { $("#top-player").value = ""; findFeatures(""); }
@@ -2825,7 +2848,7 @@ document.addEventListener("click", async e => {
   if (j) { e.preventDefault(); history.replaceState(null, "", j.getAttribute("href")); return jumpTo(j.dataset.sec); }
   const t = e.target.closest("button, [role=button], [data-pick], tr[data-act]"); if (!t) return;
   if (t.dataset.view) return setView(t.dataset.view);
-  if (t.dataset.feat) { const f = FEATURES[+t.dataset.feat]; clearFind(); f[3]?.(); return setView(f[1]); }
+  if (t.dataset.feat) { const f = FEATURES[+t.dataset.feat]; clearFind(); f[3]?.(); return f[1] && setView(f[1]); }
   if (t.dataset.go) return setView(t.dataset.go);
   if (t.dataset.aim) return setAim(t.dataset.aim);
   if (t.dataset.punt) {
@@ -2868,10 +2891,9 @@ document.addEventListener("click", async e => {
     return setWhat({ player: n, line: w.line || "", pct: w.pct || null, min: w.min || null, health: h, until: "" }, `${n} ${say}: every tab is on it`);
   }
   if (act === "what-set") {
-    const h = $("#wi-health").value, until = $("#wi-until").value;
-    if (h === "until" && !until) return toast("Pick the date he's out until");
+    const w = (S.state.what || []).find(x => x.name === t.dataset.name) || {};  // health is set by Will he play?, kept here
     return setWhat({ player: t.dataset.name, line: $("#wi-line").value, pct: +$("#wi-pct").value || null, min: +$("#wi-min").value || null,
-                     health: h === "until" ? "out" : h, until: h === "until" ? until : "" }, "What if applied: every tab is on it");
+                     health: w.health || "", until: w.until || "" }, "What if applied: every tab is on it");
   }
   if (act === "what-clear") {  // with Undo: puts each cleared what-if back as it was
     const n = t.dataset.name, old = (S.state.what || []).filter(x => !n || x.name === n);
@@ -3031,7 +3053,10 @@ document.addEventListener("change", async e => {
   }
   if (t.dataset.tdrop != null) { S.trade.drop = [...new Set([...document.querySelectorAll("select[data-tdrop]")].map(e => e.value).filter(Boolean))]; return evaluate(); }
   if (t.id === "lg-period") { S.league.period = t.value; S.league.error = null; return render(); }
-  if (t.id === "wi-health") { const u = $("#wi-until"); u.hidden = t.value !== "until"; if (!u.hidden) u.focus(); return; }
+  if (t.dataset.act === "what-until") {  // Will he play?'s Out until: a date sets it, clearing the date goes back to the report
+    const n = t.dataset.name, w = (S.state.what || []).find(x => x.name === n) || {};
+    return setWhat({ player: n, line: w.line || "", pct: w.pct || null, min: w.min || null, health: t.value ? "out" : "", until: t.value }, t.value ? `${n} out until ${mdy(t.value)}: every tab is on it` : `${n} as the injury report says`);
+  }
   if (t.id.startsWith("wi-")) return;  // the rest of the card's What if waits for Apply
   if (t.id === "trade-team") { S.trade.team = t.value; S.trade.get.clear(); S.trade.result = S.trade.ask = null; return render(); }
   if (t.id === "find-player") return pickPlayer(t.value);
