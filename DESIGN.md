@@ -22,6 +22,7 @@ colors:
   warn: "oklch(76% 0.14 75)"
   warn-soft: "oklch(95% 0.05 85)"
   warn-ink: "oklch(45% 0.1 70)"
+  on-warn: "oklch(25% 0.06 70)"
   bg-dark: "oklch(17.5% 0.008 260)"
   panel-dark: "oklch(21% 0.009 260)"
   panel-2-dark: "oklch(23.5% 0.01 260)"
@@ -63,6 +64,11 @@ typography:
     fontFamily: "{typography.body.fontFamily}"
     fontSize: "15px"
     fontWeight: 650
+  section:
+    fontFamily: "{typography.body.fontFamily}"
+    fontSize: "18px"
+    fontWeight: 650
+    letterSpacing: "-0.01em"
   label:
     fontFamily: "{typography.body.fontFamily}"
     fontSize: "12px"
@@ -170,6 +176,7 @@ Each room sets `--h` and gets three steps from one ramp: `room` (icon stroke), `
 - **pos / neg**: fill colors for z-score cells, mixed with transparency up to 50% by magnitude (`|z| / 2.5`).
 - **pos-ink / neg-ink**: the text versions of the same hues for signed numbers (`+1.20`, `-0.85`). `pos` / `neg` are fills only (2.9:1 as text): odds as coloured text go through `oddsInk()` (pos-ink / neg-ink / muted), dots and bars through `oddsColor()`.
 - **warn-soft / warn-ink**: data-source notices (demo data, a stale snapshot).
+- **on-warn** (`--on-warn`, dark amber): text on a solid warn fill (the Chase tag), both themes (Dec 14: was a literal).
 - **warn** (amber fill): the one or two categories worth chasing (the in-between ones nearest 50%, Dec 14; the rest of the middle are "Close", plain tag) (its Call tag solid amber, its row at 12%), Do now's this-week rows (12%), and the middle of the odds scale on bars. Text on it is dark amber, never white.
 - **Odds bars** (Q39b2): category odds draw as a 72px, 6px-high bar on `line-soft`, filled to the odds in pos (≥65), warn (between) or neg (≤35), the same cutoffs as the Ahead / Behind calls (Martin, Dec 14), the percent beside it in pos-ink / neg-ink / muted. The match's win odds (stat-lg) and each day's "to win after it" use the same inks. Over 99 shows ">99", under 1 "<1".
 
@@ -184,6 +191,7 @@ One system sans for everything (Segoe UI Variable on Windows), tabular numerals 
 
 ### Hierarchy
 - **h1** 24px / 650, -0.015em: one per room, beside the room's 34px title tile (`room-soft` fill, icon in `room-ink`).
+- **section** 18px / 650, -0.01em (`.sec-t`): a room's section heading where a room holds several old views (Season's Strategy, My team, League, Schedule), between the room's h1 and its panels' h2s.
 - **h2** 15px / 650: panel titles.
 - **body** 14px / 400.
 - **label** 12px / 550, muted: table headers, category labels, panel descriptions (12.5px).
@@ -207,7 +215,7 @@ Flat with one soft lift: panels use `0 1px 2px` plus `0 4px 12px` at 5–6% alph
 
 ## Shapes
 
-Radii step 2 / 4 / 6 / 8 / 12 / pill: rank bars 2px, z-score cells and tags 4px, controls 6px, the brand mark 7px, panels 8px, chat bubbles 12px, chips and verdict pills fully round.
+Radii step 2 / 4 / 6 / 8 / 12 / pill: rank bars 2px, z-score cells and tags 4px, controls 6px, the brand mark 7px, panels and a room's title tile 8px, chat bubbles 12px, chips, verdict pills and Matchup's odds bars fully round.
 
 ## Components
 
@@ -218,7 +226,7 @@ Default: white with a `line-strong` border, 13px / 550, 5px 12px. Every room act
 Punt chips and chat suggestions. Pressed punt chip inverts to text-on-bg with a strike-through, so a punted category is clear at a glance.
 
 ### Cards / Containers
-Panels only. Never nest a panel in a panel. A panel's header (16px 20px 12px) has no rule under it (Q39b2); its body is 20px from the sides, and a full-bleed table's first and last columns pad 20px so they line up with the title. Rules inside a panel are `line-soft`; `line` stays for the table head's underline and the panel's border. Rows are 9px 12px.
+Panels only. Never nest a panel in a panel: a scrolling list inside one is an inset well (`panel-2` fill, 6px radius, no border; Trades' pickers since Dec 14). Prose (panel descriptions, notes, empty states) wraps at about 85ch; a note's full-width rule stays, its right padding grows instead. Legends stay one line. A panel's header (16px 20px 12px) has no rule under it (Q39b2); its body is 20px from the sides, and a full-bleed table's first and last columns pad 20px so they line up with the title. Rules inside a panel are `line-soft`; `line` stays for the table head's underline and the panel's border. Rows are 9px 12px.
 
 ### Sidebar foot (Q39b2)
 One line, "Yahoo synced 6 min ago" (the ten source times move to its title / tip). Each nav item shows its key (1–5) at the right in faint 11px.
@@ -256,7 +264,7 @@ A table row that picks what another panel shows (Strategy's Every build, League'
 The top bar's player search opens the card under the player's row when a player table on screen holds him. Otherwise the same card sits in its own panel at the top of the view (`.card-panel`, first in the column, under the top bar), closed by its Close button or a tab change. Never a modal or a popover.
 
 ### Trade pickers
-Two checkable player lists (You give, You get) in a bordered scroll box with a sticky heading row (Player, Value; 12px muted). Value sits in a fixed 44px right-aligned column in pos / neg ink, and the lock button closes each row. A heading that needs explaining is an instant tip (below). Ticking players on both sides evaluates the deal at once; there are no per-player win % columns (tried Nov 7: a free-agent baseline read as noise).
+Two checkable player lists (You give, You get) in an inset scroll well (panel-2, no border, Dec 14) with a sticky heading row (Player, Value; 12px muted). Value sits in a fixed 44px right-aligned column in pos / neg ink, and the lock button closes each row. A heading that needs explaining is an instant tip (below). Ticking players on both sides evaluates the deal at once; there are no per-player win % columns (tried Nov 7: a free-agent baseline read as noise).
 
 ### Compare table
 Rows are numbers, columns are deals (Saved trades) or players (Compare), the row label in muted 12px. On Compare, bold marks who's ahead on each number, a muted grey sub-heading row starts each group (NBA games, Per game) and category rows are z-score cells with the chosen per-game line beside them. A punted category dims its whole row (`tr.punted-col`).

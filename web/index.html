@@ -28,6 +28,7 @@
   --warn: oklch(76% 0.14 75);
   --warn-soft: oklch(95% 0.05 85);
   --warn-ink: oklch(45% 0.1 70);
+  --on-warn: oklch(25% 0.06 70);  /* text on a solid warn fill (the Chase tag), both themes */
   --shadow: 0 1px 2px oklch(30% 0.02 260 / 0.06), 0 4px 12px oklch(30% 0.02 260 / 0.05);
   --radius: 8px;
   color-scheme: light;
@@ -129,7 +130,7 @@ select.me { field-sizing: content; border: 0; background: none; padding: 0 2px; 
 h1 { font-size: 24px; font-weight: 650; margin: 0; letter-spacing: -0.015em; }
 /* Q39c: a room is its title, a jump row to its sections, then each section (an old view) with its own heading */
 .room-h { display: flex; align-items: center; gap: 12px; }
-.room-tile { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 9px; background: var(--room-soft); color: var(--room-ink); flex: none; }
+.room-tile { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 8px; background: var(--room-soft); color: var(--room-ink); flex: none; }
 .room-tile svg.i { width: 20px; height: 20px; }
 .jump { position: sticky; top: var(--top-h, 57px); z-index: 4; display: flex; gap: 6px; margin: -12px 0 -8px; padding: 8px 0; background: color-mix(in oklch, var(--bg) 92%, transparent); backdrop-filter: blur(8px); overflow-x: auto; scrollbar-width: none; }
 .jump a { flex: none; font-size: 12.5px; padding: 4px 11px; border: 1px solid var(--line); border-radius: 999px; color: var(--muted); text-decoration: none; background: var(--panel); white-space: nowrap; transition: background .15s, color .15s, border-color .15s; }
@@ -141,6 +142,10 @@ h1 { font-size: 24px; font-weight: 650; margin: 0; letter-spacing: -0.015em; }
 /* Q39c: a table's abbreviated headers in one muted line under it, so no column is hover-only */
 .legend { margin: 0; padding: 8px 20px 10px; border-top: 1px solid var(--line-soft); color: var(--muted); font-size: 12px; }
 .legend b { color: var(--text); font-weight: 600; }
+/* Dec 14: prose reads at ~85ch on a 1440 px panel (was 150-170): descriptions, notes and empty states; legends stay one line */
+.panel-h p, .head .sub, .empty { max-width: 85ch; }
+.panel-b.small:not([style*="flex"], .fold-foot) { padding-right: max(20px, calc(100% - 85ch - 20px)); }
+.panel-h p, .head .sub, .empty, .panel-b.small, .notice { text-wrap: pretty; }
 .fold-foot { border-top: 1px solid var(--line-soft); display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-block: 10px; }
 h2 { font-size: 15px; font-weight: 650; margin: 0; }
 .sub { color: var(--muted); margin: 4px 0 0; }
@@ -257,18 +262,18 @@ details > summary { cursor: pointer; margin-top: 10px; color: var(--muted); }
 
 /* trade */
 .picker { display: flex; flex-direction: column; gap: 10px; }
-.plist { display: flex; flex-direction: column; max-height: 360px; overflow: auto; border: 1px solid var(--line); border-radius: 6px; }
-.pitem, .phead { display: grid; grid-template-columns: 18px 1fr 66px 44px 20px; align-items: center; gap: 10px; padding: 6px 10px; border-bottom: 1px solid var(--line); }
+.plist { display: flex; flex-direction: column; max-height: 360px; overflow: auto; background: var(--panel-2); border-radius: 6px; }  /* Dec 14: an inset well, never a panel in a panel */
+.pitem, .phead { display: grid; grid-template-columns: 18px 1fr 66px 44px 20px; align-items: center; gap: 10px; padding: 6px 10px; border-bottom: 1px solid var(--line-soft); }
 .pitem { cursor: pointer; }
 .pitem .n, .phead .n { text-align: right; }
-.phead { position: sticky; top: 0; z-index: 1; background: var(--panel); padding-top: 7px; padding-bottom: 7px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.phead { position: sticky; top: 0; z-index: 1; background: var(--panel-2); border-bottom-color: var(--line); padding-top: 7px; padding-bottom: 7px; font-size: 12px; font-weight: 600; color: var(--muted); }
 /* the instant tip (Nov 7, Nov 24): a label that needs explaining is underlined dotted; hovering, tapping or focusing it
    shows #tip under it (fixed, so a scrolling table never clips it). Native title tooltips were too slow to notice */
 [data-tip] { cursor: help; text-decoration: underline dotted var(--line-strong); text-underline-offset: 3px; text-decoration-thickness: 1px; border-radius: 4px; }
 [data-tip]:hover, [data-tip]:focus-visible { color: var(--text); text-decoration-color: var(--muted); }
 #tip { white-space: pre-line; position: fixed; z-index: 30; max-width: min(300px, calc(100vw - 16px)); padding: 8px 10px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--panel); color: var(--text); box-shadow: var(--shadow); font-size: 12.5px; font-weight: 400; line-height: 1.4; text-align: left; pointer-events: none; }
 .pitem:last-child { border-bottom: 0; }
-.pitem:hover { background: var(--panel-2); }
+.pitem:hover { background: var(--panel); }
 .pitem input { accent-color: var(--accent); margin: 0; }
 .pitem.on { background: var(--accent-soft); }
 select, .input { border: 1px solid var(--line-strong); background: var(--panel); border-radius: 6px; padding: 6px 10px; }
@@ -307,7 +312,6 @@ td.why { white-space: normal; min-width: 240px; }
 .daybtn[aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--accent); }
 tr.cmp-group td, tr.cmp-group:hover td { background: var(--panel-2); color: var(--muted); font-size: 12px; font-weight: 600; padding: 6px 10px; }
 .verdict { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
-.big { font-size: 28px; font-weight: 700; letter-spacing: -0.02em; line-height: 1; }
 .pill { display: inline-flex; align-items: center; padding: 3px 10px; border-radius: 999px; font-weight: 650; font-size: 12.5px; text-transform: capitalize; }
 .pill.accept { background: color-mix(in oklch, var(--pos) 20%, transparent); color: var(--pos-ink); }
 .pill.decline { background: color-mix(in oklch, var(--neg) 18%, transparent); color: var(--neg-ink); }
@@ -356,7 +360,7 @@ td.rh .seg.xs { margin-left: 0; }  /* a roster row's Plays / Out (Dec 14) */
 .sugs { display: flex; gap: 6px; flex-wrap: wrap; }
 
 /* states */
-.empty { padding: 28px 16px; text-align: center; color: var(--muted); }
+.empty { padding: 28px 16px; text-align: center; color: var(--muted); margin-inline: auto; }
 .empty b { display: block; color: var(--text); margin-bottom: 4px; }
 .skel { height: 14px; border-radius: 4px; background: var(--line); margin: 12px 16px; animation: pulse 1.2s ease-in-out infinite alternate; }
 @keyframes pulse { from { opacity: .45; } to { opacity: 1; } }
@@ -425,11 +429,11 @@ td.rh .seg.xs { margin-left: 0; }  /* a roster row's Plays / Out (Dec 14) */
 .pill.mu-pill.toss-up { background: var(--line); color: var(--text); }
 /* category odds as a bar on the odds scale; the call a filled tag; the chase row lit amber */
 .mu-odds { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; }
-.mu-bar { width: 72px; height: 6px; border-radius: 3px; background: var(--line-soft); overflow: hidden; }
-.mu-bar i { display: block; height: 100%; border-radius: 3px; }
+.mu-bar { width: 72px; height: 6px; border-radius: 999px; background: var(--line-soft); overflow: hidden; }
+.mu-bar i { display: block; height: 100%; border-radius: 999px; }
 .mu-cats .tag.safe { background: color-mix(in oklch, var(--pos) 26%, transparent); }
 .mu-cats .tag.out { background: color-mix(in oklch, var(--neg) 22%, transparent); }
-.mu-cats .tag.chase { background: var(--warn); color: oklch(25% 0.06 70); }
+.mu-cats .tag.chase { background: var(--warn); color: var(--on-warn); }
 .mu-cats tr.mu-chase td { background: color-mix(in oklch, var(--warn) 12%, transparent); }
 b.mu-c { color: var(--warn-ink); }
 /* Day by day: a strip of day buttons (hairlines from the gap), the picked one in the room's hue; lineups in two columns */
