@@ -517,6 +517,7 @@ b.mu-c { color: var(--warn-ink); }
 /* the finder's settings line: the difficulty in words, settings off their default lit (What this counts) */
 .fset { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 8px 20px; border-bottom: 1px solid var(--line-soft); }
 .fset-on { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.tag.plan { background: var(--accent-soft); color: var(--accent-ink); }  /* Dec 14: a planned add, not on your roster yet */
 .fset .tag.on { margin-left: 0; background: var(--accent-soft); color: var(--accent-ink); }
 .fset .btn { padding: 2px 10px; font-size: 12.5px; }
 @media (max-width: 760px) {  /* Q37 phone: 13 px checkboxes, 24 px locks, 26 px day buttons */
@@ -818,10 +819,10 @@ function playerTable(players, { extra = [], empty = "No players.", dim = [], not
   if (!players?.length) return `<div class="empty">${empty}</div>`;
   const cats = S.state.cats, punted = c => S.punt.includes(c) || dim.includes(c);
   const wk = players.some(p => p.games !== undefined), po = players.some(p => p.playoff_games), cols = 6 + extra.length + wk + po + (isPoints() ? 1 : cats.length);
-  const head = `<tr><th>Player</th>${extra.map(x => `<th class="${x.cls ? "" : "n"}">${x.h}</th>`).join("")}${wk ? `<th class="n">${tip("Wk", "His NBA games left this week (Monday to Sunday), after any return date")}</th>` : ""}${po ? `<th class="n">${tip("PO", PO_TIP)}</th>` : ""}<th class="n">${tip("GP", "Games he's played this season")}</th>
+  const head = `<tr><th>Player</th>${extra.map(x => `<th class="${x.cls ? "" : "n"}">${x.h}</th>`).join("")}${wk ? `<th class="n">${tip("Wk", "His NBA games left this week (Monday to Sunday), after any return date")}</th>` : ""}${po ? `<th class="n">${tip("Playoffs", PO_TIP)}</th>` : ""}<th class="n">${tip("GP", "Games he's played this season")}</th>
     <th class="n">${tip("Plays", "His expected share of the games left: how often he's suited up, and his injury status")}</th>
     <th class="n">${tip("Value", `Rest-of-season value on your build${isPoints() ? "" : ": his category z-scores added up"}. An arrow: he's run well above or below it over ${formWin()}`)}</th><th class="n">${tip("Now", "How this season looks so far (what Yahoo's ranks show). Green or red against Value: a hot or cold start")}</th>
-    <th class="n">${tip("Mkt", "Trade-market value (100 = the market's top player) and market rank: Yahoo's preseason rank blended with this season's, weighted by games played")}</th>
+    <th class="n">${tip("Market", "Trade-market value (100 = the market's top player) and market rank: Yahoo's preseason rank blended with this season's, weighted by games played")}</th>
     ${isPoints() ? `<th class="n">FP/G</th>` : cats.map(c => `<th class="n z ${punted(c) ? "punted-col" : ""}" style="text-align:center">${lab(c)}</th>`).join("")}</tr>`;
   const rows = players.map(p => { const open = S.card.t === t && S.card.name === p.name; return `<tr${open ? ` class="sel"` : ""}>
     <td><button class="rowbtn" data-act="card" data-name="${esc(p.name)}" data-t="${t}" aria-expanded="${open}" title="${open ? "Close" : "Open"} his player card">${esc(p.name)}</button>${statusTag(p)}${liftTag(p)}${whyTag(p)}${p.pos ? ` <span class="muted small">${esc(p.pos)}</span>` : ""}${note?.(p) || ""}</td>
@@ -835,8 +836,8 @@ function playerTable(players, { extra = [], empty = "No players.", dim = [], not
     <td class="n">${p.mkt == null ? "" : mktCell(p)}</td>
     ${isPoints() ? `<td class="n">${p.fp.toFixed(1)}</td>` : cats.map(c => `<td class="z ${punted(c) ? "punted-col" : ""}" style="--c:${heat(p.z[c])}"><span>${p.z[c].toFixed(1)}</span></td>`).join("")}
   </tr>${open ? `<tr class="card-row"><td colspan="${cols}">${playerCard()}</td></tr>` : ""}`; }).join("");
-  const leg = [wk && ["Wk", "games left this week"], po && ["PO", "games in the playoff weeks"], ["GP", "games played"], ["Plays", "share of the games left he'll play"],
-    ["Value", "rest-of-season worth on your build"], ["Now", "this season so far, green or red against Value"], ["Mkt", "trade-market value, 100 = the top player"]].filter(Boolean);
+  const leg = [wk && ["Wk", "games left this week"], po && ["Playoffs", "games in the three playoff weeks"], ["GP", "games played"], ["Plays", "share of the games left he'll play"],
+    ["Value", "rest-of-season worth on your build"], ["Now", "this season so far, green or red against Value"], ["Market", "trade-market value, 100 = the top player"]].filter(Boolean);
   return `<div class="tw"><table><thead>${head}</thead><tbody>${rows}</tbody></table></div>
     <p class="legend">${leg.map(([k, x]) => `<b>${k}</b> ${x}`).join(" · ")}${isPoints() ? "" : " · category cells are z-scores, green helps you"}</p>`;
 }
@@ -881,7 +882,7 @@ function playerCard() {
       <tbody>${lines}</tbody></table></div>
     <dl class="side-by">${games}${d.playoff_games ? `<div><dt title="${PO_TIP}">Playoff weeks</dt><dd>${d.playoff_games.join(" · ")}</dd></div>` : ""}
       <div class="sep"><dt title="Trade-market value (100 = the market's top player) and market rank, from Yahoo's preseason and current ranks">Market</dt><dd>${mktCell(d)}</dd></div>
-      <div><dt title="His rank on your build (rest-of-season value over the games he'll play), valued on the same curve as the market">Your build</dt><dd>${Math.round(d.fit)} <span class="muted small">#${d.fit_rank}</span></dd></div></dl>
+      <div><dt title="His rank on your build (rest-of-season value over the games he'll play), valued on the same curve as the market">Worth to you</dt><dd>${Math.round(d.fit)} <span class="muted small">#${d.fit_rank}</span></dd></div></dl>
     <div class="small muted">${read}</div>
     ${whatIf(d)}
     ${d.news?.length ? `<div><h3 class="small muted">Latest news <span title="ESPN's fantasy news. It never changes a number by itself">(ESPN)</span></h3><ul class="news">${d.news.map(x => newsItem(x)).join("")}</ul></div>` : ""}</div>`;
@@ -899,6 +900,9 @@ function quickHealth(name, tag, small) {
   return `<span class="seg health" role="group" aria-label="Will ${esc(name)} play?">${b("", `As reported${tag ? ` <span class="muted">(${tag})</span>` : ""}`, "What the injury report says: no what-if on his health")}${b("healthy", "Plays", "Count him as cleared: healthy from today, every number rebuilt on it")}${b("sit", "Sits next game", "Count him out of his next game only")}${small ? "" : b("out", "Out for season", "Count him out for the rest of the season: his teammates get his minutes")}</span>${small ? ""
     : `<label class="field health-until${h === "until" ? " on" : ""}" title="Count him out until this date: his teammates get his minutes until then">Out until <input class="input" type="date" data-act="what-until" data-name="${esc(name)}" min="${S.state.matchup_days?.[0] || ""}" value="${h === "until" ? w.until : ""}"></label>`}`;
 }
+// Dec 14: a planned add in your lineups (the add plan's, not on your roster yet) says so, with the day he comes in
+const planTag = (w, n) => { const m = (w.plan?.moves || []).find(x => x.add === n);
+  return m && !S.state.roster.some(p => p.name === n) ? `<span class="tag plan" title="Not on your roster yet: the add plan adds him ${m.day === w.today ? "today" : esc(dayName(m.day))}, and these lineups count it as made. Make the move on Yahoo">+ add ${m.day === w.today ? "today" : esc(WD[wday(m.day)])}</span>` : ""; };
 // a roster row's compact Plays / Out (Day by day's lineups, My team's roster): the same health what-if as the card's
 // Will he play?, one click on, the pressed one clicked again off
 function rowHealth(name) {
@@ -1085,7 +1089,7 @@ function viewTeam() {
     </tbody></table></div></div>`;
   const po = prof?.playoffs?.teams[st.me];
   const outlook = prof ? `Projected ${ord(prof.rank)} of ${n} · wins ${pct(prof.win)} of ${oneWin() ? "weekly matchups" : "categories"} · ${po ? `${chance(po.playoffs)} to make the playoffs · ${aimTitle() ? `${chance(po.title)} to win the title · ` : ""}` : ""}` : "";
-  return `<div class="head"><div><h1>${esc(st.me)}</h1><p class="sub">${outlook}${st.check ? `${st.check.active} of ${st.check.spots} active spots filled${st.check.il ? `, ${st.check.il} in ${st.check.il > 1 ? "IL slots" : "an IL slot"}` : ""}` : `${st.roster.length} players`}${S.punt.length ? ` · punting ${S.punt.map(lab).join(", ")}` : ""}</p></div>${prof ? `<div class="trends">${trendsHead({ season: prof.win * 100, playoffs: po ? po.playoffs * 100 : null })}</div>` : ""}</div>
+  return `<div class="head"><div><h1>My team <span class="muted" style="font-weight:500">(${esc(st.me)})</span></h1><p class="sub">${outlook}${st.check ? `${st.check.active} of ${st.check.spots} active spots filled${st.check.il ? `, ${st.check.il} in ${st.check.il > 1 ? "IL slots" : "an IL slot"}` : ""}` : `${st.roster.length} players`}${S.punt.length ? ` · punting ${S.punt.map(lab).join(", ")}` : ""}</p></div>${prof ? `<div class="trends">${trendsHead({ season: prof.win * 100, playoffs: po ? po.playoffs * 100 : null })}</div>` : ""}</div>
     ${strip}${todo}
     <div class="panel"><div class="panel-h"><div><h2>Roster</h2><p>Category cells are z-scores vs a typical rostered player. Green helps you, red hurts.</p></div></div>${playerTable(st.roster, { extra: [{ h: tip("Will he play?", "Plays or Out sets a what-if on his health (Out: he sits his next game) and every number in the app is rebuilt on it. Click it again, or Clear in What this counts, to go back to the injury report. More choices on his card"), v: p => rowHealth(p.name), cls: "rh" }] })}${needDrop() ? "" : ilPlan(st.il_plan)}</div>
     ${newsPanel()}`;
@@ -1142,7 +1146,7 @@ function dropPanel() {
       <th class="n" title="The same for next week${d.next ? `, vs ${esc(d.next.opponent)}` : ""}">Next week</th>
       <th class="n" title="Your season ${WIN().of} with him gone${S.punt.length ? ", on your build" : ""}">Season</th>
       ${po ? `<th class="n" title="Chance to make the playoffs">Playoffs</th><th class="n" title="Chance to win the league">Title</th>` : ""}
-      <th title="Who goes next, when the next player in an IL slot is back">Then cut</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>
+      <th title="Who goes next, when the next player in an IL slot is back">Next to cut</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>
     ${d.rows.length > 6 ? `<div class="panel-b small muted fold-foot">${few ? `The 5 cheapest to lose on the season${shown.length > 5 ? `, then ${and(shown.slice(5).map(r => esc(r.name)))} (a pick)` : ""}.` : "Every player, cheapest to lose on the season first."} ${foldBtn("drops", `Show all ${d.rows.length}`)}</div>` : ""}</div>`;
 }
 
@@ -1180,7 +1184,7 @@ const planMoves = b => { const adds = b.steps.reduce((n, s) => n + s.add.length,
 // search), so My team, League and Schedule open at once
 function viewStrategy() {
   const st = S.state, P = S.strategy;
-  const head = `<div class="head"><div><h1>Strategy</h1><p class="sub">Should you punt? Each build makes its waiver adds, then up to three fair trades in a row, scored on your real odds. ${aimTitle() ? "Builds are rated on your title odds" : "Builds are rated on the regular season"}; Aim for in the top bar switches that.</p></div></div>`;
+  const head = `<div class="head"><div><h1>Strategy</h1><p class="sub">Should you punt? Each build makes its waiver adds, then up to three fair trades in a row, scored on your real odds. ${aimTitle() ? "Builds are rated on your title odds" : "Builds are rated on the regular season"}; Optimize for in the top bar switches that.</p></div></div>`;
   if (isPoints() || !st.profile) return head + `<div class="panel"><div class="empty"><b>Strategy needs a category league</b>It compares punt builds, and a points league has nothing to punt.</div></div>`;
   return head + strategyPanel();
 }
@@ -1234,7 +1238,7 @@ function strategyPanel() {
   // the buy list: players other teams own that the market (Yahoo's ranks, every category) prices below their worth to this build
   const owner = { h: "Team", v: p => esc(p.team) }, rank = { h: "Fit", v: p => `#${p.fit_rank}` };
   const offers = { h: "", v: p => `<button class="btn ghost" data-act="offers" data-name="${esc(p.name)}" data-team="${esc(p.team)}">Find offers</button>` };
-  const buy = `<div class="panel"><div class="panel-h"><div><h2>${tip(`Buy list: ${buildName(b.punt)}`, "Yahoo's ranks count every category, so a player who's weak only where you punt comes cheap.")}</h2><p>Players on other teams the market prices furthest below their worth to this build. Fit is his rank on this build; Mkt is the market's.</p></div></div>
+  const buy = `<div class="panel"><div class="panel-h"><div><h2>${tip(`Buy list: ${buildName(b.punt)}`, "Yahoo's ranks count every category, so a player who's weak only where you punt comes cheap.")}</h2><p>Players on other teams the market prices furthest below their worth to this build. Fit is his rank on this build; Market is the market's.</p></div></div>
     ${playerTable(b.buy, { extra: [owner, rank, offers], dim: b.punt, empty: "<b>Nobody's a bargain</b>No player on another team is cheaper on the market than his worth to this build." })}</div>`;
   // the sell list, its mirror: your players the market prices furthest above their worth to this build, and why
   const reason = { h: `<span title="What makes up most of the gap between his market value and his worth to this build">Why</span>`, v: p => esc(p.why), cls: "why small muted" };
@@ -1282,7 +1286,7 @@ function viewWeek() {
   const facts = [fact("Expected score", `Categories you'd expect to win and lose${oneWin() ? "" : ". Each one counts in the standings"}`, `${w.score[0].toFixed(1)}–${w.score[1].toFixed(1)}`),
     w.games && fact("Games left", "Player-games left this week if your best 10 with a game start each day, players in IL slots from their return", vs(w.games.you, w.games.them)),
     yg && fact("Yahoo games left", "Yahoo's count, from the lineups as they're set now: a starter counts whenever his team plays, even if he sits. Lower than ours when bench players could fill in on light days", vs(yg.you.left, yg.them.left)),
-    yg && fact("Played", "Games each side's lineup has played so far this week (Yahoo's count)", vs(yg.you.played, yg.them.played))].filter(Boolean).join("");
+    yg && (yg.you.played || yg.them.played) && fact("Played", "Games each side's lineup has played so far this week (Yahoo's count)", vs(yg.you.played, yg.them.played))].filter(Boolean).join("");
   // today's NBA games (M18): under way and final ones count in the score so far, their players locked
   const tn = w.tonight, clock = iso => new Date(iso).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
   const tonight = tn && (tn.on || tn.final) ? ` · Tonight: ${[tn.on && `${tn.on} under way`, tn.final && `${tn.final} final`, tn.to_come && `${tn.to_come} to come`].filter(Boolean).join(", ")}${tn.fetched ? ` (scores from ${clock(tn.fetched)})` : ""}` : "";
@@ -1309,7 +1313,7 @@ function viewWeek() {
       ${advice ? `<div class="panel-b small muted" style="border-top:1px solid var(--line-soft)">${advice}</div>` : ""}
       ${focusRow(w)}
       ${foot ? `<div class="panel-b small muted" style="border-top:1px solid var(--line-soft)">${foot}</div>` : ""}</div>`;
-  return head(`Week ends ${end}${w.live ? (w.night ? "" : tonight) : " · no live score yet"}${S.punt.length ? ` · punting ${S.punt.map(lab).join(", ")}` : ""}${aimTitle() ? ` · <span title="Every number here is about winning this week's matchup, whatever you aim for">aiming for the title doesn't change this week</span>` : ""}`)
+  return head(`Week ends ${end}${w.live ? (w.night ? "" : tonight) : " · no live score yet"}${S.punt.length ? ` · punting ${S.punt.map(lab).join(", ")}` : ""}${aimTitle() ? ` · <span title="Every number here is about winning this week's matchup, whatever you optimize for">optimizing for the title doesn't change this week</span>` : ""}`)
     + scorePanel + doNow(w) + daysPanel(w) + addPlan(w) + lineupPanel(w) + countsPanel(w) + lastWeek();
 }
 const oddsFill = v => v >= 0.65 ? "var(--pos)" : v <= 0.35 ? "var(--neg)" : "var(--warn)";  // Q39b2's odds bars: oddsColor's scale, amber between
@@ -1360,7 +1364,7 @@ function daysPanel(w) {
   const N = w.night, D = N?.days || [];
   if (!N) return "";
   const gs = N.games, on = gs.filter(g => g.status === 2).length, fin = gs.filter(g => g.status === 3).length, left = gs.length - on - fin;
-  const tn = w.tonight, clock = iso => new Date(iso).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }), at = tn?.fetched ? ` Scores from ${clock(tn.fetched)}.` : "";
+  const tn = w.tonight, clock = iso => new Date(iso).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }), at = tn?.fetched ? ` Scores from ${clock(tn.fetched).replace(/\.$/, "")}.` : "";
   const status = !gs.length ? "No NBA games today."
     : !on && !fin ? `${plural(gs.length, "NBA game")} today, first tip <b>${esc(N.lock.at)}</b>.`
     : fin === gs.length ? `All ${gs.length} of today's games are final.${at}`
@@ -1380,7 +1384,7 @@ function daysPanel(w) {
 }
 // a day's players for both sides (Martin, Nov 28): starters, then who sits; an expected add (M20) tagged
 function dayLineups(P, w) {
-  const side = (ps, who) => `<div><h3>${who}<span>${ps.filter(p => p.start).length} start</span></h3>${ps.length ? `<ul>${ps.map(p => `<li class="${p.start ? "" : "sits"}">${nameBtn(p.name)}<small>${esc(p.nba || "")}${p.start ? "" : " · sits"}</small>${p.add ? `<span class="tag" title="Not on their roster: a free agent the model expects them to stream into their open spot. Turn it off in What this counts">expected add</span>` : ""}${who === "You" ? rowHealth(p.name) : ""}</li>`).join("")}</ul>` : `<p class="small muted" style="margin:0">Nobody with a game left.</p>`}</div>`;
+  const side = (ps, who) => `<div><h3>${who}<span>${ps.filter(p => p.start).length} start</span></h3>${ps.length ? `<ul>${ps.map(p => `<li class="${p.start ? "" : "sits"}">${nameBtn(p.name)}<small>${esc(p.nba || "")}${p.start ? "" : " · sits"}</small>${p.add ? `<span class="tag" title="Not on their roster: a free agent the model expects them to stream into their open spot. Turn it off in What this counts">expected add</span>` : ""}${who === "You" ? planTag(w, p.name) + rowHealth(p.name) : ""}</li>`).join("")}</ul>` : `<p class="small muted" style="margin:0">Nobody with a game left.</p>`}</div>`;
   return `<div class="mu-lineups">${side(P[0], "You")}${side(P[1], esc(w.opponent))}</div>`;
 }
 // today (the old Today panel): both lineups in slot order with live lines, then tonight's totals against what was expected
@@ -1394,7 +1398,7 @@ function todayLineups(w, N) {
   const side = (rows, who) => { const pl = rows.some(r => !r.locked);  // Plays only while someone's game is still to come
     if (!rows.length) return `<div class="panel-b small muted">${who}: nobody plays today.</div>`;
     return `<div class="tw"><table><thead><tr><th>${who}</th><th>Player</th><th>Game</th>${pl ? `<th class="n">Plays</th>` : ""}<th>Tonight</th></tr></thead><tbody>
-    ${rows.map(r => `<tr${r.slot === "BN" ? ` class="muted"` : ""}><td class="muted">${esc(r.slot)}</td><td class="pname">${nameBtn(r.name)}${r.status ? `<span class="tag ${["O", "INJ", "SUSP"].includes(r.status) ? "out" : ""}">${esc(r.status)}</span>` : ""}${who === "You" && !r.locked ? rowHealth(r.name) : ""}</td>
+    ${rows.map(r => `<tr${r.slot === "BN" ? ` class="muted"` : ""}><td class="muted">${esc(r.slot)}</td><td class="pname">${nameBtn(r.name)}${r.status ? `<span class="tag ${["O", "INJ", "SUSP"].includes(r.status) ? "out" : ""}">${esc(r.status)}</span>` : ""}${who === "You" ? planTag(w, r.name) : ""}${who === "You" && !r.locked ? rowHealth(r.name) : ""}</td>
       <td>${game(r)}</td>${pl ? `<td class="n ${r.locked ? "muted" : r.plays < 70 ? "neg" : ""}">${r.locked ? "—" : r.plays + "%"}</td>` : ""}<td class="line">${r.line ? line(r.line) : `<span class="muted">${r.locked ? "—" : "to come"}</span>`}</td></tr>`).join("")}
     ${who === "You" && empty.length ? `<tr><td class="muted">Empty</td><td colspan="${pl ? 4 : 3}" class="muted" style="white-space:normal">${and(empty)}: nobody else of yours with a game fits</td></tr>` : ""}</tbody></table></div>`; };
   const night = N.night && `<div class="tw" style="border-top:1px solid var(--line-soft)"><table><thead><tr><th>${tip("Tonight", "Your starters' and theirs in games that have tipped off, live from nba.com, against every starter tonight at his chance to play")}</th>
@@ -1432,7 +1436,7 @@ function countsPanel(w) {
       : ["Their stream", "None expected", ""],
     ["Punts", S.punt.length ? `${S.punt.map(lab).join(", ")}: Start / sit and streams give ${S.punt.length > 1 ? "them" : "it"} up; the odds stay real` : "None",
       S.punt.length ? b("Stop punting", `data-act="punt-clear"`) : b("Should you punt?", `data-go="season"`), S.punt.length],
-    st.profile?.playoffs && ["Aim for", aimTitle() ? "The title (this week's numbers don't change)" : "The season", b(aimTitle() ? "Aim for the season" : "Aim for the title", `data-aim="${aimTitle() ? "season" : "title"}"`), aimTitle()],
+    st.profile?.playoffs && ["Optimize for", aimTitle() ? "The title (this week's numbers don't change)" : "The season", b(aimTitle() ? "Optimize for the season" : "Optimize for the title", `data-aim="${aimTitle() ? "season" : "title"}"`), aimTitle()],
     ["Play for", cs.length ? `${and(cs.map(lab))}, ${S.focus.only ? "only them" : "counted twice"}` : "Every category", cs.length ? b("Clear", `data-act="focus" data-cat=""`) : b("Pick", `data-go="matchup/play-for"`), cs.length],
     w.drops && ["Streams may drop", S.pool != null ? `${S.pool.length ? and(S.pool.map(esc)) : "Nobody"} (your pick)` : `The model's ${w.drops.length}: ${and(w.drops.map(esc))}`,
       S.pool != null ? b("Let the model pick", `data-act="pool-auto"`) : b("Change", `data-go="pickups/streams"`), S.pool != null],
@@ -1469,13 +1473,13 @@ function doNow(w) {
   const drop = needDrop(), d = drop ? drops() : null, pk = d?.picks?.overall, row = d?.rows.find(r => r.name === pk);
   const best = pk ? ` Best: drop <b>${nameBtn(pk)}</b>${thenCut(row.then, row.tomorrow)}.` : "";
   (st.check?.problems || []).forEach(p => add(3, "Now", `${esc(p.text)}${p.kind === "drop" ? best : p.kind === "il" && drop ? "" : ` <span class="muted">${esc(p.fix)}</span>`}`,
-    p.kind === "drop" ? `<button class="btn" data-act="drops-go">Who to drop</button>` : p.kind === "open" ? go("Add plan", "matchup/add-plan") : p.kind === "lineup" ? lineup : p.kind === "data" ? go("AI GM", "gm") : go("My team", "season/team")));
+    p.kind === "drop" ? `<button class="btn" data-act="drops-go">Who to drop</button>` : p.kind === "open" ? go("See plan", "matchup/add-plan") : p.kind === "lineup" ? lineup : p.kind === "data" ? go("AI GM", "gm") : go("My team", "season/team")));
   // Dec 14: the add plan in one row (its moves in full are in Add plan, one panel down), timed by its most urgent move
   const pm = w.plan?.moves || [], hot = m => m.day === today || m.submit_by === today, m0 = pm.find(hot) || pm[0];
   if (m0) add(hot(m0) ? 3 : 2, m0.submit_by ? `Claim by ${m0.submit_by === today ? "today" : esc(dayName(m0.submit_by))}` : m0.day === today ? tipAt : esc(dayName(m0.day)),
     `The add plan: add ${and(pm.map(m => `<b>${nameBtn(m.add)}</b> ${m.day === today ? "today" : esc(dayName(m.day))}`))}, <span class="${tone(w.plan.gain)}">${delta(w.plan.gain, "win%")}</span> ${wkGain()}${pm.length > 1 ? " together" : ""}.`, go("See plan", "matchup/add-plan"));
   const B = w.add_by;
-  if (B && (!A || A.left)) add(B.day <= today ? 3 : 2, B.day < today ? "Now" : B.day === today ? "Today" : esc(dayName(B.day)), `Make your adds by then: once ${esc(B.player)} plays, his tag drops and Yahoo blocks adds until he's moved.`, go("Add plan", "matchup/add-plan"));
+  if (B && (!A || A.left)) add(B.day <= today ? 3 : 2, B.day < today ? "Now" : B.day === today ? "Today" : esc(dayName(B.day)), `Make your adds by then: once ${esc(B.player)} plays, his tag drops and Yahoo blocks adds until he's moved.`, go("See plan", "matchup/add-plan"));
   (st.check?.notes || []).forEach(n => add(2, "This week", `${esc(n.text)}${n.fix ? ` <span class="muted">${esc(n.fix)}</span>` : ""}`, go("My team", "season/team")));
   if (A?.resets) add(2, esc(dayName(A.resets)), `Adds reset${A.left ? `: ${A.left} of ${A.max} left until then` : `. You've used all ${A.max} this week`}.`, go("Pickups", "pickups"));
   (st.dates?.items || []).filter(x => x.days >= 0 && (x.days <= 14 || x.what === "Trade deadline")).forEach(x => add(x.days <= 7 ? 2 : 1, esc(mdy(x.start)),
@@ -1546,7 +1550,7 @@ function sitDay(x, w, goal) {
     <div class="tw"><table><thead><tr><th>Slot</th><th>Player</th><th class="n" title="Chance he plays this game: how often he suits up, cut by an injury tag if he sat his team's last game. His line counts this share of a game">Plays</th>
       <th title="Teammates out that day whose minutes and shots he takes: counted in his line for the games before they're back">Boost</th>
       <th title="Change in ${unit} if you flip his call, with the best swap for it">If you change it${goal.length ? ` <span class="muted">(${and(goal.map(lab))} odds)</span>` : ""}</th></tr></thead><tbody>
-    ${rows.map(([s, n]) => !n ? `<tr><td class="muted">${esc(s)}</td><td colspan="4" class="muted">Empty: ${x.bench.length ? "left open, see who's benched below" : "nobody with a game this day can play it"}</td></tr>` : `<tr><td class="muted">${esc(s)}</td><td class="pname">${nameBtn(n)}${x.bench.includes(n) ? `<span class="tag out" title="A starting spot fits him, but his game costs your odds more than it adds">spot open</span>` : ""}</td>
+    ${rows.map(([s, n]) => !n ? `<tr><td class="muted">${esc(s)}</td><td colspan="4" class="muted">Empty: ${x.bench.length ? "left open, see who's benched below" : "nobody with a game this day can play it"}</td></tr>` : `<tr><td class="muted">${esc(s)}</td><td class="pname">${nameBtn(n)}${planTag(w, n)}${x.bench.includes(n) ? `<span class="tag out" title="A starting spot fits him, but his game costs your odds more than it adds">spot open</span>` : ""}</td>
       ${by[n].locked ? `<td class="n muted">—</td>` : `<td class="n ${by[n].plays < 70 ? "neg" : by[n].plays < 85 ? "" : "muted"}">${by[n].plays}%</td>`}<td class="small">${boost(by[n].lift)}</td><td>${alt(by[n])}</td></tr>`).join("")}</tbody></table></div>`;
 }
 // every path this week (Nov 13): no move, the best found with 1, 2, ... adds, then the next best other plans (Q39e: its own
@@ -1894,7 +1898,7 @@ function tradeResult(r) {
   if (r.unit === "win%") return tradeResultOdds(r);
   const cats = Object.entries(r.cats);
   return `<div class="panel" id="result"><div class="panel-h"><div class="verdict">
-      <span class="pill ${r.verdict}">${r.verdict}</span>
+      <span class="pill ${r.verdict}" style="text-transform:none">${TRADE_VERDICT[r.verdict]}</span>
       <dl class="side-by"><div><dt>You</dt><dd class="${tone(r.net)}">${sign(r.net)}</dd></div>
         <div><dt>${esc(r.other_team || "Them")}${r.their_build?.length ? ` (weak ${r.their_build.map(lab).join("/")})` : ""}</dt><dd class="${tone(r.their_net)}">${sign(r.their_net)}</dd></div>
         <div><dt title="How it looks to them on this season's numbers">How it looks to them</dt><dd class="${tone(r.their_view)}">${sign(r.their_view)}</dd></div></dl></div>
@@ -1903,6 +1907,11 @@ function tradeResult(r) {
       <div class="bar"><i style="width:${Math.min(Math.abs(v) / 3, 1) * 100}%;background:${v >= 0 ? "var(--pos)" : "var(--neg)"}"></i></div></div>`).join("")}</div>`}
     <div class="panel-b small muted" style="border-top:1px solid var(--line-soft)">Uneven trades include the cost of dropping (or the gain of picking up) a waiver-level player. ${r.their_view > 0.3 && r.their_net < 0 ? "They'd likely see this as a win on hype alone." : ""}</div></div>`;
 }
+// Dec 14: Market (each player added up) and Package (what Will they say yes reads) are one line when they say the same
+const mktLines = M => { const sum = M.sum || M, dd = m => `<span class="${mktTone(m.diff_pct)}">${cap(m.verdict)}</span> <span class="muted small">give ${Math.round(m.give)} · get ${Math.round(m.get)}</span>`;
+  return M.sum && M.sum.verdict !== M.verdict ? `<div><dt>${tip("Market", MKT_TIP)}</dt><dd>${dd(sum)}</dd></div><div><dt>${tip("As a package", PKG_TIP)}</dt><dd>${dd(M)}</dd></div>`
+    : `<div><dt>${tip("Market", `${MKT_TIP}. Counted as a package (what Will they say yes reads) it says the same`)}</dt><dd>${dd(sum)}</dd></div>`; };
+const TRADE_VERDICT = { accept: "Worth offering", decline: "Don't offer", "toss-up": "Toss-up" };  // Dec 14: it's your offer, so not "Accept"
 const ACCEPT = { "Likely yes": "accept", "Maybe": "toss-up", "Long shot": "decline" };
 const acceptPill = a => `<span class="pill ${ACCEPT[a]}" style="text-transform:none">${a}</span>`;
 // M30: a trade's or a move's verdict says which aim it's on; aiming for the title, the win-% verdict sits beside it
@@ -1939,11 +1948,11 @@ function tradeResultOdds(r) {
   const sides = [...r.give.map(p => ({ ...p, side: "You give" })), ...r.get.map(p => ({ ...p, side: "You get" }))];
   const moveCol = { h: "Move", v: p => p.move ? `<span class="tag ${p.move === "drop" ? "out" : ""}">${MOVE[p.move]}</span>` : "" };
   return `<div class="panel" id="result"><div class="panel-h"><div class="verdict">
-      ${verdictPill(r)}
+      ${verdictPill(r, v => TRADE_VERDICT[v])}
       <dl class="side-by">
         <div><dt title="${cap(WIN().def)}">Your ${WIN().of}${asLost()}</dt><dd><span class="${tone(r.net)}">${delta(r.net, "win%")}</span> <span class="muted small">${r.win}% → ${r.win_after}%</span>${asLost() && r.standings[S.state.me] ? realOdds(r.standings[S.state.me].win) : ""}</dd></div>
         <div><dt>${them}</dt><dd><span class="${tone(r.their_net)}">${delta(r.their_net, "win%")}</span> <span class="muted small">${r.their_win}% → ${r.their_win_after}%</span></dd></div>
-        ${[["Market", MKT_TIP, r.market.sum || r.market], ["Package", PKG_TIP, r.market]].map(([h, tip, m]) => `<div><dt title="${tip}">${h}</dt><dd><span class="${mktTone(m.diff_pct)}">${cap(m.verdict)}</span> <span class="muted small">give ${Math.round(m.give)} · get ${Math.round(m.get)}</span></dd></div>`).join("")}
+        ${mktLines(r.market)}
         <div><dt>Projected finish</dt><dd>${ord(r.rank)} → ${ord(r.rank_after)}</dd></div>
         ${r.playoffs ? `<div><dt title="Chance to make the playoffs: your record so far plus the rest of the season simulated, both rosters updated">Playoff odds</dt><dd><span class="${tone(r.playoffs.you[1] - r.playoffs.you[0])}">${delta(r.playoffs.you[1] - r.playoffs.you[0], "win%")}</span> <span class="muted small">${r.playoffs.you.map(v => chance(v / 100)).join(" → ")} · them ${r.playoffs.them.map(v => chance(v / 100)).join(" → ")}</span></dd></div>` : ""}
         ${r.title ? `<div><dt title="Chance to win the league: the same simulation through the playoff bracket">Title odds</dt><dd><span class="${tone(r.title.you[1] - r.title.you[0])}">${delta(r.title.you[1] - r.title.you[0], "win%")}</span> <span class="muted small">${r.title.you.map(v => chance(v / 100)).join(" → ")} · them ${r.title.them.map(v => chance(v / 100)).join(" → ")}</span></dd></div>` : ""}
@@ -1972,6 +1981,7 @@ function tradeResultOdds(r) {
 }
 // ---------- trade finder (9-cat: search() with the checked players as pins; points: today's ideas()) ----------
 const TIER = { easy: "They win on market value and you still gain", fair: "Market value within 15% either way: an offer that looks even", finesse: "Even on market value or in their favour, but the fit is strongly yours", hard: "You win on market value, so it needs a good pitch. Also lets you send up to 30% less when the deal helps their team too. Deals rated Maybe come before long shots" };
+const TIER_NAME = { easy: "Easy", fair: "Fair", finesse: "Looks even", hard: "Hard" };  // Dec 14: "Finesse" read as jargon; the key and API stay
 const TIER_PTS = { fair: "Both teams gain", finesse: "They look like the winner on hot starts, but you gain more" };
 const ACC_RANK = { "Likely yes": 2, "Maybe": 1, "Long shot": 0 };
 const SKEL = `<div class="skel"></div><div class="skel"></div><div class="skel"></div>`;
@@ -2003,9 +2013,9 @@ function findPanel() {
   const fr = isPoints() || !F.mine ? [] : st.waivers.free || [];
   const free = !isPoints() && !F.mine ? ` Scored on your roster as it is today, without waiver pickups first${F.theirs ? " (each partner's still count)" : ""}.` : fr.length ? ` Scored as if you'd already added ${and(fr.map(m => esc(m.add)))} off waivers${F.theirs ? ", and each partner had made its own best waiver moves" : ""}.` : "";
   const tiers = isPoints() ? ["fair", "finesse"] : Object.keys(TIER);
-  const controls = `<div class="seg" role="group" aria-label="Difficulty">${tiers.map(k => `<button data-tier="${k}" aria-pressed="${F.tier === k}" title="${(isPoints() ? TIER_PTS : TIER)[k]}">${k[0].toUpperCase() + k.slice(1)}</button>`).join("")}</div>
+  const controls = `<div class="seg" role="group" aria-label="Difficulty">${tiers.map(k => `<button data-tier="${k}" aria-pressed="${F.tier === k}" title="${(isPoints() ? TIER_PTS : TIER)[k]}">${TIER_NAME[k]}</button>`).join("")}</div>
     <label class="field">Team <select id="f-team" ${pinned ? `disabled title="Set by the player you're asking for"` : ""}>${opt("", "All teams", team)}${others.map(t => opt(t, t, team)).join("")}</select></label>
-    ${isPoints() ? "" : `<label class="field">Optimize for <select id="f-goal">${opt("win", "Win %", F.goal)}${opt("cats", "Categories…", F.goal)}${opt("team", "Beat a team…", F.goal)}${S.state.profile?.playoffs ? opt("title", "Title odds (~10 s)", F.goal) : ""}</select></label>
+    ${isPoints() ? "" : `<label class="field" title="What the finder ranks deals on">Goal <select id="f-goal">${opt("win", "Win %", F.goal)}${opt("cats", "Categories…", F.goal)}${opt("team", "Beat a team…", F.goal)}${S.state.profile?.playoffs ? opt("title", "Title odds (~10 s)", F.goal) : ""}</select></label>
       ${F.goal === "cats" ? `<span class="sugs" role="group" aria-label="Categories to improve">${st.cats.map(c => `<button class="chip pick ${punted(c) ? "punted-col" : ""}" data-goalcat="${c}" aria-pressed="${F.cats.includes(c)}">${lab(c)}</button>`).join("")}</span>` : ""}
       ${F.goal === "team" ? `<select id="f-vs" aria-label="Team to beat">${others.map(t => opt(t, t, F.vs)).join("")}</select>` : ""}
       <label class="field">Max size <select id="f-size">${[1, 2, 3].map(k => opt(String(k), `${k}-for-${k}`, String(F.size))).join("")}</select></label>
@@ -2018,9 +2028,9 @@ function findPanel() {
   const can = !running(F) && !(F.goal === "cats" && !F.cats.length && !isPoints());
   const body = running(F) ? SKEL : !F.list && F.ran ? `<div class="empty"><b>Press Find trades</b>The last results were cleared: a setting, the punt, a tick or the partner changed since.</div>`
     : !F.list ? `<div class="empty"><b>${isPoints() ? "Search every roster" : "Aim the search with checkboxes"}</b>${isPoints()
-      ? "Fair finds deals that help both teams. Finesse finds deals where they look like the winner on hot starts but you gain more."
+      ? "Fair finds deals that help both teams. Looks even finds deals where they look like the winner on hot starts but you gain more."
       : "Check their player to find offers for him, yours to find buyers, both to complete the trade, or none to search every roster. Lock anyone you won't move. For deals between role players, set Players to “Outside the top 60”: the market's top 60 stay out on both sides."}</div>`
-    : !F.list.length ? `<div class="empty"><b>No deals cleared the ${F.tier} bar</b>${isPoints() ? "Try the other mode, a different punt, or all teams." : `Try another difficulty, a bigger size, a higher max overpay${F.outside ? ", Players: Any" : ""}, or fewer locks.`}</div>`
+    : !F.list.length ? `<div class="empty"><b>No deals cleared the ${TIER_NAME[F.tier]} bar</b>${isPoints() ? "Try the other mode, a different punt, or all teams." : `Try another difficulty, a bigger size, a higher max overpay${F.outside ? ", Players: Any" : ""}, or fewer locks.`}</div>`
     : (F.ran !== title ? `<div class="panel-b small muted" style="padding:8px 16px;border-bottom:1px solid var(--line-soft)">Showing results for “${esc(F.ran)}”.</div>` : "") + dealTable(F.list, "find");
   return `<div class="panel" id="find"><div class="panel-h"><div><h2>${esc(title)}</h2><p>${desc}${free}</p></div>
       <button class="btn primary" data-act="find" ${can ? "" : "disabled"}>${running(F) ? "Searching…" : "Find trades"}</button></div>
@@ -2034,7 +2044,7 @@ function findSet() {
   const on = [!S.trade.get.size && F.team, ...(pts ? [] : [F.goal !== D.goal && goal, F.size !== D.size && `Up to ${F.size}-for-${F.size}`, F.shape && cap(F.shape),
     F.overpay !== "" && `Max overpay ${F.overpay}%`, F.outside && `Outside the top ${F.outside}`, F.healthy && "Skip injured", !F.mine && "My waiver moves not counted", F.theirs && "Their waiver moves counted"])].filter(Boolean);
   const lk = pts ? 0 : S.locks.size;
-  return `<div class="panel-b small fset"><span><b>${cap(F.tier)}</b> <span class="muted">${(pts ? TIER_PTS : TIER)[F.tier] ?? ""}.</span></span>
+  return `<div class="panel-b small fset"><span><b>${TIER_NAME[F.tier]}</b> <span class="muted">${(pts ? TIER_PTS : TIER)[F.tier] ?? ""}.</span></span>
     ${on.length ? `<span class="fset-on">${on.map(x => `<span class="tag on">${esc(x)}</span>`).join("")}<button class="btn" data-act="find-defaults">Back to defaults</button></span>` : ""}
     ${lk ? `<span class="fset-on"><span class="tag on">${plural(lk, "player")} locked</span><button class="btn" data-act="unlock-all">Unlock all</button></span>` : ""}</div>`;
 }
@@ -2295,7 +2305,7 @@ function viewWaivers() {
       <label class="field" title="Leave injured free agents (out, IL, suspended) out of the adds, the streams, and the waiver moves trades and Strategy are scored on top of"><input type="checkbox" id="w-healthy" ${S.healthyFa ? "checked" : ""}>Healthy only</label></div></div>`;
   if (side === "streams") return head + streamsSide();
   const dropped = w.dropped?.length ? `<div class="panel" id="dropped"><div class="panel-h"><div><h2>Recently dropped</h2><p>Let go in the league's latest moves and still unclaimed, newest first.</p></div></div>
-      ${playerTable(lean(isOpen("dropped") || w.dropped.length <= 6 ? w.dropped : w.dropped.slice(0, 5)), { extra: [{ h: "", v: p => tryBtn(p.name) }], note: pkNote(p => [`Dropped by ${esc(p.by)}, ${esc(p.when)}`]) })}
+      ${playerTable(lean(isOpen("dropped") || w.dropped.length <= 6 ? w.dropped : w.dropped.slice(0, 5)), { extra: [{ h: "", v: p => tryBtn(p.name) }], note: pkNote(p => [p.by === S.state.me ? `<span class="tag" title="You dropped him">yours</span> ${esc(p.when)}` : `Dropped by ${esc(p.by)}, ${esc(p.when)}`]) })}
       ${w.dropped.length > 6 ? `<div class="panel-b small muted fold-foot">${isOpen("dropped") ? "Everyone dropped and unclaimed." : "The 5 newest."} ${foldBtn("dropped", `Show all ${w.dropped.length}`)}</div>` : ""}</div>` : "";
   return head + bestAvailable(w, odds, tryBtn) + (isPoints() ? "" : dropPanel()) + movePanel() + watchPanel(tryBtn) + dropped + hotPanel(tryBtn);
 }
@@ -2357,13 +2367,16 @@ function bestAvailable(w, odds, tryBtn) {
   const onLine = on.length ? `<div class="panel-b small pk-on">Filters on: <b>${on.join(", ")}</b> <button class="btn" data-act="wv-clear">Clear filters</button></div>` : "";
   const mv = Object.fromEntries(w.moves.map(m => [m.add, m]));
   const extra = [...(odds ? [...(goal.length ? [{ h: `<span title="Change in the average of your ${gl} odds over a season if you add him, for his best drop on them">${gl}</span>`, v: p => `<span class="${tone(p.goal_fit)} val">${delta(p.goal_fit, "win%")}</span>${p.goal_drop ? ` <span class="muted small">for ${esc(p.goal_drop)}</span>` : ""}` }] : []),
-      { h: tip(goal.length ? "All" : "Season", `Change in your season ${WIN().of} if you add him for your best drop (an injured player on your roster is never the drop)${lostTip() ? ". " + lostTip() : ""}`), v: p => `<span class="${tone(p.fit)} ${goal.length ? "" : "val"}">${delta(p.fit, "win%")}</span>` }] : []),
+      { h: tip(goal.length ? "All" : "Season", `Change in your season ${WIN().of} if you add him for your best drop (an injured player on your roster is never the drop)${lostTip() ? ". " + lostTip() : ""}`), v: p => `<span class="${tone(p.fit)} ${goal.length || tie ? "" : "val"}">${delta(p.fit, "win%")}</span>` }] : []),
     ...(V.sort === "next" && list.some(p => p.next != null) ? [{ h: `<span title="His NBA games in the next matchup week">Next wk</span>`, v: p => p.next ?? "" }] : []),
     { h: "", v: p => tryBtn(p.name, mv[p.name] ? mv[p.name].drop : undefined) }];
   const note = pkNote(p => { const m = mv[p.name]; return [m && `<b>Suggested</b> ${into(m, nameBtn)}${m.sell ? ` <span title="The model would drop ${esc(m.sell)} here, but the market rates him as a trade piece: sell him instead of cutting him">(keeps ${esc(m.sell)}: sell him instead)</span>` : ""}${m.title ? ` · title <span class="${tone(m.title[1] - m.title[0])}" title="Title ${m.title.join("% → ")}%">${delta(m.title[1] - m.title[0], "win%")}</span>` : ""}`]; });
   const n = (src?.free_agents || []).length;
   const bar0 = odds ? `Add/drop pairs that clearly raise your season ${WIN().of}` : "Add/drop pairs worth at least +0.3 for the season";
+  // Dec 14: when the Season column reads the same down the list, the order means little: said once (the column drops its bold)
+  const tie = odds && !goal.length && list.length > 2 && Math.max(...list.map(p => p.fit)) - Math.min(...list.map(p => p.fit)) < 0.15;
   const sub = goal.length ? `Ranked on your ${gl} odds over a season; All is the full number, since chasing ${goal.length > 1 ? "them" : "it"} can cost the rest.`
+    : tie && !w.moves.length ? `No add clears the bar for the season today, and these are all within 0.1% of each other: pick on games, need or Value. ${steered ? `${list.length} of the top ${n} shown.` : ""}`
     : `${w.moves.length ? `${plural(w.moves.length, "add")} ${w.moves.length > 1 ? "clear" : "clears"} the bar for the season (Suggested, with the drop).` : "No add clears the bar for the season today; these are the closest."} ${steered ? `${list.length} of the top ${n} shown.` : ""}`;
   const none = V.q.trim() ? `<b>Nobody here matches</b>This list holds the ${n} best free agents. <button class="btn" data-act="mv-try" data-add="${esc(V.q.trim())}">Try ${esc(V.q.trim())}</button> scores any free agent.` : "No free agent fits those filters.";
   return `<div class="panel" id="best"><div class="panel-h"><div><h2>${tip("Best adds", `${bar0}${w.moves.length ? " are marked Suggested, with the drop that costs least for him" : ""}.${w.free?.length ? ` Trades are scored as if you'd made these first: ${freeList(w.free, 0, x => x)}.` : ""}`)}</h2><p>${sub}</p></div></div>${bar}${onLine}
@@ -2465,7 +2478,7 @@ const outNow = p => OUT.has(p.status) && p.return ? `<div class="small neg" styl
 function viewMovers() {  // Sell high and Buy low (Trades; Hot pickups is Pickups' own panel)
   const m = S.state.movers, gap = { h: tip("Gap", `Value on your build over ${m.window} minus rest-of-season value. ${m.note || ""}`), v: p => `<span class="${tone(p.gap)} val">${sign(p.gap)}</span>` };
   const owner = { h: "Team", v: p => esc(p.team) };
-  const price = { h: tip("Price", "His price here against what he's worth to you (his rank on your build, on the same scale). It leans on Yahoo's current rank, which managers look at, mixed with preseason; # is his rank on it. Trades use the steadier trade price (Mkt), so an offer there can price him lower"),
+  const price = { h: tip("Price", "His price here against what he's worth to you (his rank on your build, on the same scale). It leans on Yahoo's current rank, which managers look at, mixed with preseason; # is his rank on it. Trades use the steadier trade price (Market), so an offer there can price him lower"),
     v: p => `<span class="pos val">${p.edge > 0 ? "+" : "−"}${Math.abs(p.edge).toFixed(0)}%</span> <span class="muted small">#${p.price_rank}</span>` };
   const offers = { h: "", v: p => `<button class="btn ghost" data-act="offers" data-name="${esc(p.name)}" data-team="${esc(p.team)}">${isPoints() ? "Trade for him" : "Find offers"}</button>` };
   // Q39f: two sections of Trades with no heading over them; Gap and Price are said in each description (they were
@@ -2525,7 +2538,7 @@ function compareTable(d) {
       ${row(cap(formWin().replace(/^the /, "")), p => p.form == null ? `<span class="muted small">Under 3 games</span>` : `${top("form", p, num(p.form))} <span class="muted small">${p.form_gp} games</span>`, "", "His value over the recent window, on the same scale as Value")}
       ${row("Plays", p => `<span class="${p.avail < 0.6 ? "neg" : ""}">${top("avail", p, pct(p.avail))}</span> <span class="muted small">${p.gp} GP</span>`, "", "Expected share of remaining games played, and games played this season")}
       ${row("Market", p => mktCell(p), "", "Trade-market value (100 = the market's top player) and market rank, from Yahoo's preseason and current ranks")}
-      ${row("Your build", p => `${top("fit", p, Math.round(p.fit))} <span class="muted small">#${p.fit_rank}</span><div class="small muted">${mktRead(p)}</div>`, "", "His rank on your build (rest-of-season value over the games he'll play), on the same curve as the market")}
+      ${row("Worth to you", p => `${top("fit", p, Math.round(p.fit))} <span class="muted small">#${p.fit_rank}</span><div class="small muted">${mktRead(p)}</div>`, "", "His rank on your build (rest-of-season value over the games he'll play), on the same curve as the market")}
       ${weeks.length ? group("NBA games") + weeks.map((w, i) => row(i ? span(w.start, w.end) : "This week", p => { const g = p.weeks[i]?.games ?? 0;
         return `<span class="${g <= 1 ? "neg" : g >= 4 ? "pos" : ""}">${top("week" + i, p, g)}</span>`; }, "", i ? "" : "NBA games left in your matchup week, after any return date")).join("") : ""}
       ${group(`Per game: ${CMP_LINES[C.line].toLowerCase()}`)}
@@ -2535,7 +2548,7 @@ function compareTable(d) {
       ${P.some(act) ? `<tr><td></td>${P.map(p => `<td>${act(p)}</td>`).join("")}</tr>` : ""}
     </tbody></table></div>
     ${legendLine([d.win != null && [WIN().h + " with him", "your season odds with him in a roster spot: the compared players you own leave, free agents fill the rest, other teams stay as they are"],
-      ["Now", "this season so far"], ["Plays", "share of the games left he'll play, then games played"], ["Market", "100 = the market's top player"], ["Your build", "his rank on your build, on the market's scale"]])}</div>`;
+      ["Now", "this season so far"], ["Plays", "share of the games left he'll play, then games played"], ["Market", "100 = the market's top player"], ["Worth to you", "his rank on your build, on the market's scale"]])}</div>`;
 }
 function loadPool() {  // every rostered player and free agent: Compare's search and the top bar's
   const mine = S.everyone = [];
@@ -2717,7 +2730,7 @@ function renderShell() {
   const srcTip = srcs.map(x => { const f = freshness(x); return `${x.label}: ${f === "missing" ? "none" : f === "failed" ? "old copy, " + howOld(x.fetched) : (x.backup ? "backup, " : "") + ago(x.fetched)}`; }).join("\n");
   $("#fetched").innerHTML = (srcs.length ? tip(esc(syncTxt), srcTip) : esc(syncTxt))
     + (off.length ? `<div class="warn" title="${esc(off.map(freshTitle).join(" "))}">${off.length > 1 ? `${off.length} sources aren't fresh` : `${esc(off[0].label)} isn't fresh`}</div>` : "");
-  const aim = st.profile?.playoffs ? `<span>Aim for</span><span class="seg sm" role="group" aria-label="Aim for">${[["season", "Season", "Rate builds, trades and pickups on your regular-season win %: the share of categories you'd win in a typical week"], ["title", "Title", "Rate builds, trades and pickups on your chance to win the title: the three playoff weeks decide it, each one matchup won on 5 of 9 categories. This week stays about this week"]].map(([k, h, t]) => `<button data-aim="${k}" aria-pressed="${S.aim === k}" title="${t}">${h}</button>`).join("")}</span><span class="gap"></span>` : "";
+  const aim = st.profile?.playoffs ? `<span>Optimize for</span><span class="seg sm" role="group" aria-label="Optimize for">${[["season", "Season", "Rate builds, trades and pickups on your regular-season win %: the share of categories you'd win in a typical week"], ["title", "Title", "Rate builds, trades and pickups on your chance to win the title: the three playoff weeks decide it, each one matchup won on 5 of 9 categories. This week stays about this week"]].map(([k, h, t]) => `<button data-aim="${k}" aria-pressed="${S.aim === k}" title="${t}">${h}</button>`).join("")}</span><span class="gap"></span>` : "";
   $("#punts").innerHTML = st.mode === "points" ? "" : `${aim}<span>Punt</span>${st.cats.map(c => `<button class="chip" data-punt="${c}" aria-pressed="${punted(c)}" title="${punted(c) ? "Stop punting" : "Punt"} ${lab(c)}">${lab(c)}</button>`).join("")}`;
 }
 function render() {

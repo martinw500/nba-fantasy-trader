@@ -143,7 +143,7 @@ components:
 
 A working tool for one fantasy manager on a laptop. It is the category standard played straight: the density of Basketball Monster, the calm of Linear, the friendliness of Sleeper. Chrome stays neutral and out of the way so the numbers carry the color.
 
-Every screen is a left nav, a sticky top bar (league, player search, Aim for, punt chips, an icon-only refresh), and a single column of panels. Data shows up as tables and category strips, never as KPI tiles.
+Every screen is a left nav, a sticky top bar (league, player search, Optimize for (was Aim for, Dec 14), punt chips, an icon-only refresh), and a single column of panels. Data shows up as tables and category strips, never as KPI tiles.
 
 **Key Characteristics:**
 - Cool grey ground, white panels, hairline borders.
@@ -266,6 +266,12 @@ A row per calendar week, a column per weekday, each cell a button with the numbe
 
 ### Instant tips
 A label that needs explaining (a panel title, a column header, a bold phrase like "3 of 4 adds left") is `tip(label, text)`: a focusable span with `data-tip` and a dotted `line-strong` underline. Hovering, tapping or focusing it shows `#tip` at once, a single fixed panel-coloured box (300px max, the panel lift shadow, 12.5px) under the label, or above it near the bottom of the window. Fixed so a sideways-scrolling table never clips it; it follows the label on scroll and hides when the view redraws. Native `title` tooltips were too slow to notice (Martin, Nov 7). playerTable's Wk, GP, Plays, Value, Now and Mkt headers carry one each, as does the shared **Trending** column (`trendCol`, Waivers' Best available and Hot pickups): "62% +8" with the change toned pos / neg, then a muted "· starts 40%" whose per-cell title holds the since-yesterday change. Tip text is plain text.
+
+### Plain labels (Dec 14)
+Visible labels say what a thing is; the API keys stay. A trade verdict is **Worth offering / Toss-up / Don't offer** (it's your offer; model.py's accept / decline). Market and Package are one **Market** line when they read the same, else Market and **As a package**, each with an instant tip. The finder's difficulties are Easy / Fair / **Looks even** (was Finesse) / Hard and its ranking control is **Goal**, so the top bar's **Optimize for** is the only "optimize". Player tables say **Playoffs** and **Market** (were PO, Mkt; the Trades pickers keep PO, glossed in their legend), the card **Worth to you** (was Your build), Who to drop **Next to cut** (was Then cut). Season's My team section is "My team (team name)". Do now's buttons to the add plan read **See plan**.
+
+### Planned adds in lineups (Dec 14)
+A player the add plan adds who isn't on your roster yet carries an accent tag (`.tag.plan`, `accent-soft` / `accent-ink`: a selection the numbers rest on) "+ add Tue" (or "today") wherever he shows in your lineups: Day by day (both the strip's day and Today) and Start / sit's day table.
 
 ### Will he play? (Dec 14)
 Health has one home per player: his card's **Will he play?** row, a segmented control with his current state pressed: "As reported (his tag: O · back Dec 15, or Healthy)", Plays, Sits next game, Out for season, then "Out until" with a date input in the same row (lit `accent-soft` while set). The What if form below it keeps only his line, production and minutes. Do now's game-time calls carry the short version (As reported, Plays, Sits next game). Your own players' rows in Day by day's lineups and My team's Roster carry a compact `.seg.xs` Plays / Out toggle (Out = sits his next game), the pressed one clicked again clears it; its title says it's a what-if that rebuilds every number. Planned adds and players whose game has tipped get none. The feature search answers "out", "injured", "cleared", "health", "what if", "sits" with a result that points the search box at a player. The reported tag is remembered in this browser while a what-if is on, since the card's own tag follows the what-if.
