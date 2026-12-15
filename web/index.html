@@ -1517,6 +1517,7 @@ function assumed(w) {
 }
 // start/sit (Q18): who starts each day left for the most category wins this week (or for the categories picked), every
 // sit, start and swap tested on the matchup odds; the picked day lists the lineup in slot order and what changing each call does
+// (Dec 14, Martin: fold it: the day table stays, the slot table opens on a day pick or Show, kept in this browser)
 function lineupPanel(w) {
   const W = S.week, X = w.lineups, goal = S.focus.only ? focusCats() : [];
   if (!X) return "";
@@ -1542,7 +1543,7 @@ function lineupPanel(w) {
   return `<div class="panel" id="start-sit">${head}<div class="panel-b" style="border-bottom:1px solid var(--line-soft)"><p class="small" style="margin:0">${sum}</p>${planned(w)}</div>
     <div class="tw"${W.streamBusy ? ` style="opacity:.5"` : ""}><table><thead><tr><th>Day</th><th title="On your bench that day, still on your roster: his game doesn't count">Benched</th><th title="What this plan does differently from starting your best per-game values">Change</th>
       <th title="Your odds in each category from that day's changes">Moves</th></tr></thead><tbody>${rows}</tbody></table></div>
-    ${sitDay(X.days.find(x => x.date === W.day), w, goal)}</div>`;
+    ${isOpen("sit-day") ? sitDay(X.days.find(x => x.date === W.day), w, goal) : ""}<div class="panel-b small muted fold-foot">${isOpen("sit-day") ? "" : `${day(W.day)}'s lineup in Yahoo's slot order, with what flipping each call does to your odds. Pick a day above to see it.`} ${foldBtn("sit-day", `Show ${day(W.day)}'s lineup`, "Hide lineup")}</div></div>`;
 }
 // Nov 23 (Martin: "why tf does start/sit show joan beringer when i dont even have him"): the lineups run on the add
 // plan's roster (this_week()'s lineups on _plan_side, Nov 17), so say whose adds they count as made
@@ -2978,7 +2979,7 @@ document.addEventListener("click", async e => {
     return;
   }
   if (act === "week-retry") { S.week = {}; return render(); }
-  if (act === "sit-day") { S.week.day = t.dataset.date; return render(); }
+  if (act === "sit-day") { S.week.day = t.dataset.date; store.set("open.sit-day", true); return render(); }  // Dec 14: picking a day opens its folded lineup
   if (act === "streams-toggle") { store.set("weekNoStream", !store.get("weekNoStream", false)); store.set("weekPick", ""); return loadWeek(); }  // M20 on / off
   if (act === "fold") { store.set("open." + t.dataset.key, !isOpen(t.dataset.key)); return render(); }
   if (act === "recap-toggle") { S.recapOpen = t.getAttribute("aria-expanded") !== "true"; store.set("recapOpen", S.recapOpen); return render(); }
