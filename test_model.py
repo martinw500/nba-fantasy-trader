@@ -629,11 +629,12 @@ def test_all():
     w = {c: 100 * ill.outlook("Me", {"Me": sum(hw(k) for k in act + [hg] if k != c)})["win"] for c in act + [hg]}
     assert plan["back"] == [{"name": "Hurt Guy", "return": None}] and plan["cut"] == ill.names([max(w, key=w.get)])
     assert plan["gain"] >= 0 and len(plan["rule"]) == 1 and lg.il_plan() is None  # nobody parked: nothing to plan
-    # from his return he takes the spot of the team's weakest active player (effective value), whoever that is: here
-    # better than the waiver level (a waiver-level drop flattered him), on Martin's league worse (Nov 1). A parked
-    # player who wouldn't beat him adds nothing (he'd be the one cut); the best one back pushes out the weakest
+    # from his return he takes the spot of the active player worth least to the team in win % (_cut_values(); by
+    # effective value until Dec 15), whoever that is: here better than the waiver level (a waiver-level drop flattered
+    # him), on Martin's league worse (Nov 1). A parked player who wouldn't beat him adds nothing (he'd be the one cut);
+    # the best one back pushes out the weakest
     on = ill._playing(ill.rosters["Me"])
-    weak = sorted(on, key=ill.effective().get)
+    weak = sorted(on, key=lambda k: ill._cutv()[0][ill._ix[k]])
     assert ill.effective()[weak[0]] > ill.effective()[ill._waiver_level(ill.value())].mean()
     assert np.allclose(ill.vecs["Me"], ill.week.loc[on].sum() + ill.week_il.loc["hurt guy"] - ill.week.loc[weak[0]])
     assert np.allclose(ill.vec([*on, "player 100"], ["player 100"]), ill.week.loc[on].sum())  # a scrub: cut on return
@@ -770,6 +771,8 @@ def test_all():
     hurt2 = model.keyed(pd.DataFrame([line("Hurt Guy", 196, BLK=3.0, REB=12, PTS=8), line("Sore Guy", 193)]))
     full = model.League({**ill.snap, "settings": {**ill.snap["settings"], "il": 1}}, pd.concat([base, hurt2]),
                         pd.concat([cur, hurt2.assign(GP=5)]))
+    assert full._copy({}, full.fa)._il_cut()[2] < 0.01  # Dec 15: on what each is worth in win % (_cut_values()) the rule finds the best cut
+    full._cuts = {}  # ...so the re-scoring is tested on the old rule (effective value), which misses it here
     g0 = full._il_cut()[2]
     assert full.il["Me"] == {"hurt guy"} and g0 > 0.05  # the rule cuts Player 150, the best cut Player 154
     rescored = []
@@ -936,14 +939,17 @@ def test_all():
         inj={"Twin C": sl.inj["twin c"], "Twin D": {"status": "O", "note": "Knee.", "return": "2026-10-29"}})
     pkw = pk.add_drop("Twin D", opp="Them")
     assert pkw["add"]["parks"] and pkw["drop"] == [] and pkw["week"]["games"]["add"] == 2 and pkw["week"]["net"] > 0
-    # a game-day listing (M16): "questionable for Wednesday's game" counts that game at GAMEDAY's rate, his other games
-    # at his usual one; ESPN's note time (UTC) dates it, so the Wednesday is Oct 28
+    # a game-day listing (M16): "questionable for Wednesday's game" counts that game at GAMEDAY's rate, his later games
+    # a little under his usual one (LISTED_LATE); ESPN's note time (UTC) dates it, so the Wednesday is Oct 28
     q = model.League(snap, pd.concat([base, twins]), pd.concat([cur, twins]), today=model.date(2026, 10, 26), sched=sl.sched,
                      inj={"Twin A": {"status": "DTD", "note": "Twin is listed as questionable for Wednesday's game in Boston.",
                                      "return": "2026-10-28", "date": "2026-10-26T20:00Z"}})
     rw, Q = float(q.rate_week["twin a"]), model.GAMEDAY["questionable"]
     assert q.gameday == {"twin a": ("2026-10-28", Q, "questionable")} and q._plays("twin a", "2026-10-30", q.rate_week) == rw
-    assert np.isclose(q.week_vec(["twin a"])[model.RAW.index("PTS")], (Q + 2 * rw) * q.p_week.at["twin a", "PTS"])
+    # Dec 15 (LISTED_LATE): his games after the listed one count at his rate x (1 - q^m), m = 1, 2: below his usual one
+    r, L = float(q.rate["twin a"]), model.LISTED_LATE["questionable"]
+    assert np.isclose(q.week_vec(["twin a"])[model.RAW.index("PTS")], (Q + r * (1 - L) + r * (1 - L ** 2)) * q.p_week.at["twin a", "PTS"])
+    assert [round(q._plays("twin a", d), 6) for d in q.game_days("twin a", q.week_end)[1:]] == [round(r * (1 - L), 6), round(r * (1 - L ** 2), 6)] < [rw, rw]
     assert q.player("twin a")["listed"] == {"as": "questionable", "day": "2026-10-28", "plays": round(100 * Q)}
     # ESPN's other wordings name the same game (Nov 12); "the rest of Sunday's game" and a plain injury note don't
     day = lambda n: (m := model.LISTED.search(n)) and (m[1].lower(), m[2].lower())
@@ -1328,7 +1334,11 @@ def test_all():
             return model.League(snap, pd.concat([base, twins]), pd.concat([cur, twins]), today=model.date(2026, 10, 26),
                                 sched={"AAA": week, "BBB": week[:1] + week[3:], "XXX": week}, logs=bx.assign(key=bx.PLAYER_NAME.map(model.norm)))
         one = at(model.MIN_SHRINK, 1.0)
-        assert np.allclose(one.p[model.RAW].to_numpy(float), one.p_week[model.RAW].to_numpy(float))
+        # WEEK_MIN: one line for the season's best teams x roster; outside it only the minutes move, his rates kept
+        mv = ~np.isclose(one.p.MIN.astype(float), one.p_week.MIN.astype(float))
+        assert mv.any() and (one.z.sum(axis=1).rank(ascending=False)[mv] > one.teams_n * one.roster_n).all()
+        rt = [q[model.RAW].astype(float).div(q.MIN.astype(float).clip(lower=1e-9), axis=0).to_numpy() for q in (one.p, one.p_week)]
+        assert np.allclose(one.p[model.RAW].to_numpy(float)[~mv], one.p_week[model.RAW].to_numpy(float)[~mv]) and np.allclose(rt[0][mv], rt[1][mv])
         assert np.allclose(one.p_week[model.RAW].to_numpy(float), wl.p_week[model.RAW].to_numpy(float))
         m = {s: at(model.MIN_SHRINK, s).p.at["twin a", "MIN"] for s in (0.0, 0.5)}
         assert m[0.0] > m[0.5] > one.p.at["twin a", "MIN"] and np.isclose(m[0.5], (m[0.0] + one.p.at["twin a", "MIN"]) / 2)
@@ -3604,7 +3614,59 @@ def test_pickup_line():
     assert np.isclose(why["min"], 30 - m0, atol=0.06) and np.isclose(why["counted"], w * (30 - m0), atol=0.06)
 
 
+def test_cut_rule():
+    """Dec 15 (Scoot for Coulibaly 24.2% title, the better Caruso 21.6%): who's cut for a player back from an IL slot is
+    ranked on what he's worth to the team in win %, as the result is scored, not on z-scores: the better pickup (a
+    strictly better line) never leaves you worse off. On effective() Better Guy stayed and Spec Guy, an assist
+    specialist a shade under him on z but worth more here, was cut: -0.19."""
+    lg, base, cur = league()
+    spec = line("Spec Guy", 125)
+    ex = model.keyed(pd.DataFrame([line("Hurt Guy", 196), {**spec, "AST": 2 * spec["AST"]}, line("Plain Guy", 144), line("Better Guy", 148)]))
+    pl = lambda n, **k: {"name": n, "pos": "", "status": "", **k}
+    x = model.League({**lg.snap, "settings": {**lg.snap["settings"], "il": 1}, "free_agents": [pl("Plain Guy"), pl("Better Guy")],
+                      "teams": {**lg.snap["teams"], "Me": [pl("Spec Guy") if p["name"] == "Player 150" else p for p in lg.snap["teams"]["Me"]]
+                                + [pl("Hurt Guy", status="O", slot="IL")]}}, pd.concat([base, ex]), pd.concat([cur, ex.assign(GP=5)]))
+    win = lambda a: 100 * x.outlook("Me", {"Me": x.vec([k for k in x.rosters["Me"] if k != "player 154"] + [a], x.il["Me"])})["win"]
+    assert win("better guy") >= win("plain guy") - 1e-9, (win("plain guy"), win("better guy"))
+    # ...for this week's opponent too: the same ranking, on his own odds
+    assert set(x._cuts) == set(x.rosters) and x._copy({}, x.fa)._cuts is x._cuts
+    # of two back, the first one back takes the open spot, though the later one is better (Nov 30: 59.2% for 59.8%)
+    S, Q = np.r_[x._ids(x.rosters["Me"][:12]), x._open("Me", 1)].astype(int), x._ids(["player 198", "player 194"])
+    W, B, C = (np.array(a, dtype=float) for a in x._arrs("Me"))
+    for q, b in zip(Q, (0.2, 0.8)):
+        B[q], C[q] = b, b * W[q]
+    x._arrs = lambda *a: (W, B, C)
+    ev, hv = x._cutv("Me")
+    weak = min(S[:-1], key=lambda k: ev[k])
+    assert hv[Q[0]] > hv[Q[1]] > ev[weak]
+    assert np.allclose(x._return(S, Q, team="Me"), C[Q].sum(0) - 0.8 * W[S[-1]] - 0.2 * W[weak])
+
+
+def test_stuck():
+    """Dec 15: healthy players in IL slots with the roster full never leave more active players than spots, whoever Who
+    to drop picks: the stuck player himself (Nov 14: Try a move's "before" had 14 active, title 43.5% for 30.2%) or, for
+    two back at once, one drop each (This week counted 14: 97.7% for 95.5% with Boozer and Lillard both healthy)."""
+    lg, base, cur = league()
+    pl = lambda n, **k: {"name": n, "pos": "", "status": "", "slot": "BN", **k}
+    ds = [f"2026-10-{d}" for d in range(26, 32)]
+    for back in ([("Back A", 60)], [("Back A", 197)], [("Back A", 197), ("Back B", 196)], [("Back A", 60), ("Back B", 196)]):
+        ex = model.keyed(pd.DataFrame([line(n, i) for n, i in back]))
+        x = model.League({**lg.snap, "matchup": {"opponent": "Them", "week_start": ds[0], "week_end": "2026-11-01"}, "teams": {
+            **lg.snap["teams"], "Me": lg.snap["teams"]["Me"] + [pl(n, slot="IL", il=False) for n, _ in back]}}, pd.concat([base, ex]),
+            pd.concat([cur, ex.assign(GP=5)]), sched={"XXX": ds}, today=model.date(2026, 10, 26))
+        assert len(x._stuck()) == len(back) and len(x._playing(x.rosters["Me"])) == 13
+        L = x._leaning()
+        keys, start, until = L._week_side("Me")
+        assert len(L._playing(L.rosters["Me"])) == 13, (back, "Try a move's before")
+        assert all(sum(start.get(k, "") <= d <= until.get(k, "9") for k in keys if k not in L.il["Me"] or k in start) <= 13 for d in ds)
+        assert sum(until.get(k, "9") >= ds[0] for k in keys) <= 13 + sum(k in L.il["Me"] and k not in L._stuck() for k in keys), (back, "This week")
+        mv = x.add_drop(None, "Player 154")
+        assert abs(mv["win"] - 100 * x.outlooks["Me"]["win"]) < 0.06, (back, mv["win"])
+
+
 if __name__ == "__main__":
+    test_stuck()
+    test_cut_rule()
     test_traded_sat()
     test_fantasypros()
     test_checks()

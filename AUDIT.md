@@ -632,3 +632,22 @@ Martin asked why the model trusted Yahoo over ESPN. It had never been measured: 
 - **fatty zhou:** 56.8% season win either way (after the Morant claim fix below), Ingram −1.48 → −0.61. Giddey for Ingram: toss-up → accept (56.8 → 57.2%, title 18.6 → 19.3%).
 
 Same day, a bug: `claimed()` put a no-drop claim for an Out player (Morant) on the bench, a 14th active player, so every season number counted him (60.8% instead of 56.8%, title ~32% instead of ~21%). He goes into a free IL slot now.
+
+## Dec 15: the pick backtest (shipped three fixes, Martin's call)
+
+**Why (Martin):** the app said Meleek Thomas over Scoot Henderson. Five agents (league, injuries, edges, factors, picks), one reviewer who reran every number (`.worktrees/bt/review1/REVIEW.md` until that folder is cleaned up).
+
+**Measured, no change:**
+- **The #1 pickup helps but isn't sharp at the top.** Real league, 238 picks: +0.16 categories / +3.7 win points a week against no move, but no better than #2 to #10 (+0.005 to +0.017, every interval includes 0). Four seasons, 4,800 team-weeks: #1 beats no move by +0.26 real categories and beats every form / minutes / games picker by 1.2-1.5 share points in 4 of 4; #1 beats #2 by +0.04, and under a 0.3 point gap it's 52-54%, a coin flip. No tie-breaker helped.
+- **Odds are fair:** 69,000 simulated matchups over five seasons, favourites −0.2 points (−0.7 to +0.3). Losing at 61 / 64 / 70% is a 1-in-24 run, no lean found. Win % "after the plan" ignores the opponent's adds: ~5 points high at a week's first call.
+- **Timing (7-day weeks):** against the planner, adding at once costs 0.23 categories; waiting to Wed / Thu / Fri 0.06 / 0.11 / 0.19. **S1 (keep 2 adds for week 2) not confirmed:** +0.013 (−0.006 to +0.034), 2 of 5 seasons.
+- **Factors:** for the top 156, 46 factors together move error −0.03% (−0.16 to +0.10): the model is at its limit there.
+
+**Shipped (review1/fix_final.diff, docs/MODEL.md 3 and 5):**
+- Cut for a player back by category odds, not z-scores; two stuck players get two drops. Season gap to the best cut 0.128 → 0.061 (all teams), 0.098 → 0.009 (yours).
+- A doubtful player's next games wait (`LISTED_LATE` doubtful 0.55): played 35-46% next game vs the old ~73%. Changed 6 picks on 47 real mornings (2 better, 4 worse): too few to read; corrects the chances, not shown to improve picks.
+- Fringe This week minutes 0.4 toward the last 3 games net of lifts: −6.6% minutes error, every season.
+- Together: `test_model.py` ok; calibration identical (rerun Dec 15 on main, line for line); real league log loss 0.3785 → 0.3776, Brier 0.1161 → 0.1157, categories 243.5 → 245.5 / 324, matchups 26 → 25 / 36; standings 37.1-60.4%; your title / this week 24.6 / 96.3 → 23.2 / 96.4. Guard: one jump (McGowens, coach's DNP) fixed with a "sat" cause.
+- Turner into the open IL slot, no drop (reviewer's brute force): title +2 to +3 points, season +0.5.
+
+**Not shipped / not checked:** `GAMEDAY` questionable 0.48 → 0.54-0.56 (counted, not replayed). Pick replays of the doubtful and minutes fixes. The picks agent's 5th season (2025-26) and 2026-27 test builds were cut off.

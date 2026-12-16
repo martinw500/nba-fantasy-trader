@@ -3324,6 +3324,8 @@ def _jump_day(p):
     for k in L.p_week.index:
         team.setdefault(L.nba.get(k), []).append(k)
     gp = L.logs.groupby("key").size() if L.logs is not None else pd.Series(dtype=int)
+    tg = (L.logs.drop_duplicates(["TEAM_ABBREVIATION", "GAME_DATE"]).groupby("TEAM_ABBREVIATION").size()  # his team's games
+          if L.logs is not None else pd.Series(dtype=int))
     out = {}
     for k in L.p_week.index[L.p_week.MIN >= 10]:
         base = float(L.p_week.at[k, "MIN"])
@@ -3331,7 +3333,7 @@ def _jump_day(p):
         for d in L.game_days(k, L.week_end):  # each game this week, so the same game is compared from pull to pull
             ramp, plays = L._ramp.get((k, d), 1.0), L._plays(k, d)
             out[k, d] = (d, base * ramp * plays, (round(base, 1), round(ramp, 2), round(plays, 2)), news(k), L.nba.get(k),
-                         mates, int(gp.get(k, 0)), L.today, L.week_end)
+                         mates, int(gp.get(k, 0)), L.today, L.week_end, int(tg.get(L.nba.get(k), 0)))
     # G2 (Dec 14): the season's numbers on the same pull. Each player in the market's top 300 or on a roster: his season
     # value (value(), the cards' and trades' per-game z), his market price (League.market) and what can move them: his
     # news, team, teammates' news, games, owner (on waivers the pickup line counts), the pickup line's window, his ESPN
@@ -3381,7 +3383,9 @@ def jumps(cut=4.0):
                 rows.append((f1.stem[-10:], f"{k[0]} ({k[1][5:]})", round(x[1], 1), round(y[1], 1), x[2], y[2], why))
                 continue
             why = [w for w, c in (("his news", x[3] != y[3]), ("team", x[4] != y[4]), ("teammates' news", x[5] != y[5]),
-                                  ("new week", x[8] != y[8]), ("played", y[6] > x[6])) if c]
+                                  ("new week", x[8] != y[8]), ("played", y[6] > x[6]),
+                                  # Dec 15: his team played and he sat (no news: a coach's DNP): no longer fresh (M27)
+                                  ("sat", y[9] - x[9] > y[6] - x[6])) if c]
             rows.append((f1.stem[-10:], f"{k[0]} ({k[1][5:]})", round(x[1], 1), round(y[1], 1), x[2], y[2], why))
     print(f"{len(files)} pulls, {len(rows)} changes of {cut}+ min in the same game")
     by = {}
