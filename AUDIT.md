@@ -635,19 +635,21 @@ Same day, a bug: `claimed()` put a no-drop claim for an Out player (Morant) on t
 
 ## Dec 15: the pick backtest (shipped three fixes, Martin's call)
 
-**Why (Martin):** the app said Meleek Thomas over Scoot Henderson. Five agents (league, injuries, edges, factors, picks), one reviewer who reran every number (`.worktrees/bt/review1/REVIEW.md` until that folder is cleaned up).
+**Why (Martin):** the app said Meleek Thomas over Scoot Henderson. Five agents (league, injuries, edges, factors, picks), one reviewer who reran the fixes' numbers. Reports, scripts and how to rerun: `docs/bt-dec15/`.
 
 **Measured, no change:**
-- **The #1 pickup helps but isn't sharp at the top.** Real league, 238 picks: +0.16 categories / +3.7 win points a week against no move, but no better than #2 to #10 (+0.005 to +0.017, every interval includes 0). Five seasons x 2 seeds, 12,000 team-weeks: #1 beats no move by +2.81 share points (+0.27 real categories) and beats every form / minutes / games picker by 1.2-1.6 share points in 5 of 5; on the untouched 2026-27 (1,080) +2.77 and +1.2 to +2.0. #1 beats #2 by +0.31 (+0.04 real categories); under a 0.3 point gap it's 50.5-53.7%, a coin flip. The one tie-breaker that held out (5 of 5) is the line with the last 3 games' minutes, +0.05 at width 0.3: what WEEK_MIN now does.
+- **The #1 pickup helps but isn't sharp at the top.** Real league, 238 picks: +0.16 categories / +3.7 win points a week against no move, but no better than #2 to #10 (+0.005 to +0.017, every interval includes 0). Five seasons x 2 seeds, 12,000 team-weeks: #1 beats no move by +2.81 share points (+0.27 real categories) and beats every form / minutes / games picker by 0.9-1.8 share points in 5 of 5 (closest: season or 14-day average x games left); on the untouched 2026-27 (1,080) +2.77 and +1.2 to +2.0. #1 beats #2 by +0.31 (+0.04 real categories); under a 0.3 point gap it's 50.5-53.7%, a coin flip. One tie-breaker of about 20 held out, the line with the last 3 games' minutes, +0.05 [+0.02, +0.09] at width 0.3 (up in 4 of 5 seasons); put into the line itself it gave +0.018 [−0.014, +0.049], not proven. It is not the same formula as WEEK_MIN (0.3 of raw minutes, everyone, against 0.4 net of lifts, fringe only).
 - **Odds are fair:** 69,000 simulated matchups over five seasons, favourites −0.2 points (−0.7 to +0.3). Losing at 61 / 64 / 70% is a 1-in-24 run, no lean found. Win % "after the plan" ignores the opponent's adds: ~5 points high at a week's first call.
 - **Timing (7-day weeks):** against the planner, adding at once costs 0.23 categories; waiting to Wed / Thu / Fri 0.06 / 0.11 / 0.19. **S1 (keep 2 adds for week 2) not confirmed:** +0.013 (−0.006 to +0.034), 2 of 5 seasons.
 - **Factors:** for the top 156, 46 factors together move error −0.03% (−0.16 to +0.10): the model is at its limit there.
 
-**Shipped (review1/fix_final.diff, docs/MODEL.md 3 and 5):**
+**Shipped (commit 3c6fd80, docs/MODEL.md 3 and 5):**
 - Cut for a player back by category odds, not z-scores; two stuck players get two drops. Season gap to the best cut 0.128 → 0.061 (all teams), 0.098 → 0.009 (yours).
 - A doubtful player's next games wait (`LISTED_LATE` doubtful 0.55): played 35-46% next game vs the old ~73%. Changed 6 picks on 47 real mornings (2 better, 4 worse): too few to read; corrects the chances, not shown to improve picks.
 - Fringe This week minutes 0.4 toward the last 3 games net of lifts: −6.6% minutes error, every season.
 - Together: `test_model.py` ok; calibration identical (rerun Dec 15 on main, line for line); real league log loss 0.3785 → 0.3776, Brier 0.1161 → 0.1157, categories 243.5 → 245.5 / 324, matchups 26 → 25 / 36; standings 37.1-60.4%; your title / this week 24.6 / 96.3 → 23.2 / 96.4. Guard: one jump (McGowens, coach's DNP) fixed with a "sat" cause.
+- **The shipped code's picks, replayed Dec 16** (real `League`, the same 6,000 team-weeks under old and new code, plus 540 of 2026-27): level. All fixes: #1 changes in 21% of cases, +0.039 share points [−0.008, +0.084], real categories −0.004 [−0.012, +0.004]. `WEEK_MIN` alone does nearly all the changing (20%) and is neutral: +0.026 [−0.022, +0.069], real categories −0.008 [−0.016, −0.000], 2026-27 +0.011 [−0.005, +0.028]. Without it: #1 changes in 3%, +0.013 [−0.003, +0.028], real categories +0.004 [+0.001, +0.008]. **So WEEK_MIN makes minutes more accurate, not picks better.**
+- **Second review, Dec 16:** picks claims recomputed on separate code (same numbers), factors rerun on the rebuilt tables (minutes +6.61%, value +0.69%, 5 of 5), `backtest.py league` rerun on main (0.3776).
 - Turner into the open IL slot, no drop (reviewer's brute force): title +2 to +3 points, season +0.5.
 
-**Not shipped / not checked:** `GAMEDAY` questionable 0.48 → 0.54-0.56 (counted, not replayed). Pick replays of the doubtful and minutes fixes. Second review of the picks / factors claims (not the fixes): not done.
+**Not shipped / not checked:** `GAMEDAY` questionable 0.48 → 0.54-0.56 (counted, not replayed). `GAMEDAY` is the one left.

@@ -1,0 +1,29 @@
+replay_all 2021-22 cases 1200/1200 same cases True  #1 changes 20.7%  share -0.002  cats +0.0088  missing 0
+replay_all 2022-23 cases 1200/1200 same cases True  #1 changes 21.1%  share +0.012  cats -0.0129  missing 0
+replay_all 2023-24 cases 1200/1200 same cases True  #1 changes 19.8%  share -0.022  cats -0.0117  missing 0
+replay_all 2024-25 cases 1200/1200 same cases True  #1 changes 22.3%  share +0.056  cats -0.0125  missing 0
+replay_all 2025-26 cases 1200/1200 same cases True  #1 changes 22.7%  share +0.150  cats +0.0088  missing 0
+replay_all 2026-27 cases 540/540 same cases True  #1 changes 21.3%  share +0.047  cats +0.0130  missing 0
+  replay_all past five: n 6000 rb +0.039 [-0.008, +0.084]  rbm +0.059 [-0.048, +0.170]  cats -0.004 [-0.012, +0.004]  won -0.117 [-0.480, +0.224]
+     when #1 changes (n 1278): rb +0.182 [-0.026, +0.391]  cats -0.018 [-0.056, +0.018]  better 52.9%
+  replay_all 2026-27: n 540 rb +0.047 [-0.192, +0.259]  rbm +0.164 [-0.356, +0.632]  cats +0.013 [-0.005, +0.030]  won +0.185 [-1.019, +1.359]
+     when #1 changes (n 115): rb +0.222 [-0.878, +1.183]  cats +0.061 [-0.016, +0.143]  better 53.0%
+replay_nomin 2021-22 cases 1200/1200 same cases True  #1 changes 2.7%  share +0.006  cats +0.0054  missing 0
+replay_nomin 2022-23 cases 1200/1200 same cases True  #1 changes 3.0%  share +0.013  cats +0.0058  missing 0
+replay_nomin 2023-24 cases 1200/1200 same cases True  #1 changes 3.1%  share +0.003  cats +0.0050  missing 0
+replay_nomin 2024-25 cases 1200/1200 same cases True  #1 changes 4.1%  share +0.007  cats +0.0000  missing 0
+replay_nomin 2025-26 cases 1200/1200 same cases True  #1 changes 3.6%  share +0.036  cats +0.0063  missing 0
+replay_nomin 2026-27 cases 540/540 same cases True  #1 changes 0.6%  share +0.006  cats +0.0019  missing 0
+  replay_nomin past five: n 6000 rb +0.013 [-0.003, +0.028]  rbm +0.031 [-0.005, +0.065]  cats +0.004 [+0.001, +0.008]  won +0.150 [+0.024, +0.280]
+     when #1 changes (n 197): rb +0.396 [-0.066, +0.846]  cats +0.137 [+0.030, +0.249]  better 52.8%
+  replay_nomin 2026-27: n 540 rb +0.006 [-0.010, +0.029]  rbm +0.017 [-0.031, +0.086]  cats +0.002 [+0.000, +0.006]  won +0.000 [+0.000, +0.000]
+     when #1 changes (n 3): rb +1.009 [-1.727, +5.262]  cats +0.333 [+0.000, +1.000]  better 33.3%
+2021-22 changes 20.4% rb -0.0077  rbm -0.0399  cats +0.0033  won -0.3333  net -0.0728
+2022-23 changes 20.7% rb -0.0005  rbm -0.0515  cats -0.0188  won -0.9167  net +0.0214
+2023-24 changes 18.5% rb -0.0252  rbm -0.0545  cats -0.0167  won -0.5000  net +0.0486
+2024-25 changes 20.8% rb +0.0481  rbm +0.0448  cats -0.0125  won -0.0417  net +0.3927
+2025-26 changes 21.8% rb +0.1140  rbm +0.2433  cats +0.0025  won +0.4583  net +0.6834
+2026-27 changes 21.9% rb +0.0417  rbm +0.1465  cats +0.0111  won +0.1852  net +0.2280
+past 6000 rb +0.026 [-0.022, +0.069]  rbm +0.028 [-0.081, +0.140]  cats -0.008 [-0.016, -0.000]  won -0.267 [-0.625, +0.097]  net +0.215 [-0.021, +0.464]
+2026-27 540 rb +0.042 [-0.221, +0.261]  rbm +0.147 [-0.434, +0.653]  cats +0.011 [-0.005, +0.028]  won +0.185 [-0.955, +1.359]  net +0.228 [-1.313, +1.672]
+all six 6540 rb +0.027 [-0.019, +0.072]  rbm +0.038 [-0.071, +0.150]  cats -0.007 [-0.014, +0.001]  won -0.229 [-0.561, +0.108]  net +0.216 [-0.051, +0.479]
