@@ -208,6 +208,16 @@ def test_all():
         2026, 10, 26, h, tzinfo=model.timezone.utc).timestamp()
     assert tagged(other, utc(18))["status"] == "" and tagged(other, utc(18))["avail"] > tagged(other, utc(15))["avail"]
     assert tagged(other, utc(15))["status"] == tagged({}, utc(18))["status"] == tagged(other, None)["status"] == "O"
+    # ...but an O from today's afternoon pull is tonight's news (Dec 16: Paul George, in his IL slot, not on ESPN's list yet):
+    # out today, back tomorrow, so his IL slot keeps him and his spot stays open; the next day the old rule clears it
+    late = lambda day: model.League(
+        {**snap2, "pulled": "2026-10-26T16:42:00-07:00",
+         "teams": {**snap2["teams"], "Me": [{**p, "status": "O"} if p["name"] == "Player 150" else p for p in snap2["teams"]["Me"]]}},
+        base2, cur2, today=day, sched={"XXX": ["2026-10-26", "2026-10-27", "2026-10-28"]}, inj=other,
+        inj_at=model.datetime(2026, 10, 27, 1, tzinfo=model.timezone.utc).timestamp())
+    l0, l1 = late(model.date(2026, 10, 26)), late(model.date(2026, 10, 27))
+    assert l0.meta["player 150"]["status"] == "O" and l0.game_days("player 150", "2026-10-28") == ["2026-10-27", "2026-10-28"]
+    assert l1.meta["player 150"]["status"] == "" and "player 150" not in l1.inj
 
     # matchup math: symmetric, identical teams are a coin flip, better players raise your odds
     A, B = lg.vecs["Me"], lg.vecs["Them"]

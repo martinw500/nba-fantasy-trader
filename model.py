@@ -44,6 +44,7 @@ import unicodedata
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 from pathlib import Path
 
 import numpy as np
@@ -1801,6 +1802,15 @@ class League:
                     i = {**i, "return": shift(day)}
                 self.inj[k] = i
                 m["status"] = m.get("status") or i["status"]  # the league's own tag wins
+        # Yahoo's O from today's pull, after the day's first injury reports (1 PM ET), on a player ESPN doesn't list yet: out
+        # today, back tomorrow at the soonest (Dec 16, Martin: Paul George in his IL slot, counted in tonight's lineup, so
+        # his open spot looked full and every add wanted a drop; Kawhi Leonard, Dec 14, sat too)
+        if snap.get("pulled"):
+            at = datetime.fromisoformat(snap["pulled"]).astimezone(ZoneInfo("America/New_York"))
+            if at.date().isoformat() == self.today and at.hour >= 13:
+                self.inj.update({k: {"status": "O", "return": shift(self.today), "date": self.today, "team": self.nba.get(k, ""),
+                                     "note": "Yahoo lists him out today; ESPN has nothing on him yet."}
+                                 for k, m in self.meta.items() if m.get("status") == "O" and k not in self.inj})
         # ...unless ESPN's feed, fetched after the snapshot was pulled (inj_at, load()), no longer lists him: the tag is
         # stale (ESPN dates everyone it lists). Nov 5: Tatum rested Nov 4, the 11:23 PM pull kept Yahoo's O, ESPN dropped
         # him the next morning, and the O cut him to 61% of games all season. Snapshots Oct 27-Nov 4: tagged players who
