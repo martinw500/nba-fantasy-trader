@@ -351,6 +351,9 @@ def api(path, q, body):
         return lg.recap(int(q.get("week", ["-1"])[0]))
     if path == "/api/today":  # Q31: game day, tonight's games, lineups, live lines and the week day by day
         return fl.without(body.get("skip") or ()).game_night(punt=punt, keep=body.get("keep") or (), weights=body.get("weights") or None)
+    if path == "/api/tonight":  # Dec 21: tonight with each undecided player in or out (~2 s a case; nothing is saved)
+        return model.if_tonight(lambda w: model.load(what=w, made=model.moves()).next_week().without(body.get("skip") or ()), punt,
+                                names=[n for n in body.get("names") or () if isinstance(n, str)], keep=body.get("keep") or (), what=model.whatif())
     if path == "/api/refresh":
         refresh()
         return state(lg, punt, aim)
@@ -406,7 +409,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 API = {"/api/state", "/api/team", "/api/trade", "/api/ideas", "/api/search", "/api/strategy", "/api/player", "/api/compare", "/api/move", "/api/schedule", "/api/news",
-       "/api/players", "/api/me", "/api/week", "/api/refresh", "/api/stamp", "/api/ahead", "/api/what", "/api/moved", "/api/check", "/api/drops", "/api/waivers", "/api/watch", "/api/today", "/api/recap", "/api/chat", "/api/chats", "/api/offers", "/api/playoffs"}
+       "/api/players", "/api/me", "/api/week", "/api/refresh", "/api/stamp", "/api/ahead", "/api/what", "/api/moved", "/api/check", "/api/drops", "/api/waivers", "/api/watch", "/api/today", "/api/tonight", "/api/recap", "/api/chat", "/api/chats", "/api/offers", "/api/playoffs"}
 
 def live():
     """Every LIVE_MIN minutes, ESPN's injury feed again (and any other cache past its window: news, box scores...),

@@ -6730,6 +6730,105 @@ def positions(snap):
     return snap
 
 
+IFS = 3  # undecided players a tonight table takes: 2^3 cases, ~2 s each
+
+
+def if_tonight(make, punt=(), opp=None, names=(), keep=(), what=None):
+    """Dec 21 (Martin: "cam boozer might be in or might be out ... same as beef stew ... if both are out it can see what
+    to do"): tonight for every mix of the undecided players in or out, side by side. make(what) -> the League on those
+    what-ifs (nothing is saved). what: the what-ifs already on.
+    who: the undecided, at most IFS: `names` first (anyone with a game to come tonight), then yours listed questionable,
+    doubtful or day-to-day (IL slots too), then the best so listed free agent among tonight's 15 best adds who tips no
+    earlier (two if none of yours is undecided); each with his tip and the chance he plays. cases: every mix, each {in, out, chance (independent), win (this week, before any add),
+    activate / cut (your IL player who then comes in today, and for whom; parked: `win` leaving him in his slot all week), empty (starting slots nobody fills tonight),
+    adds: the best 3 adds who'd start tonight and any undecided free agent who's in, `gain` in points of the week's share as streams, net of the drop's season
+    cost in the ranking, `win` with him, `worth`: a real gain that doesn't cost the week}. An add must tip at or after the last undecided tip (`by`), and a drop can't have
+    tipped before it: you act once the news is in. now: the same adds without waiting, on today's chances. locks: your
+    players who tip before `by`, so they can't be dropped once you know.
+    ponytail: one deadline a table, the last undecided tip; news usually comes ~30 min before each one's own"""
+    base = make(dict(what or {}))
+    if base.mode == "points" or not base.sched or not (opp := base._opponent(opp)):
+        return None
+    d0, clock = base.today, lambda t: datetime.fromisoformat(t).astimezone().strftime("%I:%M %p").lstrip("0")
+    tip = {t: g["tip"] for g in base.live.values() if g["date"] == d0 and g["status"] == 1 and datetime.fromisoformat(g["tip"]) > base.now for t in g["teams"]}
+    at, name = (lambda k: tip.get(base.nba.get(k))), (lambda k: base.p.at[k, "PLAYER_NAME"])
+    if not tip:
+        return {"who": [], "can": [], "cases": [], "now": None, "locks": [], "by": None}
+    fa = [k for k in sorted(base.fa, key=base._value.get, reverse=True) if at(k) and base.meta.get(k, {}).get("status", "") not in OUT]
+    mine = [k for k in base.rosters[base.me] if at(k)]
+
+    def unsure(k):  # listed for tonight and not probable, or day-to-day
+        g = base.gameday.get(k)
+        return g[2] != "probable" if g and g[0] == d0 else base.meta.get(k, {}).get("status", "") in ("GTD", "DTD")
+    up4 = [k for k in mine if unsure(k) or base.meta.get(k, {}).get("status", "") not in OUT]  # not one just out
+    asked = [base.find(n) for n in names]
+    if bad := [name(k) for k in asked if not at(k)]:
+        raise KeyError(f"No game to come tonight: {', '.join(bad)}")
+    who = list(dict.fromkeys(asked + [k for k in mine if unsure(k)]))[:IFS]
+    by = max((at(k) for k in who), default=None)
+    def night(lg, after, sit=(), top=0, show=()):
+        """That league's tonight: who can still be added at `after`, and who can't be dropped by then."""
+        late = [k for k in mine if after and at(k) < after]
+        lg = lg._leaning(None, {lg.find(n) for n in keep} | set(late))
+        me = lg.me
+        act, st, ends = lg._week_side(me, punt)
+        _, left, odds = lg._matchup(opp, punt)
+        p0 = odds(left[me])
+        s0 = float(lg._wscore(p0))
+        on = lg._days(act, d0, st, ends).get(d0, [])
+        used = lineup(lg.slots, [lg._pos(k) for k in lg._lineup(on)]) if lg.slots else {}
+        up = [k for k in lg.il[me] if k in act and st.get(k, d0) <= d0 and at(k)]
+        cut = [k for k in act if ends.get(k, "9999") < d0]
+        res = {"win": round(100 * float(match_prob(p0, lg.cats, WEEK_LOAD)), 1), "activate": lg.names(up), "cut": lg.names(cut),
+               "empty": [sl for i, sl in enumerate(lg.slots) if i not in used], "adds": []}
+        if (cap := lg.adds()) and not cap["left"]:
+            return (res, []) if top else res
+        ok = [k for k in act if k not in cut and k not in up and k not in late and k not in lg.kept and not lg._locked(k)
+              and lg.meta.get(k, {}).get("status", "") not in OUT]
+        cost = lg._contrib(me, ok, punt)
+        pen = lg._surplus(list(cost), punt)
+        drops = sorted(cost, key=lambda k: (round(pen[k], 1), cost[k]))[:3]
+        room = lg.roster_n > len([k for k in lg.rosters[me] if k not in lg.il[me]]) - len(cut) + len(up)
+        clr, rows = lg._clears, []
+        for a in [k for k in fa if (not after or at(k) >= after) and k not in sit and not clr(k)][:40]:
+            for d in [None] if room else drops:
+                un = lg._handoff(ends, ends, [d], a, d0) if d else ends
+                ks, s1 = act + [a], {**st, a: d0}
+                if a not in lg._lineup(lg._days(ks, d0, s1, un).get(d0, [])):
+                    continue  # he'd sit tonight
+                p = odds(lg.week_vec(ks, s1, un))
+                rows.append((100 * (float(lg._wscore(p)) - s0), pen.get(d, 0.0), a, d, p))
+        seen = set()
+        for g, c, a, d, p in sorted(rows, key=lambda r: r[1] - r[0]):
+            if a not in seen and (sum(x not in show for x in seen) < 3 or a in show):
+                seen.add(a)
+                res["adds"].append({"name": name(a), "nba": lg.nba.get(a), "at": clock(at(a)), "drop": d and name(d), "gain": round(g, 1) + 0.0,
+                                    "cost": round(float(c), 1), "worth": bool(g - c >= 0.1 and match_prob(p, lg.cats, WEEK_LOAD) >= match_prob(p0, lg.cats, WEEK_LOAD)), "plays": round(100 * lg._plays(a, d0)),
+                                    "win": round(100 * float(match_prob(p, lg.cats, WEEK_LOAD)), 1),
+                                    "cats": {c_: [round(100 * float(x), 1), round(100 * float(y), 1)] for c_, x, y in zip(lg.cats, p0, p)}})
+        return (res, list(dict.fromkeys(a for _, _, a, _, _ in sorted(rows, key=lambda r: r[1] - r[0])))[:15]) if top else res
+    # the free agents so listed worth knowing about: not one who tips before your own news is in
+    now, rank = night(base, None, top=len(fa))
+    who = (who + [k for k in rank if k not in who and unsure(k) and (not by or at(k) >= by)][:1 if who else 2])[:IFS]
+    by = max((at(k) for k in who), default=None)
+    out = {"who": [{"name": name(k), "at": clock(at(k)), "yours": k in mine, "plays": round(100 * base._plays(k, d0)),
+                    "il": k in base.il[base.me], "note": base.inj.get(k, {}).get("note", "")} for k in who],
+           "can": [name(k) for k in up4 if k not in who], "by": by and clock(by),
+           "locks": [{"name": name(k), "at": clock(at(k))} for k in up4 if by and at(k) < by], "adds": base.adds(), "now": now}
+    pl, cases = {k: base._plays(k, d0) for k in who}, []
+    for mix in itertools.product((True, False), repeat=len(who)) if who else ():
+        lg = make({**(what or {}), **{name(k): {"health": "healthy" if x else "sit"} for k, x in zip(who, mix)}})
+        no, il = [k for k, x in zip(who, mix) if not x], [k for k, x in zip(who, mix) if x and k in base.il[base.me]]
+        row = night(lg, by, no, show=[k for k, x in zip(who, mix) if x and k in fa])
+        if il:  # or leave him in his IL slot all week: Yahoo then blocks every add from when his tag drops
+            pk = make({**(what or {}), **{name(k): {"health": "healthy" if x else "sit"} for k, x in zip(who, mix)},
+                       **{name(k): {"health": "out", "until": shift(base.week_end)} for k in il}})
+            row["parked"] = round(100 * float(match_prob((x := pk._matchup(opp, punt))[2](x[1][pk.me]), pk.cats, WEEK_LOAD)), 1)
+        cases.append({"in": [name(k) for k, x in zip(who, mix) if x], "out": [name(k) for k in no],
+                      "chance": round(100 * float(np.prod([pl[k] if x else 1 - pl[k] for k, x in zip(who, mix)]))), **row})
+    return {**out, "cases": cases}
+
+
 def load(path=DATA / "league.json", refetch=(), what=None, made=None):
     """The league from the snapshot, with every cache refreshed once past its window. refetch: "injuries" and "live"
     (scores()) now, "stats" (this season's stats and box scores) once 15 minutes old: Refresh (Nov 1: a 9:57pm Refresh
@@ -7177,7 +7276,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("cmd", choices=["team", "trade", "ideas", "search", "waivers", "movers", "roster", "week",
                                     "strategy", "news", "compare", "schedule", "move", "sources", "wants", "lineup",
-                                    "note", "ahead", "what", "check", "drop", "watch", "today", "recap", "playoffs"])
+                                    "note", "ahead", "what", "check", "drop", "watch", "today", "tonight", "recap", "playoffs"])
     ap.add_argument("--aim", default="season", choices=list(AIMS),
                     help="strategy, trade, move, waivers, search: aim for the regular season (win %%) or the title (search's goal then defaults to title)")
     ap.add_argument("--activate", default="", help="what --plan: your players to move out of an IL slot")
@@ -7200,7 +7299,7 @@ def main():
     ap.add_argument("--shape", choices=["consolidate", "depth"])
     ap.add_argument("--max-overpay", type=float, help="search: most you'd overpay on the market, in %%")
     ap.add_argument("--outside", type=int, default=0, help="search: role players only, nobody in the market's top N")
-    ap.add_argument("--players", default="", help='compare: 2 to 4 players, e.g. "A, B"')
+    ap.add_argument("--players", default="", help='compare: 2 to 4 players, e.g. "A, B"; tonight: also see these in or out')
     ap.add_argument("--keep", default="", help='week, today: your players no stream may drop, e.g. "John Collins, Paul George"')
     ap.add_argument("--pool", default="", help='week: the only players streams may drop (your pick, no season cost charged), B21')
     ap.add_argument("--skip", default="", help='week, lineup, today: free agents to leave out (taken, or you don\'t want them), e.g. "P.J. Washington"')
@@ -7276,6 +7375,8 @@ def main():
            "drop": lambda: lg.drops(punt, a.vs),
            "watch": lambda: {"watch": watching(lg, punt, a.player, a.remove)},
            "today": lambda: lg.next_week().without(split(a.skip)).game_night(a.vs, punt, split(a.keep), weights(a.weight)),
+           "tonight": lambda: if_tonight(lambda w: load(what=w, made=moves()).next_week().without(split(a.skip)), punt, a.vs,
+                                         split(a.players), split(a.keep), whatif()),
            "recap": lambda: (history(), lg.recap(a.week or -1))[1],
            "playoffs": lambda: {**(lg.playoff_view() or {}), "dates": lg.dates()}}[a.cmd]()  # M30
     # no indent, and a trade's player cards last: the AI GM chat (claude -p) shows only a 2 KB preview of output over

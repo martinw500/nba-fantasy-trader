@@ -27,7 +27,7 @@ Python lives in `.venv` (Homebrew Python blocks global pip): use `.venv/bin/pyth
 - `python backtest.py`: calibration check (~1 min). Run it after changing projections or odds maths. Its other modes (`replay`, `teammates`, `ahead`, `returns`, `gameday`, `league`, `lineups`, `playoffs`, `season`, ...): `docs/COMMANDS.md`.
 - Q39 (the frontend revamp) is built on branch `revamp` in `.worktrees/revamp` (its `.venv` and `.env` link to this folder's), never on main: main is the app Martin uses. Run the revamp copy there with `PORT=8766 .venv/bin/python app.py --no-browser`; merge into main only when Martin says.
 - `python app.py --no-browser`: run the app without opening a tab. `#view` and `?punt=FT%25,TOV` deep-link a view and build.
-- `python model.py {team|trade|ideas|search|waivers|movers|roster|week|strategy|news|compare|schedule|move|sources|wants|lineup|ahead|what|note|check|drop|today|recap|playoffs} [--punt ...]`: prints JSON; flags in `docs/COMMANDS.md`. `strategy` takes ~45 s.
+- `python model.py {team|trade|ideas|search|waivers|movers|roster|week|strategy|news|compare|schedule|move|sources|wants|lineup|ahead|what|note|check|drop|today|tonight|recap|playoffs} [--punt ...]`: prints JSON; flags in `docs/COMMANDS.md`. `strategy` takes ~45 s.
 
 ## Rules that hold everywhere
 The short list. Each has its full rule, numbers and history in `docs/MODEL.md`.

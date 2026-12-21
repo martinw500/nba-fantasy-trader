@@ -459,6 +459,16 @@ b.mu-c { color: var(--warn-ink); }
 .mu-lineups li small { color: var(--muted); font-size: 12px; margin-left: 6px; }
 #days .tonight { border-bottom: 0; }
 /* Add plan and Do now rows: when / what / button; Do now tinted by urgency (u3 before tip or now, u2 this week) */
+.tn-who { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.tn-seg { display: flex; gap: 6px; }
+.tn-seg .chip { min-height: 32px; padding-inline: 12px; }
+.tn-cases { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr)); border-top: 1px solid var(--line-soft); }
+.tn-case { padding: 14px 20px; border-bottom: 1px solid var(--line-soft); min-width: 0; }
+.tn-case p { margin: 4px 0; }
+.tn-h { display: flex; gap: 12px; justify-content: space-between; align-items: baseline; }
+.tn-case summary { cursor: pointer; padding: 6px 0; }
+.tn-adds { list-style: none; margin: 0; padding: 0; }
+.tn-adds li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 6px 12px; align-items: center; padding: 6px 0; font-size: 13px; }
 .mu-list { list-style: none; margin: 0; padding: 0; }
 .mu-list li { display: grid; grid-template-columns: 116px minmax(0, 1fr) auto; gap: 6px 16px; align-items: center; padding: 10px 20px; border-top: 1px solid var(--line-soft); font-size: 13px; }
 .mu-list .when { color: var(--muted); font-size: 12.5px; }
@@ -628,7 +638,7 @@ const link = new URLSearchParams(hashQuery);
 // on the page. The address is #room/section; every older #name lands in its room and section (OLD), and an unknown one
 // on Matchup. Q39d–f rebuild each room's panels; this is the shell
 const ROOMS = {
-  matchup: { name: "Matchup", h: 55, icon: "week", views: ["week"], secs: { score: "Score", "do-now": "Do now", days: "Day by day", "add-plan": "Add plan", "start-sit": "Start / sit", counts: "What this counts", "last-week": "Last week" } },
+  matchup: { name: "Matchup", h: 55, icon: "week", views: ["week"], secs: { score: "Score", tonight: "In or out", "do-now": "Do now", days: "Day by day", "add-plan": "Add plan", "start-sit": "Start / sit", counts: "What this counts", "last-week": "Last week" } },
   pickups: { name: "Pickups", h: 190, icon: "wire", views: ["waivers"], secs: { best: "Best adds", drops: "Who to drop", move: "Try a move", watch: "Watchlist", dropped: "Recently dropped", hot: "Hot pickups",
     "stream-counts": "What this counts", "add-plan": "Add plan", "stream-list": "Every stream", paths: "Other paths" } },  // Q39e: the jump row shows the side that's open
   trades: { name: "Trades", h: 300, icon: "trade", views: ["trades", "movers", "compare"], secs: { trades: "Build a trade", result: "Verdict", find: "Find trades", offers: "Offers", saved: "Saved", "sell-high": "Sell high", "buy-low": "Buy low", compare: "Compare" } },
@@ -652,6 +662,7 @@ const S = {
   healthyFa: store.get("healthyFa", false),  // Waivers' Healthy only: injured free agents off waivers, trades' free moves too
   state: null, error: null,
   league: { team: null, data: null, period: "", ahead: {} },  // period: "" rest of season, else "week:n" (weeks from this one : how many); ahead: {period: /api/ahead's answer}
+  tonight: {},  // the in-or-out panel: { key, data, loading, names: added by hand, pick: {name: "in" / "out"} }
   week: {},  // { data, loading }; replaced on punt / team / refresh, so late answers land in the old object
   sched: {},  // { data, loading }: the schedule planner; replaced on punt / team / refresh
   plan: { sort: null, open: false, day: null },  // its NBA-teams table: sort, count only your open days; the picked day
@@ -1328,7 +1339,7 @@ function viewWeek() {
       ${foot ? `<div class="panel-b small muted" style="border-top:1px solid var(--line-soft)">${foot}</div>` : ""}</div>`;
   return head(`Week ends ${end}${w.live ? (w.night ? "" : tonight) : " · no live score yet"}${S.punt.length ? ` · punting ${S.punt.map(lab).join(", ")}` : ""}${aimTitle() ? ` · <span title="Every number here is about winning this week's matchup, whatever you optimize for">optimizing for the title doesn't change this week</span>` : ""}`)
     + (w.after ? `<div class="notice">Your last matchup ended ${esc(dayName(w.after))} with every game played, so this is next week against ${esc(w.opponent)}, from ${esc(dayName(w.week_start))}: no score yet, adds reset. Yahoo switches over overnight.</div>` : "")
-    + scorePanel + doNow(w) + daysPanel(w) + addPlan(w) + lineupPanel(w) + countsPanel(w) + lastWeek();
+    + scorePanel + tonightPanel(w) + doNow(w) + daysPanel(w) + addPlan(w) + lineupPanel(w) + countsPanel(w) + lastWeek();
 }
 const oddsFill = v => v >= 0.65 ? "var(--pos)" : v <= 0.35 ? "var(--neg)" : "var(--warn)";  // Q39b2's odds bars: oddsColor's scale, amber between
 // Streaming adds (This week's streams), its own function since Q39d/e: Matchup shows the add plan, Pickups' streams side
@@ -1470,6 +1481,44 @@ function countsPanel(w) {
 // Q39d: Do now, the one place for reminders. Each row is when, what and a button, tinted by urgency (3: before tip or
 // now, 2: this week, 1: later), most urgent first. Only from what the page already has: tonight, the plan, the roster
 // check and the key dates (/api/state's dates)
+// Dec 21 (Martin: "cam boozer might be in or might be out ... same as beef stew"): tonight for every mix of the undecided
+// players in or out (model.if_tonight(), its own request: ~15 s). Marking one in or out only picks which cases show
+async function loadTonight(key) {
+  const T = S.tonight = { ...S.tonight, key, loading: true };
+  let r;
+  try { r = await api("/api/tonight", { names: T.names || [], keep: weekBody().keep || [], skip: weekBody().skip || [] }); } catch (e) { r = { error: e.message }; }
+  if (S.tonight.key !== key) return;
+  S.tonight = { ...S.tonight, data: r, loading: false };
+  if (inRoom("week")) render();
+}
+function tonightPanel(w) {
+  if (w.after || !w.night?.games.some(g => g.status === 1)) return "";
+  const T = S.tonight || {}, key = JSON.stringify([S.state.fetched, w.week_end, w.win, w.night.lock?.next?.at, T.names || []]);
+  if (T.key !== key) loadTonight(key);
+  const d = S.tonight.data, busy = S.tonight.loading;
+  const head = `<div class="panel-h"><div><h2>If they're in or out</h2><p>Tonight's undecided players, every way it can go${d?.by ? `. You'll know by ${esc(d.by)}` : ""}.</p></div>${busy && d ? `<span class="muted small">Updating…</span>` : ""}</div>`;
+  const wrap = x => `<div class="panel" id="tonight">${head}${x}</div>`;
+  if (!d) return wrap(`<div class="panel-b small muted">Working out each case, about 15 seconds…</div>`);
+  if (d.error) return wrap(`<div class="panel-b small">Couldn't work it out: ${esc(d.error)}. <button class="btn" data-act="tn-retry">Try again</button></div>`);
+  const pick = T.pick || {}, seg = (n, v, h) => `<button class="chip pick" data-act="tn-pick" data-name="${esc(n)}" data-v="${v}" aria-pressed="${(pick[n] || "") === v}">${h}</button>`;
+  const who = d.who.map(p => `<div class="tn-who"><span>${nameBtn(p.name)} <span class="muted small">${p.yours ? p.il ? "yours, in an IL slot" : "yours" : "free agent"} · tips ${esc(p.at)} · ${p.plays}% to play</span></span>
+    <span class="tn-seg" role="group" aria-label="${esc(p.name)} tonight">${seg(p.name, "", "Don't know")}${seg(p.name, "in", "In")}${seg(p.name, "out", "Out")}</span></div>`).join("");
+  const more = d.can.length && d.who.length < 3 ? `<label class="field small">Not sure about someone else? <select id="tn-add">${opt("", "Pick a player", "")}${d.can.map(n => opt(n, n, "")).join("")}</select></label>` : "";
+  const row = (a, x) => `<li><span>Add <b>${nameBtn(a.name)}</b>${a.drop ? ` for ${esc(a.drop)}` : ", no drop"} <span class="muted small">tips ${esc(a.at)}, ${a.plays}% to play</span></span>
+    <span class="n" title="Your chance to win the week, before and after">${x.win.toFixed(1)}% → <b class="${tone(a.win - x.win)}">${a.win.toFixed(1)}%</b></span>${useBtn({ add: a.name, ...(a.drop ? { drop: a.drop } : {}) }, "Count this move in every tab until you make it on Yahoo")}</li>`;
+  const card = (x, h, sub) => { const best = x.adds.find(a => a.worth), up = x.activate.length;
+    const act = up && !(x.parked > x.win), say = [act && `Activate and start <b>${and(x.activate.map(esc))}</b>${x.cut.length ? `; drop <b>${and(x.cut.map(esc))}</b>` : ""}.`,
+      up && !act && `Leave <b>${and(x.activate.map(esc))}</b> in his IL slot.`,
+      best ? `Add <b>${esc(best.name)}</b>${best.drop ? ` for <b>${esc(best.drop)}</b>` : ""}.` : up ? "" : "Hold: no add helps you win the week more."].filter(Boolean).join(" ");
+    return `<div class="tn-case"><div class="tn-h"><b>${h}</b><span class="muted small">${sub}</span></div><p>${say}</p>
+      <p class="small muted">${x.win.toFixed(1)}% to win the week${up ? ` with him in, ${x.parked.toFixed(1)}% leaving him in his IL slot (Yahoo then blocks your adds once his tag drops)` : ""}${x.empty.length ? `. Empty tonight: ${and(x.empty.map(esc))}` : ""}.</p>
+      ${x.adds.length ? `<details${best ? " open" : ""}><summary class="small">${best ? "Adds" : "See the closest adds anyway"}</summary><ul class="tn-adds">${x.adds.map(a => row(a, x)).join("")}</ul></details>` : `<p class="small muted">${d.adds && !d.adds.left ? "No adds left this week." : "No free agent would crack tonight's lineup."}</p>`}</div>`; };
+  const cases = d.cases.filter(x => Object.entries(pick).every(([n, v]) => !v || !d.who.some(p => p.name === n) || x[v].includes(n)));
+  const label = x => [x.in.length && `${and(x.in.map(esc))} in`, x.out.length && `${and(x.out.map(esc))} out`].filter(Boolean).join(", ");
+  const lock = d.locks.length ? `<div class="panel-b small">If you wait for the news, <b>${and(d.locks.map(p => esc(p.name)))}</b> will already be locked (first at ${esc(d.locks.map(p => p.at)[0])}), so you can't drop or bench them then. The cases below count that.</div>` : "";
+  return wrap(`${who || more ? `<div class="panel-b">${who || `<p class="small muted" style="margin:0 0 8px">Nobody of yours is listed as undecided tonight.</p>`}${more}</div>` : ""}${d.who.length ? lock : ""}
+    <div class="tn-cases"${busy ? ` style="opacity:.5"` : ""}>${cases.map(x => card(x, label(x), `${x.chance}% likely`)).join("")}${d.now && d.who.length ? card(d.now, "Don't wait, act now", `before ${esc(w.night.lock.next.at)}`) : ""}</div>`);
+}
 function doNow(w) {
   const st = S.state, N = w.night, A = w.adds, today = w.today, rows = [], add = (u, when, what, btn) => rows.push({ u, when, what, btn });
   const go = (h, to) => `<button class="btn" data-go="${to}">${h}</button>`, lineup = `<button class="btn" data-act="day-go" data-date="${today}">Today's lineup</button>`;
@@ -2982,6 +3031,8 @@ document.addEventListener("click", async e => {
     const i = $("#chat-in"); i?.focus(); i?.setSelectionRange(i.value.length, i.value.length);
     return;
   }
+  if (act === "tn-pick") { S.tonight.pick = { ...S.tonight.pick, [t.dataset.name]: t.dataset.v }; return render(); }
+  if (act === "tn-retry") { S.tonight = { names: [] }; return render(); }
   if (act === "week-retry") { S.week = {}; return render(); }
   if (act === "sit-day") { S.week.day = t.dataset.date; store.set("open.sit-day", true); return render(); }  // Dec 14: picking a day opens its folded lineup
   if (act === "streams-toggle") { store.set("weekNoStream", !store.get("weekNoStream", false)); store.set("weekPick", ""); return loadWeek(); }  // M20 on / off
@@ -3096,6 +3147,7 @@ document.addEventListener("change", async e => {
   if (t.id === "wv-pos" || t.id === "wv-sort") { const k = t.id.slice(3); S.wv[k] = t.value; store.set("wv" + cap(k), t.value); return render(); }
   if (t.id === "mv-day") { Object.assign(S.move, { day: t.value, result: null, ask: null }); return render(); }
   if (t.id === "top-player") return pickGlobal(t.value);
+  if (t.id === "tn-add" && t.value) { S.tonight = { ...S.tonight, names: [...(S.tonight.names || []), t.value] }; return render(); }
   if (t.id === "week-opp") { S.week = {}; loadWeek(t.value); return render(); }
   if (t.id.startsWith("gm-")) { S.gmSet[t.id.slice(3)] = t.type === "checkbox" ? t.checked : t.value; store.set("gmSet", S.gmSet); return render(); }
   if (t.id === "me-team") {  // switch which team is yours: everything team-specific starts over

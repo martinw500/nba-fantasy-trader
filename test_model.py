@@ -1982,6 +1982,33 @@ def test_all():
         inj={"Twin C": {"status": "O", "note": "Ankle.", "return": "2026-11-03"}}, logs=logs, live=live,
         now=model.datetime.fromisoformat(now))
     pre, on, mine = at(None), at(lv(2)), sl._playing(sl.rosters["Me"])
+    # Dec 21: tonight with each undecided player in or out. At 5pm ET, one listed questionable in the 10pm game: both
+    # mixes, nothing saved, the 7pm players locked by then, no add tipping before his news, and Try a move's numbers
+    lv0 = lv(1)
+    late_ = next(k for k in mine if pre.nba[k] in ("XXX", "YYY"))
+    mk_t = lambda w: model.League({**snap, "matchup": m0}, pd.concat([base, twins]), pd.concat([cur, twins]), today=model.date(2026, 10, 26),
+                                  sched=sl.sched, live=lv0, now=model.datetime.fromisoformat("2026-10-26T21:00:00+00:00"), what=w)
+    tn = model.if_tonight(mk_t, opp="Them", names=pre.names([late_]))
+    nm = pre.names([late_])
+    assert [c["in"] for c in tn["cases"]] == [nm, []] and [c["out"] for c in tn["cases"]] == [[], nm] and sum(c["chance"] for c in tn["cases"]) == 100
+    early = set(pre.names([k for k in mine if pre.nba[k] in ("AAA", "BBB")]))
+    assert early and {x["name"] for x in tn["locks"]} == early
+    # ... and with open spots, adds that start tonight
+    short = {**snap, "teams": {**snap["teams"], "Me": snap["teams"]["Me"][8:]}, "matchup": m0}
+    mk_t = lambda w: model.League(short, pd.concat([base, twins]), pd.concat([cur, twins]), today=model.date(2026, 10, 26),
+                                  sched=sl.sched, live=lv0, now=model.datetime.fromisoformat("2026-10-26T21:00:00+00:00"), what=w)
+    nm = [short["teams"]["Me"][0]["name"]]
+    tn = model.if_tonight(mk_t, opp="Them", names=nm)
+    assert tn["cases"][1]["adds"]
+    out_ = mk_t({nm[0]: {"health": "sit"}})
+    for a_ in tn["cases"][1]["adds"]:
+        assert a_["drop"] not in early and out_.nba[out_.find(a_["name"])] in ("XXX", "YYY")
+        assert out_.add_drop(a_["name"], a_["drop"], opp="Them", day="2026-10-26")["week"]["win"][1] == a_["win"]
+    try:
+        model.if_tonight(mk_t, opp="Them", names=["Nobody McFake"])
+        raise AssertionError("an unknown player should be an error")
+    except KeyError:
+        pass
     assert on.tipped == {"AAA", "BBB"} and on._held(mine) == ["twin a"] and pre._held(mine) == []
     assert on.games_week["twin a"] == pre.games_week["twin a"] - 1 == 3 and on.games_week["twin d"] == 3
     # Dec 6: the part of his game still to play counts (3rd quarter, 6:00 left: 37.5%); none once it's final, and
