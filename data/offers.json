@@ -1,6 +1,46 @@
 [
  {
   "me": "fatty zhou",
+  "team": "Mumbai Meteors",
+  "give": [
+   "Paul George",
+   "Devin Booker",
+   "Damian Lillard"
+  ],
+  "get": [
+   "Tyrese Haliburton",
+   "Jamal Murray"
+  ],
+  "text": "",
+  "unit": "win%",
+  "net": 1.0,
+  "their_net": -0.7,
+  "their_view": -5.61,
+  "win": 61.3,
+  "win_after": 62.4,
+  "market": {
+   "give": 72.3,
+   "get": 123.2,
+   "diff_pct": 41.3,
+   "verdict": "they overpay 41%",
+   "sum": {
+    "give": 85.5,
+    "get": 141.6,
+    "diff_pct": 39.6,
+    "verdict": "they overpay 40%"
+   }
+  },
+  "accept": "Long shot",
+  "verdict": "accept",
+  "punt": [],
+  "id": "8b7a9cff",
+  "sent": "2026-12-20T17:35:20",
+  "outcome": null,
+  "yahoo": "478.l.231900.pt.284",
+  "open": true
+ },
+ {
+  "me": "fatty zhou",
   "team": "Umbrella Corp",
   "give": [
    "Brandin Podziemski",
@@ -35,9 +75,10 @@
   "punt": [],
   "id": "f5eca7c5",
   "sent": "2026-12-11T16:00:04",
-  "outcome": null,
+  "outcome": "no",
   "yahoo": "478.l.231900.pt.282",
-  "open": true
+  "open": false,
+  "auto": true
  },
  {
   "me": "fatty zhou",
@@ -73,9 +114,10 @@
   "punt": [],
   "id": "e461f34e",
   "sent": "2026-12-11T15:47:19",
-  "outcome": null,
+  "outcome": "no",
   "yahoo": "478.l.231900.pt.281",
-  "open": true
+  "open": false,
+  "auto": true
  },
  {
   "me": "fatty zhou",
@@ -151,9 +193,10 @@
   "punt": [],
   "id": "8ff0a30f",
   "sent": "2026-12-07T13:09:18",
-  "outcome": null,
+  "outcome": "no",
   "yahoo": "478.l.231900.pt.275",
-  "open": true
+  "open": false,
+  "auto": true
  },
  {
   "me": "fatty zhou",

@@ -76,13 +76,13 @@ The open work, in the order to do it. **The pathway** is the one list; each item
 43. [x] **N1. The open AI GM note: Nets–Pelicans trade (Dec 10)** `medium` (Murphy + Poole to BKN, MPJ + Mann to NOP. **Done Dec 14, not a bug:** the Dec 14 pull has all four on their new teams, and teams come from Yahoo, so lines, lifts and games follow: Poole's lift is from Murphy (out to Dec 16), BKN and NOP play 4 games each this week (Murphy 3). A role change from a trade itself is M33 (Waiting on data). Note closed in data/notes.md)
 44. [ ] **N2. Adds used: trust Yahoo's own count** `low` (Dec 13: John Ball's load check says 5 adds of 4 because the commissioner re-added Giddey Dec 11, which Yahoo's `roster_adds` (4) leaves out; `adds()` takes max(counted, listed). Martin: not a bug, so optional; the guard skips it by name for now)
 45. [ ] **N11. Show near-ties as ties** `medium` (Dec 15 pick backtest: under a 0.3 share-point gap the #1 pick beats #2 only 52-54% of the time, and no tie-breaker helped; Waivers / Who to drop / the plan should say "about the same" there instead of ranking them. AUDIT.md "Dec 15")
-46. [ ] **B23. Backtest Play for (one-category lineups and streams) against "start everyone"** `xhigh` (Martin, Dec 20; brief below)
+46. [ ] **B24. Backtest Play for (one-category lineups and streams) against "start everyone"** `xhigh` (Martin, Dec 20; brief below)
 
 **Waiting on data** (not startable yet; details under "Waiting on data" below): stale ESPN return dates (Dec 14: dates that stood 14+ days ran later, 14 players so far; rerun `python backtest.py returns` at 40+), M6 trade acceptance (needs ~20 marked offers), M7 / B15 / M16 refits (from ~Nov 27 and December), A8 model vs market (mid-December), `backtest.py league` again in December, late-season rest by team record (A9d #9's second half, from ~Mar 1).
 
 ---
 
-## B23. Backtest Play for against "start everyone" `xhigh`
+## B24. Backtest Play for against "start everyone" `xhigh`
 
 **Why (Martin, Dec 20).** Week 8 vs Mathmagicians, playing for FG% (everything else decided). Every small FG% call went against him: Friday the lineup sat Suggs (17-28) and LaMelo (11-22, an open Util slot) and started Black (4-14) and Stirtz (3-11); Saturday the AI GM and Claude Code sat Suggs (8-17); Sunday Claude Code sat George (3-4); Scoot (dropped Dec 18, 6-11 next game) and Watson (dropped for Bitadze Dec 17, 7-11 and 7-10 after) went for FG%. Starting the benched ones alone would have had him ahead before the late games (about 45.2–46.4% vs 45.0%). Each call was worth 0.3–2 points of FG% odds on `lineup --cats` / `week --cats`, presented as decisions. Play for (Q32/Q34, `_leaning()`, `_week_plan(cats=)`) has never been replayed.
 
