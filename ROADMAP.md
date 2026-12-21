@@ -90,6 +90,15 @@ The open work, in the order to do it. **The pathway** is the one list; each item
 
 **Build.** A `backtest.py playfor` mode on 2022-23 to 2025-26 (and this season's snapshots, `league` mode's rosters): for matchup-week days where one percentage category is close and the rest decided, compare against real box scores (a) start everyone who plays (per-game value order), (b) Start / sit's Play-for lineup, (c) the same with sits only when the gain is ≥ 1 / 2 / 3 points. Count the category won (and the matchup), with a CI. Also check the hot-hand part: a player shooting 8+ points over his own FG% in his last 5 kept about +3 points over the next 5 (Dec 20 quick check, 11 seasons; same with or without a star out), which `ros()` may underweight for a one-day sit.
 
+**Dec 20 quick check (scripts in `docs/bt-dec20`, ~20 s each; not yet the real `_week_plan`).** FG%-only H2H weeks from real box scores, 2022-23 to 2025-26: random 13-man rosters from each season's top 176 by minutes, 10 slots, the opponent starts everyone; projections = his FG% before Monday shrunk 100 FGA to the league, FGA a game so far; greedy one-game sits on the model's odds (`PCT_NOISE` 1.5 × binomial) whenever a sit gains more than the threshold. Knows who plays each day (both sides), no positions, other categories ignored. FG% won vs start-everyone (paired, ±95%):
+
+  | sits allowed | gain > 0 | > 0.5 | > 1 | > 2 | > 3 | > 5 |
+  |---|---|---|---|---|---|---|
+  | all week (3,024 weeks) | +30.8 ±1.7 (24.8 sits/wk) | +25.0 | +16.8 | +6.1 | +2.6 | +0.5 |
+  | Fri–Sun only (2,016) | +12.2 ±1.5 (10.0 sits/wk) | +10.2 | +8.7 | +4.9 | +2.5 | +0.6 |
+
+  Every season positive at every threshold; close weeks (30–70% on Monday) the same. Never sitting a player off a hot game (20+ points over his FG% on 8+ FGA): +11.6 vs +12.2 at > 0, +8.0 vs +8.7 at > 1, so slightly worse. **So the small sits pay off when added up** (going from > 1 to > 0 is +3.4 points more FG% won); week 8 went against them. Left to do: replay the real `_week_plan(cats=)` / Start / sit with positions, DNP risk (`plays`) and the other categories still live.
+
 **Check / ship.** Ship only what beats (a) held out in most seasons; otherwise Play for stops suggesting sits under the threshold that does, and the AI GM skill says "coin flip, start who you trust" under it (tie-in with N11). Write the numbers in AUDIT.md either way.
 
 ## M32. Each player's own volatility in This week's odds `xhigh`
