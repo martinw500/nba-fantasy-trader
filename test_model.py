@@ -225,6 +225,9 @@ def test_all():
     assert abs(p_ab + p_ba - 1) < 1e-6
     assert abs(model.match_prob(model.cat_probs(A, A, model.CATS)) - 0.5) < 1e-9
     assert abs(model.phi(np.array(1.96)) - 0.975) < 1e-3
+    # Play for FG% with everyone sat: rounding leaves -1e-13 shots, which was NaN odds the lineup search took as its best (Dec 21)
+    none = np.zeros(len(model.RAW)); none[model.RAW.index("FGM")], none[model.RAW.index("FGA")] = 1e-13, -1e-13
+    assert model.cat_probs(none, B, ["FG%"])[0] < 1e-6
     upgraded = A - lg.vec(["player 150"]) + lg.vec(["player 199"])
     assert model.match_prob(model.cat_probs(upgraded, B, model.CATS)) > p_ab
     # the better roster ("Them" holds the odd-numbered, slightly better players) is favoured and ranked first

@@ -1414,7 +1414,8 @@ def cat_probs(A, B, cats, A0=None, B0=None, ties=False):
             m, a = RAW.index(c[:2] + "M"), RAW.index(c[:2] + "A")
             na, nb = np.maximum(TA[..., a], 1e-9), np.maximum(TB[..., a], 1e-9)  # no shots at all: 0%, not NaN
             pa, pb = np.clip(TA[..., m] / na, 0, 1), np.clip(TB[..., m] / nb, 0, 1)  # IL rows can net makes > tries
-            var = PCT_NOISE * (pa * (1 - pa) * A[..., a] / na ** 2 + pb * (1 - pb) * B[..., a] / nb ** 2)
+            var = PCT_NOISE * (pa * (1 - pa) * np.maximum(A[..., a], 0) / na ** 2  # everyone sat: -1e-16 shots left, not NaN
+                               + pb * (1 - pb) * np.maximum(B[..., a], 0) / nb ** 2)
             diff = pa - pb
             tie.append(np.zeros_like(diff))
         else:

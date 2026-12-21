@@ -653,3 +653,29 @@ Same day, a bug: `claimed()` put a no-drop claim for an Out player (Morant) on t
 - Turner into the open IL slot, no drop (reviewer's brute force): title +2 to +3 points, season +0.5.
 
 **Not shipped / not checked:** `GAMEDAY` questionable 0.48 → 0.54-0.56 (counted, not replayed). `GAMEDAY` is the one left.
+
+## Dec 21: streams, the four open holes (one bug fixed, no rule changed)
+
+**Why (Martin):** "i wanna run a good workflow to check everything and make sure streams are as good as possible". Scripts: `docs/bt-dec21/`.
+
+1. **FG% in a bigger role (Bitadze note): it doesn't fall.** `roles.py`, 2022-23 to 2025-26: players lifted 4+ minutes by a teammate's absence shot −0.32 ±0.37 points against their line (3,151 player-weeks), 2-4 minutes +0.02 ±0.34, unlifted +0.27 ±0.16; high-FG% players (56%+) lifted 4+: +1.01 ±1.70. No change.
+2. **Minutes from a teammate who's back (Bassey note): already taken out.** `had()` nets them; `net.py`: netting all of it (shipped) has the lowest stats error of 7 shares in every season (half: +0.66%, none: +1.93%, all weeks), and a player with 1+ such minutes whose teammate is back lands +0.16 min from his line. Half netted looked better on minutes in full weeks only: that's the healthy-week selection, not the rule. No change.
+3. **"Will be re-evaluated" dates (Boozer note): later, but not proven.** `backtest.py returns` (new last lines): on each date's last feed they played by game 1 / 2 / 3 / 4 14 / 32 / 37 / 40% of the time (21 players) against 38 / 50 / 54 / 59%; q 0.75 (90% 0.58-0.86) against 0.50. Held out by player over every feed (`reeval_cv.py`, 25 players) its own q does no better than 0.62: −0.045 a row (90% −0.111 to +0.012), better for 13 of 25. Not shipped; rerun as dates pile up. Boozer himself was listed questionable for Dec 21, the date ESPN gave.
+4. **B24, Play for on the real `_week_plan()`:** `playfor.py`, the real `League` rebuilt each morning, 1,200 team-weeks / 100 weeks, 2021-22 to 2025-26, real positions and injury reports, lineups replanned daily, no streams, a neutral opponent who starts everyone (`playfor_out.txt`). Against starting everyone, ±95% clustered by week:
+
+   | From Friday, a change must gain | sits | category won | all categories | matchup |
+   |---|---|---|---|---|
+   | FG% > 0 (shipped) | 11.1 | +13.1 ±2.0 | −1.53 | −39.9 |
+   | FG% > 1 point | 4.8 | +12.0 ±1.8 | −0.69 | -19.4 |
+   | FG% > 2 | 2.0 | +6.1 ±1.3 | −0.30 | -9.5 |
+   | FG% > 3 | 0.8 | +3.3 ±1.1 | −0.12 | −3.8 |
+   | FT% > 0 | 10.7 | +12.0 ±2.0 | −1.39 | −35.8 |
+   | FT% > 2 | 1.6 | +7.2 ±1.5 | −0.23 | -6.6 |
+   | TO > 0 | 11.2 | +44.9 ±2.2 | −1.75 | −41.8 |
+
+   Every season positive for each. FG% close on Friday (425 weeks): > 0 +22.6, > 1 +22.4, > 2 +11.8. So the sits work, the ones under 1 point of FG% add nothing measurable, and it's only for a week where the other categories are decided. The code is unchanged (it does what's asked); the gm skill now says both.
+   **Normal Start / sit** (every category): +0.025 ±0.018 categories a week over starting the best per-game values, matchups −0.1 ±0.7, 1.0 sit a week; making only changes worth 0.3+ points: +0.023 ±0.011 on 0.3 sits, up in 5 of 5 seasons. So two thirds of its sits do nothing. Not shipped, Martin's call.
+
+**Bug fixed:** `cat_probs()` gave NaN for FG% / FT% when a side had a rounding error below zero shots left (-1e-13: Play for with everyone sat), and the lineup search could take NaN as its best. Shots left are now at least 0 (test_model).
+
+**Regression:** calibration line for line the same; `backtest.py stream` keeps its order (planner +0.843 ±0.028 categories vs none, 69.7% won; target 66.6, games 60.4). Nov 23 had the planner at 71.0%; not isolated which of the changes since moved it.

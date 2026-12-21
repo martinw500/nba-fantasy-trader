@@ -1383,8 +1383,8 @@ def returns(seasons=("2022-23", "2023-24", "2024-25", "2025-26")):
                 continue
             for j, gd in enumerate([gd for gd in lg.sched.get(lg.nba.get(k), ()) if r <= gd <= done][:4], 1):
                 x.append((name, day, i["status"], j, (k, gd) in played, float(lg.rate[k]),
-                          (pd.Timestamp(day) - pd.Timestamp(first[(name, r)])).days, r))
-    x = pd.DataFrame(x, columns=["player", "feed", "status", "j", "played", "rate", "age", "ret"])
+                          (pd.Timestamp(day) - pd.Timestamp(first[(name, r)])).days, r, bool(re.search("re-?evaluat", i.get("note", ""), re.I))))
+    x = pd.DataFrame(x, columns=["player", "feed", "status", "j", "played", "rate", "age", "ret", "reeval"])
 
     def fit(y):
         qs = np.linspace(0.05, 0.95, 91)
@@ -1408,6 +1408,13 @@ def returns(seasons=("2022-23", "2023-24", "2024-25", "2025-26")):
             ps = z.player.unique()
             boot = [fit(pd.concat([z[z.player == p] for p in rng.choice(ps, len(ps))])) for _ in range(200)]
             print(f"O dates {lab}: {len(ps)} players, played by game {z.groupby('j').played.mean().round(2).to_dict()}, "
+                  f"q {fit(z):.2f} (90% {np.quantile(boot, 0.05):.2f}-{np.quantile(boot, 0.95):.2f})")
+    # Dec 21 (Martin on Boozer's date): a note saying he'll be re-evaluated, not that he's back
+    for lab, z in (("no re-evaluation in the note", y[~y.reeval]), ("to be re-evaluated", y[y.reeval])):
+        if len(z):
+            ps = z.player.unique()
+            boot = [fit(pd.concat([z[z.player == p] for p in rng.choice(ps, len(ps))])) for _ in range(200)]
+            print(f"O dates, {lab}: {len(ps)} players, played by game {z.groupby('j').played.mean().round(2).to_dict()}, "
                   f"q {fit(z):.2f} (90% {np.quantile(boot, 0.05):.2f}-{np.quantile(boot, 0.95):.2f})")
 
 
