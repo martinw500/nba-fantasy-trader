@@ -329,7 +329,7 @@ def api(path, q, body):
         remember(me=body["team"], matchup=model.switched(lg.snap, body["team"]))  # the week stays, not the opponent (B1)
         lg = load()
         return state(lg, punt, aim)
-    if path in ("/api/week", "/api/today") and (wl := lg.next_week()) is not lg:  # Dec 20: the week's over, so This week
+    if path in ("/api/week", "/api/today", "/api/board") and (wl := lg.next_week()) is not lg:  # Dec 20: the week's over, so This week
         fl = wl.healthy_fa() if fl is not lg else wl  # plans the next one (the schedule's opponent); every other view stays
         body = {k: v for k, v in body.items() if k != "opponent"}
     if path == "/api/week":  # POST {opponent} sets this week's opponent until the week ends
@@ -351,6 +351,13 @@ def api(path, q, body):
         return lg.recap(int(q.get("week", ["-1"])[0]))
     if path == "/api/today":  # Q31: game day, tonight's games, lineups, live lines and the week day by day
         return fl.without(body.get("skip") or ()).game_night(punt=punt, keep=body.get("keep") or (), weights=body.get("weights") or None)
+    if path == "/api/board":  # Dec 21: every free agent as a stream, to browse; ifs {name: "in" / "out"}: tonight's news as you've marked it
+        ifs = {n: v for n, v in (body.get("ifs") or {}).items() if v in ("in", "out")}
+        b = fl if not ifs else model.load(what={**model.whatif(), **{n: {"health": "healthy" if v == "in" else "sit"} for n, v in ifs.items()}}, made=model.moves()).next_week()
+        b = b.healthy_fa() if ifs and fl is not lg else b
+        b = b.without(body.get("skip") or ())
+        return b.stream_board(None, punt, body.get("keep") or (), body.get("weights") or None, body.get("cats") or (),
+                              [n for n in body["pool"] if isinstance(n, str)] if isinstance(body.get("pool"), list) else None, unsure=list(ifs))
     if path == "/api/tonight":  # Dec 21: tonight with each undecided player in or out (~2 s a case; nothing is saved)
         return model.if_tonight(lambda w: model.load(what=w, made=model.moves()).next_week().without(body.get("skip") or ()), punt,
                                 names=[n for n in body.get("names") or () if isinstance(n, str)], keep=body.get("keep") or (), what=model.whatif())
@@ -409,7 +416,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 API = {"/api/state", "/api/team", "/api/trade", "/api/ideas", "/api/search", "/api/strategy", "/api/player", "/api/compare", "/api/move", "/api/schedule", "/api/news",
-       "/api/players", "/api/me", "/api/week", "/api/refresh", "/api/stamp", "/api/ahead", "/api/what", "/api/moved", "/api/check", "/api/drops", "/api/waivers", "/api/watch", "/api/today", "/api/tonight", "/api/recap", "/api/chat", "/api/chats", "/api/offers", "/api/playoffs"}
+       "/api/players", "/api/me", "/api/week", "/api/refresh", "/api/stamp", "/api/ahead", "/api/what", "/api/moved", "/api/check", "/api/drops", "/api/waivers", "/api/watch", "/api/today", "/api/tonight", "/api/board", "/api/recap", "/api/chat", "/api/chats", "/api/offers", "/api/playoffs"}
 
 def live():
     """Every LIVE_MIN minutes, ESPN's injury feed again (and any other cache past its window: news, box scores...),

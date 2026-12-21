@@ -1995,6 +1995,7 @@ def test_all():
     assert early and {x["name"] for x in tn["locks"]} == early
     # ... and with open spots, adds that start tonight
     short = {**snap, "teams": {**snap["teams"], "Me": snap["teams"]["Me"][8:]}, "matchup": m0}
+    mk_f = mk_t
     mk_t = lambda w: model.League(short, pd.concat([base, twins]), pd.concat([cur, twins]), today=model.date(2026, 10, 26),
                                   sched=sl.sched, live=lv0, now=model.datetime.fromisoformat("2026-10-26T21:00:00+00:00"), what=w)
     nm = [short["teams"]["Me"][0]["name"]]
@@ -2004,6 +2005,18 @@ def test_all():
     for a_ in tn["cases"][1]["adds"]:
         assert a_["drop"] not in early and out_.nba[out_.find(a_["name"])] in ("XXX", "YYY")
         assert out_.add_drop(a_["name"], a_["drop"], opp="Them", day="2026-10-26")["week"]["win"][1] == a_["win"]
+    # Dec 21: the browsable stream list: This week's best streams head it with the same day, drop, gain and win; news
+    # you're waiting for (10pm) keeps today's adds and drops to players who haven't tipped by then
+    fl_ = mk_f({})
+    bd, tw_ = fl_.stream_board("Them"), fl_.this_week("Them")
+    by_ = {r["name"]: r for r in bd["rows"]}
+    assert len(by_) == len(bd["rows"]) >= len(tw_["streams"]) > 0 and bd["win"] == tw_["win"]
+    for x in tw_["streams"]:
+        o_ = by_[x["name"]]["opts"][0]
+        assert (o_["day"], o_["drop"], o_["gain"], o_["win"]) == (x["day"], x["drop"], x["gain"], x["win"]), (x["name"], o_)
+    for r_ in fl_.stream_board("Them", unsure=pre.names([late_]))["rows"]:
+        for o_ in r_["opts"]:
+            assert o_["day"] > "2026-10-26" or (o_["drop"] not in early and r_["nba"] in ("XXX", "YYY"))
     try:
         model.if_tonight(mk_t, opp="Them", names=["Nobody McFake"])
         raise AssertionError("an unknown player should be an error")

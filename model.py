@@ -5547,6 +5547,80 @@ class League:
                 until[a] = m["end"]
         return keys, start, until
 
+    def stream_board(self, opp=None, punt=(), keep=(), weights=None, cats=(), pool=None, unsure=()):
+        """Every free agent with a game left this week, to browse (Dec 21, Martin: "i should be able to easily access and
+        see a lot of stuff"): this_week()'s streams without the cut to the best 5, helpful or not, a choice per day he can
+        be added. Same drops, season cost, claims, blocked days and timing (_timed()'s rules), so his best choice is that
+        list's row (test_model). unsure: names whose news you're waiting for tonight: an add today must tip no earlier
+        than the last of them, and today's drop can't have tipped before it (as if_tonight()).
+        -> {win: now, days: [this week's days left], blocked: [days Yahoo takes no add], drops: who may go, adds, rows: best
+        first [{name, nba, pos, status, listed, owned, line: per game, games: [{date, vs, at (today), plays %}], claim,
+        opts: [{day, drop (None: the open spot), gain (points of the week's share), net (less the drop's season cost), win,
+        cats: {category: [odds now, after]}}] best first}]}; None without an opponent or schedule."""
+        if self.mode == "points" or not self.sched or not (opp := self._opponent(opp)):
+            return None
+        if (wc := self._claimed) is not self:
+            return wc.stream_board(opp, punt, keep, weights, cats, pool, unsure)
+        me = self.me
+        if pool:  # names since dropped are let go, as this_week()
+            pool = [n for n in pool if self.find(n, strict=False) in self.rosters[me]] or None
+        if pool is not None:
+            inn = {self.find(n) for n in pool}
+            keep = [*keep, *(self.p.at[k, "PLAYER_NAME"] for k in self._playing(self.rosters[me]) if k not in inn)]
+        if goal := self.goal(cats, punt) if cats else []:
+            w0 = {punts([c])[0]: x for c, x in (weights or {}).items()}
+            weights = {c: w0.get(c, 1) if c in goal else 0 for c in self.cats}
+        never = {self.find(n) for n in keep}
+        if (lg := self._leaning(weights, never)) is not self:
+            return lg.stream_board(opp, punt, self.names(never), pool=pool, unsure=unsure)
+        name, d0, end = (lambda k: self.p.at[k, "PLAYER_NAME"]), self.today, self.week_end
+        tip = {t: g["tip"] for g in self.live.values() if g["date"] == d0 for t in g["teams"]}
+        at = lambda k: tip.get(self.nba.get(k), "")
+        by = max((at(self.find(n)) for n in unsure), default="")
+        clock = lambda iso: datetime.fromisoformat(iso).astimezone().strftime("%I:%M %p").lstrip("0")
+        _, left, odds = self._matchup(opp, punt)
+        mine, st0, ends = self._week_side(me, punt)
+        block, p0 = self._week_mine(punt)["block"], odds(left[me])
+        s0, healthy = float(self._wscore(p0)), lambda ks: [k for k in ks if self.meta.get(k, {}).get("status", "") not in OUT]
+        cost = self._contrib(me, [k for k in healthy(self._playing(self.rosters[me])) if k not in never], punt)
+        pen = {k: 0.0 for k in cost} if pool is not None else self._surplus(list(cost), punt)
+        drops = sorted(cost, key=lambda k: (round(pen[k], 1), cost[k]))[:len(cost) if pool is not None else 3]
+        fills = {f["a"]: f for f in self._fills(odds, punt, None)}  # an open spot: no drop
+        rows, gone = [], self._dropped()
+        for a in (k for k in healthy(self.fa) if k not in gone):
+            if not (gs := self.game_days(a, end)):
+                continue
+            best, clr = {}, self._clears(a).get(a)
+            for d in drops:
+                first = max(d0, self.matchup.get("from", ""), clr or "", self._move_day([d]))
+                if by and first == d0 and (at(d) and at(d) < by or at(a) and at(a) < by):
+                    first = shift(d0)  # locked by the time you know
+                g = self.game_days(d, min(end, ends.get(d, "9999")), st0.get(d))
+                days = sorted({x for x in gs if x >= first} | ({x} if g and first <= (x := shift(g[-1])) <= end else set()))
+                for s in self._can_add(days, first, self._claim_block(a, block)) if first <= end and days else ():
+                    p = odds(self.week_vec(mine + [a], {**st0, a: s}, self._handoff(ends, ends, [d], a, s)))
+                    x = 100 * (float(self._wscore(p)) - s0)
+                    if s not in best or x - pen[d] > best[s][0] - best[s][1] + 1e-9:
+                        best[s] = (x, pen[d], d, p)
+            if f := fills.get(a):
+                best[f["day"]] = (f["gain"], 0.0, None, odds(f["lc"].week_vec(*f["side"])))
+            line, g0 = self.p_week.loc[a, RAW].to_numpy(float), self.gameday.get(a)
+            m = self.meta.get(a, {})
+            rows.append({"name": name(a), "nba": self.nba.get(a), "pos": m.get("pos", ""), "status": m.get("status", ""),
+                         **({"listed": {"day": g0[0], "as": g0[2]}} if g0 else {}), "owned": m.get("owned"),
+                         "line": {"MIN": round(float(self.p_week.at[a, "MIN"]), 1), **{c: total(line, c) for c in self.cats}},
+                         "games": [{"date": x, "vs": self.opps.get(self.nba.get(a), {}).get(x), "plays": round(100 * self._plays(a, x)),
+                                    **({"at": clock(at(a))} if x == d0 and at(a) else {})} for x in gs],
+                         **({"claim": clr} if clr else {}),
+                         "opts": [{"day": s, "drop": d and name(d), "gain": round(x, 1) + 0.0, "net": round(x - c, 1) + 0.0,
+                                   "win": round(100 * float(match_prob(p, self.cats, WEEK_LOAD)), 1),
+                                   "cats": {c_: [round(100 * float(u)), round(100 * float(v))] for c_, u, v in zip(self.cats, p0, p)}}
+                                  for s, (x, c, d, p) in sorted(best.items(), key=lambda kv: (-(kv[1][0] - kv[1][1]), kv[0]))]})
+        rows.sort(key=lambda r: -r["opts"][0]["net"] if r["opts"] else 99)
+        return {"opponent": opp, "today": d0, "win": round(100 * float(match_prob(p0, self.cats, WEEK_LOAD)), 1), "days": span(d0, end),
+                "blocked": sorted(x for x in span(d0, end) if x in block), "by": by and clock(by), "drops": self.names(drops),
+                "adds": self.adds(), "cats": list(self.cats), "rows": rows}
+
     def start_sit(self, opp=None, punt=(), cats=(), weights=None, side=None):
         """This week's lineups (Q18): each day left with a game for you, who starts for the most category wins vs opp
         (_week_plan; cats: playing for those categories only) and who sits. in / out = who starts or sits only on this
