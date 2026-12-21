@@ -888,7 +888,7 @@ def test_all():
         pl = g.pool(fa)
         assert len(pl) == sum(map(len, g.rosters.values())) + fa * len(g.fa) and pl == sorted(pl, key=lambda p: p["name"])
         assert all((c := g.card(p["name"]))["name"] == p["name"] and c["team"] == p["team"] for p in pl)
-    assert {"name": "Hurt Guy", "team": "Me"} in ill.pool() and "FA" not in {p["team"] for p in lg.pool()}
+    assert {"name": "Hurt Guy", "team": "Me"} in [{k: p[k] for k in ("name", "team")} for p in ill.pool()] and all("pos" in p for p in ill.pool()) and "FA" not in {p["team"] for p in lg.pool()}
     assert "Nikola Jokić" not in {p["name"] for p in lg.pool(True)}  # in the stats, but on no roster or FA list
 
     # add/drop evaluator (Q7): any free agent for any of your players, scored on today's roster like the Waivers
@@ -1711,6 +1711,9 @@ def test_all():
     assert g_b["2026-10-30"][3] == frozenset() and g_b["2026-10-31"][3] == {"2026-10-30"} and g_b["parked"][3] == set(model.span("2026-10-30", "2026-11-01"))
     assert g_b["2026-10-30"][1]["twin c"] == "2026-10-30" and g_b["2026-10-30"][2][c[0]] == "2026-10-29" and "twin c" not in g_b["parked"][0]
     g_dw = gw.this_week(deep=True)  # each deep path keeps out of its own base's block; some activate him sooner to add Saturday
+    for x_ in g_dw["paths"]:  # Dec 21: a combo picked from the deep search is replayed from its key, without the search again
+        q_ = next(y for y in gw.this_week(choose=x_["key"])["paths"] if y.get("pick"))
+        assert (q_["key"], q_["win"], q_["moves"], q_.get("activate")) == (x_["key"], x_["win"], x_["moves"], x_.get("activate"))
     for x in g_dw["paths"]:
         a = x.get("activate")
         assert all(m["day"] not in g_b[(a or {}).get("day", "parked" if a else None)][3] for m in x["moves"])

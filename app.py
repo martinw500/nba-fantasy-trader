@@ -253,6 +253,12 @@ def sync_offers(lg):
             write(OFFERS, saved)
 
 
+def with_news(ifs, healthy=False):
+    """The league with tonight's news as marked ({name: "in" / "out"}), what-ifs that aren't saved."""
+    b = model.load(what={**model.whatif(), **{n: {"health": "healthy" if v == "in" else "sit"} for n, v in ifs.items()}}, made=model.moves()).next_week()
+    return b.healthy_fa() if healthy else b
+
+
 def api(path, q, body):
     global lg, gen
     punt = model.punts(body.get("punt", q.get("punt", [""])[0]))
@@ -332,6 +338,8 @@ def api(path, q, body):
     if path in ("/api/week", "/api/today", "/api/board") and (wl := lg.next_week()) is not lg:  # Dec 20: the week's over, so This week
         fl = wl.healthy_fa() if fl is not lg else wl  # plans the next one (the schedule's opponent); every other view stays
         body = {k: v for k, v in body.items() if k != "opponent"}
+    if path == "/api/week" and (ifs := {n: v for n, v in (body.get("ifs") or {}).items() if v in ("in", "out")}):
+        fl = with_news(ifs, fl is not lg)  # Dec 21: tonight's news as marked on the page: the combos and lineups count it too
     if path == "/api/week":  # POST {opponent} sets this week's opponent until the week ends
         if opp := body.get("opponent"):
             if opp not in lg.rosters or opp == lg.me:
@@ -353,8 +361,7 @@ def api(path, q, body):
         return fl.without(body.get("skip") or ()).game_night(punt=punt, keep=body.get("keep") or (), weights=body.get("weights") or None)
     if path == "/api/board":  # Dec 21: every free agent as a stream, to browse; ifs {name: "in" / "out"}: tonight's news as you've marked it
         ifs = {n: v for n, v in (body.get("ifs") or {}).items() if v in ("in", "out")}
-        b = fl if not ifs else model.load(what={**model.whatif(), **{n: {"health": "healthy" if v == "in" else "sit"} for n, v in ifs.items()}}, made=model.moves()).next_week()
-        b = b.healthy_fa() if ifs and fl is not lg else b
+        b = with_news(ifs, fl is not lg) if ifs else fl
         b = b.without(body.get("skip") or ())
         return b.stream_board(None, punt, body.get("keep") or (), body.get("weights") or None, body.get("cats") or (),
                               [n for n in body["pool"] if isinstance(n, str)] if isinstance(body.get("pool"), list) else None, unsure=list(ifs))

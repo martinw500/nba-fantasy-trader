@@ -1922,6 +1922,7 @@ class League:
         line.loc[ahead.index, ahead.columns] += ahead
         # P1: FantasyPros' rest-of-season line blended in (fpros: fantasypros()' players, from load()), on the season
         # line as backtest.py fp measured it (season_line(), lifts ahead included), before the what-ifs; p_week the same
+        self.fp_keys = set(fp_line(fpros, line)[RAW].dropna().index) if fpros else set()  # who FantasyPros projects
         fp_on(line, fpros)
         # W1: the pickup line, free agents only (PICK_MIN), before the what-ifs (one of those sets his line as asked)
         self.pick_min = pd.Series(dtype=float)
@@ -3522,10 +3523,10 @@ class League:
         return [self.p.at[k, "PLAYER_NAME"] for k in keys]
 
     def pool(self, fa=False):
-        """Every rostered player as {name, team}, plus the snapshot's free agents (team "FA") with `fa`, by name: the
+        """Every rostered player as {name, team, pos}, plus the snapshot's free agents (team "FA") with `fa`, by name: the
         app's player searches (Trades, Compare, the top bar). Each name opens his card through find()."""
         teams = {**self.rosters, **({"FA": self.fa} if fa else {})}
-        return sorted(({"name": n, "team": t} for t, ks in teams.items() for n in self.names(ks)), key=lambda p: p["name"])
+        return sorted(({"name": n, "team": t, "pos": self.meta.get(k, {}).get("pos", "")} for t, ks in teams.items() for k, n in zip(ks, self.names(ks))), key=lambda p: p["name"])
 
     def _check(self, give, get):
         """Keys for a trade's players. Every give must be yours and every get from one other team (KeyError)."""
@@ -5195,6 +5196,34 @@ class League:
                 x = act_name(bases[b][4]) if b else None
                 return "; ".join([*sorted(f"{d} {name(a)}>{name(y)}" for a, y, d in fs),
                                   *([f"park {x['name']}" if x.get("parked") else f"activate {x['day']} {x['name']}>{x['for']}"] if x else [])]) or "none"
+            if choose and choose != "none" and not deep and not any(keyed(k) == choose for k in cand):
+                # Dec 21: a pick from the deep search, replayed from its key (~2 s, not the search again)
+                acts, mv, st2 = [], [], None
+                for part in choose.split("; "):
+                    if hit := re.fullmatch(r"(\d{4}-\d\d-\d\d) (.+)>(.+)", part):
+                        mv.append((hit[1], self.find(hit[2], strict=False), self.find(hit[3], strict=False)))
+                    else:
+                        acts.append(part)
+                bs = self._bases(punt) if acts else bases
+                b = next((i for i, x in enumerate(bs) if (i > 0) == bool(acts) and (not acts or (y := act_name(x[4])) and acts == [
+                    f"park {y['name']}" if y.get("parked") else f"activate {y['day']} {y['name']}>{y['for']}"])), None)
+                own, plan_mv = set(bs[b][0]) if b is not None else set(), []
+                if b is not None and len(mv) <= n_left and all(x >= self.today and a in fas for x, a, _ in mv):
+                    st2, u = dict(bs[b][1]), dict(bs[b][2])
+                    for j, (x, a, d) in enumerate(mv):
+                        if d not in own:
+                            plan_mv = None
+                            break
+                        to = min(u.get(d, self.week_end), self.week_end)
+                        plan_mv.append({"day": x, "add": a, "drop": d, "end": to if to < self.week_end else None, "order": j})
+                        own, st2[a], u[d] = own - {d} | {a}, x, shift(x, -1)
+                        if to < self.week_end:
+                            u[a] = to
+                    if plan_mv:
+                        bases = bs
+                        key = (b, frozenset((a, d, x) for x, a, d in mv))
+                        cand[key] = (b, plan_mv, st2, u)
+                        found[key] = path(key)
             by_n = {}
             for key, x in found.items():
                 if x["adds"] not in by_n or x["share"] > found[by_n[x["adds"]]]["share"]:
@@ -6583,7 +6612,7 @@ class League:
         res("owners", [f"{name(k)} is on {' and '.join(ts + ['the free agents'] * (k in fa))}"
                        for k, ts in on.items() if k and len(ts) + (k in fa) > 1])
         res("found", [f"{p['name']} ({t})" for t, ps in teams.items() for p in ps if not self.find(p["name"], strict=False)])
-        res("projected", [name(k) for k in self.rosters[self.me] if k not in self.proj.index],
+        res("projected", [name(k) for k in self.rosters[self.me] if k not in self.proj.index and k not in self.fp_keys],
             None if len(self.proj) else "no expert projections loaded")
         cap = {t: self.adds(t) for t in self.rosters}
         res("adds", [f"{t} has used {a['used']} adds of {a['max']}" for t, a in cap.items() if a and a["used"] > a["max"]],
@@ -6838,7 +6867,7 @@ def if_tonight(make, punt=(), opp=None, names=(), keep=(), what=None):
     asked = [base.find(n) for n in names]
     if bad := [name(k) for k in asked if not at(k)]:
         raise KeyError(f"No game to come tonight: {', '.join(bad)}")
-    who = list(dict.fromkeys(asked + [k for k in mine if unsure(k)]))[:IFS]
+    who = list(dict.fromkeys([k for k in mine if unsure(k)] + asked))[:IFS]
     by = max((at(k) for k in who), default=None)
     def night(lg, after, sit=(), top=0, show=()):
         """That league's tonight: who can still be added at `after`, and who can't be dropped by then."""
@@ -6864,7 +6893,7 @@ def if_tonight(make, punt=(), opp=None, names=(), keep=(), what=None):
         drops = sorted(cost, key=lambda k: (round(pen[k], 1), cost[k]))[:3]
         room = lg.roster_n > len([k for k in lg.rosters[me] if k not in lg.il[me]]) - len(cut) + len(up)
         clr, rows = lg._clears, []
-        for a in [k for k in fa if (not after or at(k) >= after) and k not in sit and not clr(k)][:40]:
+        for a in [k for k in fa if (not after or at(k) >= after or k in show) and k not in sit and not clr(k)][:40]:
             for d in [None] if room else drops:
                 un = lg._handoff(ends, ends, [d], a, d0) if d else ends
                 ks, s1 = act + [a], {**st, a: d0}
@@ -6883,12 +6912,13 @@ def if_tonight(make, punt=(), opp=None, names=(), keep=(), what=None):
         return (res, list(dict.fromkeys(a for _, _, a, _, _ in sorted(rows, key=lambda r: r[1] - r[0])))[:15]) if top else res
     # the free agents so listed worth knowing about: not one who tips before your own news is in
     now, rank = night(base, None, top=len(fa))
-    who = (who + [k for k in rank if k not in who and unsure(k) and (not by or at(k) >= by)][:1 if who else 2])[:IFS]
+    own = max((at(k) for k in who if k not in asked), default=None)  # yours that are listed: one added by hand moves nobody off
+    who = (who + [k for k in rank if k not in who and unsure(k) and (not own or at(k) >= own)][:1 if len(who) > len(asked) else 2])[:IFS]
     by = max((at(k) for k in who), default=None)
     out = {"who": [{"name": name(k), "at": clock(at(k)), "yours": k in mine, "plays": round(100 * base._plays(k, d0)),
                     "il": k in base.il[base.me], "note": base.inj.get(k, {}).get("note", "")} for k in who],
            "can": [name(k) for k in up4 if k not in who], "by": by and clock(by),
-           "locks": [{"name": name(k), "at": clock(at(k))} for k in up4 if by and at(k) < by], "adds": base.adds(), "now": now}
+           "locks": [{"name": name(k), "at": clock(at(k))} for k in up4 if by and at(k) < by and k not in who], "adds": base.adds(), "now": now}
     pl, cases = {k: base._plays(k, d0) for k in who}, []
     for mix in itertools.product((True, False), repeat=len(who)) if who else ():
         lg = make({**(what or {}), **{name(k): {"health": "healthy" if x else "sit"} for k, x in zip(who, mix)}})
