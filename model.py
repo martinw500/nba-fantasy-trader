@@ -4510,7 +4510,11 @@ class League:
         counted = sum(1 for t in self.snap.get("transactions", ()) if t.get("team") == team
                       and re.search(r"add|claim", t.get("type", "")) and start <= self._txday(t["when"]) <= self.week_end)
         pulled = (self.snap.get("pulled") or "")[:10]
-        listed = self.snap.get("adds", {}).get(team) if (start <= pulled <= self.week_end if pulled else not self.rolled) else None
+        # Yahoo's count is for the pull's own matchup week: Dec 21, a 12:43 AM pull still had last week's 4 (Yahoo rolls
+        # over later), which the pulled date alone put in the new week
+        own = (self.snap.get("matchup") or {}).get("week_start")
+        listed = self.snap.get("adds", {}).get(team) if (own in (None, start) and (start <= pulled <= self.week_end if pulled
+                                                                                    else not self.rolled)) else None
         # Q35: a pending claim spends an add in the week it clears (Yahoo counts it then); yours only
         claims = sum(start <= c <= self.week_end for _, c in self._claims.values()) if team == self.me else 0
         used = max(counted, listed or 0) + claims

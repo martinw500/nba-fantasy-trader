@@ -742,6 +742,9 @@ def test_all():
     mk = lambda sn: model.League(sn, pd.concat([base, hurt]), pd.concat([cur, hurt.assign(GP=5)]), today=model.date(2026, 11, 16))
     was, now = mk(wk), mk(s5)
     assert (was.adds()["used"], now.adds()["used"], now.adds()["counted"]) == (1, 2, 1) and n5[1]["text"] == "Add Player 139, drop Player 150"
+    # Dec 21: a pull after the week ended, before Yahoo rolled over, still lists last week's count: not this week's
+    late = {**wk, "matchup": {**wk["matchup"], "week_start": "2026-11-09", "week_end": "2026-11-15"}, "pulled": "2026-11-16T00:43:00", "adds": {"Me": 4}}
+    assert mk(late).rolled and mk(late).adds()["used"] == 0
     assert "player 139" in now.rosters["Me"] and "player 150" in now.fa and "player 139" not in now.fa and not now.roster_check()["problems"]
     assert s5["transactions"][0] == {"when": "Nov 16 10:00am", "team": "Me", "type": "add", "player": "Player 139", "dropped": "Player 150"}
     for bad in (dict(add="Player 195"), dict(drop="Player 195"), dict(activate="Player 154"), dict(park="Hurt Guy"), dict()):
