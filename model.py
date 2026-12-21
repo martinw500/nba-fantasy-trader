@@ -2362,6 +2362,17 @@ class League:
         rate = a * status.reindex(a.index).fillna(1.0)
         return rate, rate * share, share, rate.where(~fresh, fresh_plays(rate, 1)), set(fresh.index[fresh])
 
+    def next_week(self):
+        """This week's league: next week's (a copy dated its Monday, no score yet, adds reset: the `rolled` path) once
+        load() found this week over (week_done()), else this one. Only This week, its lineups and Today use it: the
+        season numbers stay on today's league, since Yahoo posts the finished week's result overnight."""
+        f = getattr(self, "_ahead", None)
+        if f is None or isinstance(f, League):
+            return f or self
+        f = self._ahead = f()
+        f.moves, f.checked, f.loaded, f.ended = self.moves, self.checked, self.loaded, self.matchup.get("week_end")
+        return f
+
     def find(self, name, strict=True):
         if (k := match(name, self.p.index)) or not strict:
             return k
@@ -4969,11 +4980,16 @@ class League:
         week's), and the drops are the 3 who cost least (then the cheapest by _contrib). `drop_cost` = {name: that cost}.
         pool (Martin: "doesnt it make more sense to be able to pick who to drop"): the players a stream may drop, by name,
         in place of the model's 3: every one of them, charged nothing (your call), the rest of your roster never dropped
-        (also for a player back from an IL slot, as `keep`); `picked` true in the output.
+        (also for a player back from an IL slot, as `keep`); `picked` true in the output. Names no longer on your roster
+        are left out (`pool_gone`), and with none of the pick left it's the model's 3 again.
         claims (Q38): False plays the week as if your pending claims clearing this week were withdrawn (_no_claims(): the
         adds they hold free from today), `claims_ignored` = [{add, clears}] in the output."""
         if self.mode == "points":
             raise KeyError("This week needs a category league")
+        if pool and (gone := [n for n in pool if self.find(n, strict=False) not in self.rosters[self.me]]):
+            # Dec 20 (Martin: "why it shows players i dont have"): picks you've since dropped are let go; none left: the model's 3
+            pool = [n for n in pool if n not in gone] if len(gone) < len(pool) else None
+            return {**self.this_week(opp, punt, limit, keep, _on, weights, cats, choose, deep, adds, pool, claims), "pool_gone": gone}
         if not claims and (nc := self._no_claims()):  # Q38: the week as if you withdrew your pending claims
             return {**nc.this_week(opp, punt, limit, keep, _on, weights, cats, choose, deep, adds, pool),
                     "claims_ignored": [{"add": self.p.at[a, "PLAYER_NAME"], "clears": c} for a, (_, c) in self._claims.items()
@@ -5278,7 +5294,8 @@ class League:
         stuck, pairs = self._stuck(), {}  # who each one stuck in an IL slot is counted in for (Q29)
         if stuck:
             self._week_roster(me, punt, pairs)
-        return {"opponent": opp, "teams": others, "week_end": self.week_end,
+        return {"opponent": opp, "teams": others, "week_end": self.week_end, "week_start": self.matchup.get("week_start"),
+                **({"after": self.ended} if getattr(self, "ended", None) else {}),  # next_week(): the week that just ended
                 "live": all(t in self._so_far() for t in (me, opp)),
                 **({"yahoo_games": {"you": m["games"][me], "them": m["games"][opp]}}  # Yahoo's played / left, as set
                    if m.get("opponent") == opp and all(t in m.get("games", {}) for t in (me, opp)) else {}),
@@ -6734,18 +6751,33 @@ def load(path=DATA / "league.json", refetch=(), what=None, made=None):
     days = lineup_days()
     if shown:
         moves(undo=shown)
-    lg = League(snap, cur=fetch(CUR, max_age_hours=hours), sched=schedule(), opps=opponents(),
-                inj=inj, logs=logs, proj=espn(), news=news, live=live, inj_at=mtime(DATA / "injuries.json"), what=what,
-                habit=habits(days, logs, snap["settings"].get("slots"), _keys_of(snap),
-                             (date.today() - timedelta(1)).isoformat()),
-                cover=covers(days, logs, snap["settings"], _keys_of(snap), (date.today() - timedelta(1)).isoformat()),
-                fpros=fp)
+    kw = dict(cur=fetch(CUR, max_age_hours=hours), sched=schedule(), opps=opponents(),
+              inj=inj, logs=logs, proj=espn(), news=news, inj_at=mtime(DATA / "injuries.json"), what=what,
+              habit=habits(days, logs, snap["settings"].get("slots"), _keys_of(snap),
+                           (date.today() - timedelta(1)).isoformat()),
+              cover=covers(days, logs, snap["settings"], _keys_of(snap), (date.today() - timedelta(1)).isoformat()),
+              fpros=fp)
+    nxt = copy.deepcopy(snap) if week_done(snap, live, date.today().isoformat()) else None
+    lg = League(snap, live=live, **kw)
+    if nxt:  # Dec 20: the week's over, so This week can plan the next one (League.next_week(), built when asked)
+        lg._ahead = lambda: League(nxt, live=None, today=date.fromisoformat(nxt["matchup"]["week_end"]) + timedelta(1), **kw)
     lg.moves = notes
     lg.checked = lg.checks(raw, days)
     log_checks(lg)
     news_index()  # news() reads it when a card or the News panel asks (My team, at once); fetch it now so its time shows
     lg.loaded = {name: mtime(DATA / name) for _, _, name, _, _ in SOURCES if name != "news_index.json"}
     return lg
+
+
+def week_done(snap, live, today):
+    """The matchup's last day with nothing left to play: Yahoo has no games left for either side and tonight's NBA games
+    are final (Dec 20, Martin: "why cant i see my next week game so i can see streams"; Yahoo rolls the matchup over
+    overnight). ponytail: with no live scores (fetch failed) Yahoo's count alone decides, and it drops a game at tip."""
+    m = snap.get("matchup") or {}
+    left = [g.get("left") for g in (m.get("games") or {}).values() if g]
+    if m.get("week_end") != today or not left or any(left):
+        return False
+    return all(g["status"] == 3 for i, g in (live or {}).get("games", {}).items() if i.startswith("002") and g["date"] == today)
 
 
 CHECKS = DATA / "checks.log"
@@ -7221,13 +7253,13 @@ def main():
                                        their_free=a.their_free, max_overpay=a.max_overpay, outside=a.outside),
            "waivers": lambda: lg.waivers(punt, cats=split(a.cats), aim=a.aim),
            "movers": lambda: lg.movers(punt),
-           "week": lambda: lg.without(split(a.skip)).this_week(a.vs, punt, keep=[x.strip() for x in a.keep.split(",") if x.strip()], weights=weights(a.weight),
+           "week": lambda: lg.next_week().without(split(a.skip)).this_week(a.vs, punt, keep=[x.strip() for x in a.keep.split(",") if x.strip()], weights=weights(a.weight),
                                         cats=split(a.cats), choose=a.choose, deep=a.deep, adds=a.adds, pool=split(a.pool) or None),
            "strategy": lambda: lg.strategy(a.size, aim=a.aim),
            "news": lg.roster_news,
            "compare": lambda: lg.compare(split(a.players), punt),
            "schedule": lambda: lg.planner(punt),
-           "lineup": lambda: lg.without(split(a.skip)).this_week(a.vs, punt, keep=split(a.keep), weights=weights(a.weight), cats=split(a.cats), choose=a.choose,
+           "lineup": lambda: lg.next_week().without(split(a.skip)).this_week(a.vs, punt, keep=split(a.keep), weights=weights(a.weight), cats=split(a.cats), choose=a.choose,
                                                                  deep=a.deep, adds=a.adds)["lineups"],
            "move": lambda: lg.add_drop(a.add, a.drop or None, punt, a.vs, a.day, a.aim),
            "sources": lg.sources,
@@ -7238,7 +7270,7 @@ def main():
            "check": lambda: lg.roster_check(punt),
            "drop": lambda: lg.drops(punt, a.vs),
            "watch": lambda: {"watch": watching(lg, punt, a.player, a.remove)},
-           "today": lambda: lg.without(split(a.skip)).game_night(a.vs, punt, split(a.keep), weights(a.weight)),
+           "today": lambda: lg.next_week().without(split(a.skip)).game_night(a.vs, punt, split(a.keep), weights(a.weight)),
            "recap": lambda: (history(), lg.recap(a.week or -1))[1],
            "playoffs": lambda: {**(lg.playoff_view() or {}), "dates": lg.dates()}}[a.cmd]()  # M30
     # no indent, and a trade's player cards last: the AI GM chat (claude -p) shows only a 2 KB preview of output over

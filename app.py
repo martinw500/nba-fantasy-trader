@@ -329,6 +329,9 @@ def api(path, q, body):
         remember(me=body["team"], matchup=model.switched(lg.snap, body["team"]))  # the week stays, not the opponent (B1)
         lg = load()
         return state(lg, punt, aim)
+    if path in ("/api/week", "/api/today") and (wl := lg.next_week()) is not lg:  # Dec 20: the week's over, so This week
+        fl = wl.healthy_fa() if fl is not lg else wl  # plans the next one (the schedule's opponent); every other view stays
+        body = {k: v for k, v in body.items() if k != "opponent"}
     if path == "/api/week":  # POST {opponent} sets this week's opponent until the week ends
         if opp := body.get("opponent"):
             if opp not in lg.rosters or opp == lg.me:

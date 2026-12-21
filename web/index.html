@@ -1285,7 +1285,7 @@ const CALL_TIP = { safe: "You win it 65%+ of the time from here", chase: "One of
 function viewWeek() {
   const st = S.state, W = S.week, w = W.data;
   const head = sub => `<div class="head"><div><h1>${w?.opponent ? `vs ${esc(w.opponent)}` : "This week"}</h1><p class="sub">${sub}</p></div>
-    ${w?.teams ? `<label class="field">Opponent <select id="week-opp">${w.opponent ? "" : opt("", "Pick a team", "")}${w.teams.map(t => opt(t, t, w.opponent)).join("")}</select></label>` : ""}</div>`;
+    ${w?.teams && !w.after ? `<label class="field">Opponent <select id="week-opp">${w.opponent ? "" : opt("", "Pick a team", "")}${w.teams.map(t => opt(t, t, w.opponent)).join("")}</select></label>` : ""}</div>`;
   if (isPoints()) return head("") + `<div class="panel"><div class="empty"><b>Points leagues aren't covered yet</b>The weekly matchup view works on category leagues.</div></div>`;
   if (!w) { if (!W.loading) loadWeek(); return head("&nbsp;") + `<div class="panel">${SKEL}</div>`; }
   if (w.error) return head("") + `<div class="panel err">Couldn't load this week: ${esc(w.error)}. <button class="btn" data-act="week-retry">Try again</button></div>`;
@@ -1327,6 +1327,7 @@ function viewWeek() {
       ${focusRow(w)}
       ${foot ? `<div class="panel-b small muted" style="border-top:1px solid var(--line-soft)">${foot}</div>` : ""}</div>`;
   return head(`Week ends ${end}${w.live ? (w.night ? "" : tonight) : " · no live score yet"}${S.punt.length ? ` · punting ${S.punt.map(lab).join(", ")}` : ""}${aimTitle() ? ` · <span title="Every number here is about winning this week's matchup, whatever you optimize for">optimizing for the title doesn't change this week</span>` : ""}`)
+    + (w.after ? `<div class="notice">Your last matchup ended ${esc(dayName(w.after))} with every game played, so this is next week against ${esc(w.opponent)}, from ${esc(dayName(w.week_start))}: no score yet, adds reset. Yahoo switches over overnight.</div>` : "")
     + scorePanel + doNow(w) + daysPanel(w) + addPlan(w) + lineupPanel(w) + countsPanel(w) + lastWeek();
 }
 const oddsFill = v => v >= 0.65 ? "var(--pos)" : v <= 0.35 ? "var(--neg)" : "var(--warn)";  // Q39b2's odds bars: oddsColor's scale, amber between
@@ -1683,6 +1684,9 @@ async function loadWeek(opponent) {
   let r;
   try { r = await api("/api/week", { ...(opponent ? { opponent } : {}), ...weekBody() }); } catch (e) { r = { error: e.message }; }
   if (!r.error && !r.chosen && store.get("weekPick", "")) store.set("weekPick", "");  // that path is gone (a move made, a new snapshot)
+  if (r.pool_gone?.length && S.pool) {  // picks you've since dropped (the model let them go): off the saved pick too
+    S.pool = S.pool.filter(n => !r.pool_gone.includes(n)); if (!S.pool.length) S.pool = null; store.set("pool", S.pool);
+  }
   W.data = r; W.loading = W.streamBusy = false;
   if (S.week === W && (inRoom("week") || S.view === "pickups")) render();  // Q39e: Pickups' streams side
 }
