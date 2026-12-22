@@ -385,10 +385,13 @@ def api(path, q, body):
         fl = fl.no_streams() if body.get("no_streams") else fl  # M20 off: they don't stream their open spot
         if body.get("deep"):  # 10-30 s of work: one at a time, and only the newest asked for (a changed mind, a reload)
             deep_ask = mine = object()
-            with deep_lock:
+            while not deep_lock.acquire(timeout=.2):  # a newer one asked meanwhile: this answers at once, freeing the connection
                 if deep_ask is not mine:
                     return {"paths": [], "stale": True}
+            try:
                 return fl.this_week(punt=punt, keep=keep, weights=wts, cats=body.get("cats") or (), deep=True, pool=pool, claims=not body.get("ignore_claims"))
+            finally:
+                deep_lock.release()
         w = fl.this_week(punt=punt, keep=keep, weights=wts, cats=body.get("cats") or (), choose=body.get("choose") or None,  # Healthy only: no injured free agent as a stream (audit #15); keep: never dropped
                          adds=None if body.get("adds") in (None, "") else int(body["adds"]),  # B20: the deep search; how many adds to use
                          pool=pool,

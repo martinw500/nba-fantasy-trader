@@ -5711,7 +5711,8 @@ class League:
 
     def game_night(self, opp=None, punt=(), keep=(), weights=None, week=None):
         """Game day (Q31): tonight in one place, all of it read off This week (no new maths, only cut by day).
-        games: today's NBA games, [{teams [away, home], tip (UTC), at (local time), status 1 to come / 2 on / 3 final}];
+        games: today's NBA games, [{teams [away, home], tip (UTC), at (local time), status 1 to come / 2 on / 3 final}]
+        (until the scoreboard feed is on today, from the schedule: tip and at None);
         lock: the first tip (`at`) and the next one still to come; you / them: each side's players with a game today,
         starters in slot order then the bench (yours: Start / sit's lineup for today; theirs: _counted(), the lineup
         the score so far counts them on), each with slot, NBA team, vs, tip, status, plays (%), locked, and once his game
@@ -5721,7 +5722,7 @@ class League:
         moves: the plan's moves for today, adds: adds left; night (once a game tips): each side's live totals so far
         against the night's expected (every starter tonight at his chance to play), by category;
         days: each day left, games each side starts that day (`players`: [yours, theirs], who has a game, starters
-        first, `add` a free agent their open spot is streamed with, M20), the expected running totals, score and win chance if the
+        first, `add` a free agent their open spot is streamed with, M20; `mine`: yours with the add plan made, in slot order), the expected running totals, score and win chance if the
         week ended after it, so the last row is This week's headline. week: this_week()'s output for the same opp,
         punt, keep and weights when the caller has it (the page's /api/week), else computed. None in a points league
         or without a schedule.
@@ -5736,7 +5737,10 @@ class League:
         games = sorted(({"teams": g["teams"], "tip": g["tip"], "at": clock(g["tip"]),
                          "status": max(g["status"], 2 if datetime.fromisoformat(g["tip"]) <= self.now else 1)}
                         for g in self.live.values() if g["date"] == d0), key=lambda g: g["tip"])
-        vs = {t: (g, ("@ " if i == 0 else "vs ") + g["teams"][1 - i]) for g in games for i, t in enumerate(g["teams"])}
+        if not games:  # Dec 22: past midnight the scoreboard feed is still on last night until the morning; the schedule isn't
+            pairs = {tuple(sorted((t, o))) for t, ds in self.sched.items() if d0 in ds and (o := self.opps.get(t, {}).get(d0))}
+            games = [{"teams": list(p), "tip": None, "at": None, "status": 1} for p in sorted(pairs)]  # no tip times yet
+        vs = {t: (g, ("" if not g["tip"] else "@ " if i == 0 else "vs ") + g["teams"][1 - i]) for g in games for i, t in enumerate(g["teams"])}
         box = self.box[self.box.GAME_DATE == pd.Timestamp(d0)].drop_duplicates("key").set_index("key")
         name, by = (lambda k: self.p.at[k, "PLAYER_NAME"]), {self.p.at[k, "PLAYER_NAME"]: k for ks in [*self.rosters.values(), self.fa] for k in ks}
 
@@ -5795,12 +5799,20 @@ class League:
             on = set(lg._lineup(full[t].get(d, [])))
             return [{"name": name(k), "nba": self.nba.get(k), "vs": self.opps.get(self.nba.get(k), {}).get(d), "start": k in on, **({"add": True} if k in fa else {})}
                     for k in sorted(ks, key=lambda k: k not in on)]
+        plan = {x["date"]: x for x in (w.get("lineups") or {}).get("days", [])}
+
+        def mine(d):  # your side on the add plan's roster, in Start / sit's lineup for that day (None: no lineup for it)
+            if not (x := plan.get(d)):
+                return None
+            plays = {o["name"]: o["plays"] for o in x["options"]}
+            rows = [[sl, n] for sl, n in (x["slots"] or [["", n] for n in x["start"]]) if n] + [["BN", n] for n in x["sit"]]
+            return [{"name": n, "nba": (t := self.nba.get(by.get(n))), "vs": self.opps.get(t, {}).get(d), "slot": sl, "start": sl != "BN", "plays": plays.get(n)} for sl, n in rows]
         for d in dates:
             cut = {t: (ks, st, {k: min(un.get(k, d), d) for k in ks}) for t, (ks, st, un) in sides.items()}
             v = {t: lg.week_vec(*x) * lg._habit(t) for t, x in cut.items()}
             n = {t: sum(lg.starts(*x).values()) for t, x in cut.items()}
             p = cat_probs(v[me], v[opp], self.cats, so_far[me], so_far[opp])
-            rows.append({"date": d, "games": [n[me] - prev[me], n[opp] - prev[opp]], "players": [who(me, d), who(opp, d)],
+            rows.append({"date": d, "games": [n[me] - prev[me], n[opp] - prev[opp]], "players": [who(me, d), who(opp, d)], "mine": mine(d),
                          "score": [round(float(p.sum()), 1), round(len(self.cats) - float(p.sum()), 1)],
                          "win": round(100 * float(match_prob(p, self.cats, WEEK_LOAD)), 1),
                          "cats": {c: [total(so_far[me] + v[me], c), total(so_far[opp] + v[opp], c), round(100 * float(x), 1)]

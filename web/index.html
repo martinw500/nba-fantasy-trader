@@ -131,8 +131,9 @@ h1 { font-size: 24px; font-weight: 650; margin: 0; letter-spacing: -0.015em; }
 .legend { margin: 0; padding: 8px 20px 10px; border-top: 1px solid var(--line-soft); color: var(--muted); font-size: 12px; }
 .legend b { color: var(--text); font-weight: 600; }
 /* Dec 14: prose reads at ~85ch on a 1440 px panel (was 150-170): descriptions, notes and empty states; legends stay one line */
-.panel-h p, .head .sub, .empty { max-width: 85ch; }
-.panel-b.small:not([style*="flex"], .fold-foot) { padding-right: max(20px, calc(100% - 85ch - 20px)); }
+.panel-h p, .head .sub { max-width: 140ch; }
+.empty { max-width: 85ch; }
+.panel-b.small:not([style*="flex"], .fold-foot) { padding-right: max(20px, calc(100% - 140ch - 20px)); }
 .panel-h p, .head .sub, .empty, .panel-b.small, .notice { text-wrap: pretty; }
 .fold-foot { border-top: 1px solid var(--line-soft); display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-block: 10px; }
 h2 { font-size: 15px; font-weight: 650; margin: 0; }
@@ -159,7 +160,6 @@ h2 { font-size: 15px; font-weight: 650; margin: 0; }
 .notice.moves > div + div { margin-top: 4px; }
 /* Q29: a roster problem to fix on Yahoo (My team, This week): a panel-weight strip with a red dot, never a warn notice
    (those are for data sources); the nav's My team button carries the same dot while one is open */
-.nav-sep { height: 1px; background: var(--line); margin: 6px 10px; flex: none; }
 .btn.icon { padding-inline: 8px; }
 .nav .flag { width: 7px; height: 7px; border-radius: 50%; background: var(--neg); margin-left: auto; flex: none; }
 .muted { color: var(--muted); }
@@ -234,7 +234,7 @@ tr.card-row > td { padding: 0; white-space: normal; }
 .pcard th { position: static; }
 .pcard .sep { border-left: 1px solid var(--line); padding-left: 24px; }
 .card-panel .pcard { position: static; max-width: none; }  /* the top bar's search: a name on no table on screen */
-.news { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 10px; max-width: 72ch; }
+.news { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 10px; max-width: 110ch; }
 h3.small { margin: 0; font-weight: 650; }
 details > summary { cursor: pointer; margin-top: 10px; color: var(--muted); }
 
@@ -245,7 +245,6 @@ details > summary { cursor: pointer; margin-top: 10px; color: var(--muted); }
 .gone { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 2px 0; }
 .vs-row .rowbtn { display: flex; align-items: baseline; min-width: 0; }
 .vs-row .dot { flex: none; }
-.vs-row .rec { font-weight: 650; }
 .dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; margin-right: 7px; vertical-align: 1px; }
 
 /* trade */
@@ -394,7 +393,6 @@ td.rh .seg.xs { margin-left: 0; }  /* a roster row's Plays / Out (Dec 14) */
 .pill.mu-pill.decline { background: var(--neg-ink); }
 .pill.mu-pill.toss-up { background: var(--line); color: var(--text); }
 /* category odds as a bar on the odds scale; the call a filled tag; the chase row lit amber */
-.mu-odds { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; }
 .mu-bar { width: 72px; height: 6px; border-radius: 999px; background: var(--line-soft); overflow: hidden; }
 .mu-bar i { display: block; height: 100%; border-radius: 999px; }
 .tag.chase { background: var(--warn); color: var(--on-warn); }
@@ -468,7 +466,6 @@ b.mu-c { color: var(--warn-ink); }
 .tn-cases { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr)); border-top: 1px solid var(--line-soft); }
 .tn-case { padding: 14px 20px; border-bottom: 1px solid var(--line-soft); min-width: 0; }
 .tn-case p { margin: 4px 0; }
-.tn-h { display: flex; gap: 12px; justify-content: space-between; align-items: baseline; }
 .tn-case summary { cursor: pointer; padding: 6px 0; }
 .tn-adds { list-style: none; margin: 0; padding: 0; }
 .tn-adds li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 6px 12px; align-items: center; padding: 6px 0; font-size: 13px; }
@@ -496,7 +493,7 @@ b.mu-c { color: var(--warn-ink); }
 .counts > .on dd { color: var(--accent-ink); font-weight: 600; }
 #counts > .panel-b { border-top: 1px solid var(--line-soft); border-bottom: 0 !important; }
 /* Start / sit: long boost and change cells wrap, so the last column fits at 1280 px (it was cut off) */
-#start-sit td.small, #start-sit td:last-child { white-space: normal; }
+#start-sit td.small { white-space: normal; }
 #start-sit td.small { min-width: 160px; }
 @media (max-width: 760px) {
   .mu-score .side-by { margin-left: 0; }
@@ -525,7 +522,6 @@ b.mu-c { color: var(--warn-ink); }
 /* switches and filters that are on (DESIGN.md "What this counts"): accent-soft, the value in accent-ink */
 .pk-on { background: var(--accent-soft); color: var(--accent-ink); border-bottom: 1px solid var(--line-soft); padding-block: 8px; }
 .pk-on .btn { padding-block: 1px; margin-left: 6px; }
-.pk-pool > .panel-b { border-bottom: 0 !important; border-top: 1px solid var(--line-soft); }
 /* end Q39e */
 
 
@@ -539,7 +535,8 @@ b.mu-c { color: var(--warn-ink); }
 .fset .tag.on { margin-left: 0; background: var(--accent-soft); color: var(--accent-ink); }
 .fset .btn { padding: 2px 10px; font-size: 12.5px; }
 @media (max-width: 760px) {  /* Q37 phone: 13 px checkboxes, 24 px locks, 26 px day buttons */
-  #v-trades :is(.pitem, .phead) { grid-template-columns: 22px 1fr 60px 44px 34px; }
+  #v-trades :is(.pitem, .phead) { grid-template-columns: 22px minmax(0, 1fr) 44px 34px; }
+  #v-trades :is(.pitem, .phead) > :nth-child(3) { display: none; }  /* playoff games: on a laptop and his card */
   #v-trades .pitem { padding-block: 8px; }
   #v-trades .pitem input { width: 18px; height: 18px; }
   #v-trades .lock { width: 34px; height: 34px; place-items: center; margin: -6px -6px -6px 0; }
@@ -720,6 +717,14 @@ td.pl .tag { white-space: nowrap; }
 .fset .chip { min-height: 26px; }
 body.working, body.working button { cursor: progress; }
 .card-panel[aria-busy="true"] .pcard { opacity: .55; }
+@media (min-width: 1241px) { .panel > .tw th.z { width: 5.6%; } }  /* spare width goes to the category cells, so a number sits by its name */
+tr.sel td.z { background: var(--panel); }
+.lu-t > summary { margin: 0; }
+.toast:has(.btn) ~ .toast { bottom: 66px; }
+.sec.swap { opacity: .5; }
+.pcard-h { position: sticky; top: 0; z-index: 2; margin: -20px -24px 0; padding: 16px 24px 10px; background: var(--panel); }
+.bd .empty { position: sticky; left: 0; max-width: calc(100vw - 60px); }
+@media (max-width: 1240px) { .cb-top { grid-template-columns: minmax(0, 1fr); } }
 /* the player card slides in once; a redraw leaves it be */
 .card-panel { top: 56px; z-index: 11; border-width: 0 0 0 1px; }
 .pcard-h { justify-content: flex-start; flex-wrap: wrap; }
@@ -762,6 +767,18 @@ body.working, body.working button { cursor: progress; }
   .cb-chain, .cb-count, .cb-sum, .cb-pool, .cb-foot, .cb-h, .cb-alts li, .panel > .toolbar, .mu-foot, .legend, details.legend, .tfoot { padding-inline: 14px !important; }
   .panel-h, .panel-b, .mu-score, .lu li, .lu h3 { padding-inline: 14px; }
   .toast { bottom: 70px; }
+  .toast:has(.btn) ~ .toast { bottom: 120px; }
+  .sb tr:last-child td { border-bottom: 1px solid var(--line-soft); }
+  .hist { order: 2; }
+  .tr-sum { position: fixed; inset: auto 0 calc(54px + env(safe-area-inset-bottom)); z-index: 13; padding: 8px 14px; gap: 4px 14px; font-size: 13px; background: var(--panel); border-top: 1px solid var(--line); }
+  .pcard-h > .toolbar { gap: 6px; }
+  .pcard-h .face.xl { width: 48px; height: 48px; font-size: 15px; }
+  /* names stay while a table scrolls */
+  .panel > .tw:not(:has(.cal)) > table:not(.sb) tr:not(.card-row) > :first-child { position: sticky; left: 0; z-index: 1; }
+  .panel > .tw tr:not(.sel):not(.card-row) > td:first-child { background: var(--panel); }
+  .tw.more-l { mask-image: none; }
+  .tw.more-l.more-r { mask-image: linear-gradient(to right, #000 calc(100% - 48px), transparent); }
+  td.pl { min-width: 168px; max-width: 200px; }
 }
 </style>
 </head>
@@ -769,13 +786,9 @@ body.working, body.working button { cursor: progress; }
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
   <symbol id="i-team" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.6-3.6 3.2-5.5 6.5-5.5s5.9 1.9 6.5 5.5"/><path d="M15.5 4.8a3.5 3.5 0 0 1 0 6.4M17.5 14.8c2.2.6 3.6 2.4 4 5.2"/></symbol>
   <symbol id="i-week" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4M8 14.5h3"/></symbol>
-  <symbol id="i-sched" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4M7.5 13.5h1M11.5 13.5h1M15.5 13.5h1M7.5 16.5h1M11.5 16.5h1"/></symbol>
   <symbol id="i-league" viewBox="0 0 24 24"><rect x="3.5" y="4" width="17" height="16" rx="2"/><path d="M3.5 9.5h17M3.5 14.5h17M9 4v16"/></symbol>
-  <symbol id="i-plan" viewBox="0 0 24 24"><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="6" r="2.5"/><path d="M8.5 18H15a3 3 0 0 0 0-6H9a3 3 0 0 1 0-6h6.5"/></symbol>
   <symbol id="i-trade" viewBox="0 0 24 24"><path d="M4 8h14l-3.5-3.5M20 16H6l3.5 3.5"/></symbol>
   <symbol id="i-wire" viewBox="0 0 24 24"><circle cx="10" cy="8" r="3.5"/><path d="M3.5 20c.6-3.6 3.2-5.5 6.5-5.5 1.3 0 2.5.3 3.5.8M18 14v6M15 17h6"/></symbol>
-  <symbol id="i-trend" viewBox="0 0 24 24"><path d="M3 16.5l5.5-5.5 4 4L21 6.5"/><path d="M15.5 6.5H21V12"/></symbol>
-  <symbol id="i-compare" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="7" height="15" rx="1.5"/><rect x="13.5" y="4.5" width="7" height="15" rx="1.5"/><path d="M5.8 9h2.4M15.8 9h2.4M5.8 12.5h2.4M15.8 12.5h2.4"/></symbol>
   <symbol id="i-chat" viewBox="0 0 24 24"><path d="M4 5.5h16v10.5H9.5L5 20v-4H4z"/><path d="M8.5 10.5h7"/></symbol>
   <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3"/><path d="M19.5 4.5v4h-4"/></symbol>
   <symbol id="i-ball" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5v17M6 6c2.5 2 3.5 4 3.5 6s-1 4-3.5 6M18 6c-2.5 2-3.5 4-3.5 6s1 4 3.5 6"/></symbol>
@@ -840,7 +853,7 @@ const route = h => { h = h.split("?")[0]; let [r, sec = ""] = (OLD[h] || h).spli
 const TABS = {
   matchup: [["Overview", ["score", "ov"]], ["Streams", ["add-plan", "stream-list"]], ["Start / sit", ["start-sit"]], ["Last week", ["last-week"]], ["Settings", ["counts"]]],
   team: [["Roster", ["team"]], ["Schedule", ["schedule"]], ["News", ["news"]], ["Strategy", ["strategy"]]],
-  pickups: [["Best adds", ["best"]], ["Streams this week", ["add-plan", "stream-list"]], ["Drop or try a move", ["move", "drops"]], ["Watched, dropped, hot", ["watch", "dropped", "hot"]], ["Compare", ["compare"]]],
+  pickups: [["Best adds", ["best"]], ["Streams", ["add-plan", "stream-list"]], ["Drop or try a move", ["move", "drops"]], ["Watched, dropped, hot", ["watch", "dropped", "hot"]], ["Compare", ["compare"]]],
   trades: [["Build a trade", ["trades"]], ["Find trades", ["find"]], ["Sell high, buy low", ["movers"]], ["Offers and saved", ["offers", "saved"]]],
   league: [["Standings", ["league"]], ["Team rosters", ["team-panel"]], ["Categories", ["cat-table"]], ["Season so far", ["so-far"]]], gm: [] };
 const inRoom = v => ROOMS[S.view].views.includes(v);  // is this old view on screen (in the room open)
@@ -873,7 +886,6 @@ const S = {
   // whether to lean on them (×2 in lineups, streams and the plan) or play for only them. Kept in this browser; the old
   // Lean on's {PTS: 2} carries over as a lean
   focus: store.get("weekFocus", null) ?? { cats: Object.keys(store.get("lean", {})), only: false },
-  weekMore: false,  // Streaming adds' More paths unfolded
   locks: new Set(store.get("locks", [])),  // players the finder never trades, kept in this browser; Trades' Reset clears them
   find: { ...FIND0(AIM ?? store.get("aim", "season")), mine: store.get("mine", true), theirs: store.get("theirs", false) },
   improve: { kind: null, list: null, busy: false, sort: null },
@@ -893,14 +905,14 @@ const S = {
 };
 const OUT = new Set(["O", "INJ", "IL", "IL+", "NA", "SUSP"]);
 
-async function api(path, body) {
-  const r = await fetch(path, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...body, punt: S.punt, healthy_fa: S.healthyFa, aim: aimTitle() ? "title" : "season" }) } : undefined);
+async function api(path, body, signal) {
+  const r = await fetch(path, body ? { signal, method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...body, punt: S.punt, healthy_fa: S.healthyFa, aim: aimTitle() ? "title" : "season" }) } : undefined);
   const data = await r.json().catch(() => ({ error: `Server returned ${r.status}` }));
   if (!r.ok || data?.error) throw new Error(data.error || `Request failed (${r.status})`);
   return data;
 }
 function toast(msg, undo) {
-  document.querySelectorAll(".toast").forEach(x => x.remove());  // one at a time  // undo: a function, shown as an Undo button for 8 s (Q37: one click wiped a what-if)
+  document.querySelectorAll(".toast:not(:has(.btn))").forEach(x => x.remove());  // one at a time; an Undo stays, the next above it  // undo: a function, shown as an Undo button for 8 s (Q37: one click wiped a what-if)
   const t = document.createElement("div"); t.className = "toast"; t.setAttribute("role", "status"); t.textContent = msg;
   if (undo) { const b = document.createElement("button"); b.className = "btn ghost"; b.textContent = "Undo"; b.onclick = () => { t.remove(); undo(); }; t.append(" ", b); }
   document.body.append(t); setTimeout(() => t.remove(), undo ? 8000 : 3200);
@@ -942,7 +954,6 @@ const oneWin = () => S.state?.scoring === "one_win";
 // Dec 14: a stream's or lineup's gain is your share of this week's categories (or your chance to win, one-win), not the
 // "87% to win" over it: say which, and give the plan's chance to win before → after (its path's win, from /api/week)
 const wkGain = () => oneWin() ? "to win this week" : "on this week's categories";
-const planWin = w => { const p = (w.paths || []).find(x => x.pick); return p && !oneWin() ? `, ${w.win.toFixed(1)}% → ${p.win.toFixed(1)}% to win` : ""; };
 // 9-cat's headline number: share of categories won (categories leagues, where each one counts in the standings) or the chance to win the week
 const WIN = () => oneWin() ? { h: "Win odds", of: "weekly win odds", def: "chance to win a typical week vs the league" }
   : { h: "Win %", of: "win %", def: "share of categories you'd win in a typical week vs the league, the way the standings count them" };
@@ -1027,7 +1038,7 @@ const liftSeen = l => l.without ? ` This season without him: ${l.without.MIN.toF
 // Q32: the tag says who's out and until about when, so you see why a free agent ranks where he does and when it ends
 // W1 (Dec 6): a free agent's hot last 3 games in parts (model.py why). The tag names the biggest part; the backtest
 // says which last: hot shooting and per-minute bursts kept ~0 a week later, more minutes ~40%, teammates out ~45%
-const whyTag = p => { const w = p.why; if (!w) return "";
+const whyTag = p => { const w = p.why; if (!w || typeof w === "string") return "";
   const big = [["minutes", w.minutes], ["shooting", w.shooting], ["other", w.other]].reduce((a, b) => b[1] > a[1] ? b : a)[0];
   const txt = big === "minutes" ? `Hot: ${sign1(w.min)} min a game lately` : big === "shooting" ? "Hot shooting: won't last" : "Hot run: won't last";
   const tip = `Last 3 games ${sign1(w.gap)} over his line: more minutes ${sign1(w.minutes)} (${sign1(w.min)} min a game; ${sign1(w.counted)} of them counted in his pickup ranking), hot shooting ${sign1(w.shooting)} (makes over his own FG%, FT% and 3P%), the rest ${sign1(w.other)}. Four past seasons: hot shooting and the rest didn't carry into the next week, more minutes kept about 40%, minutes from injured teammates about 45% while they sat.`;
@@ -1159,7 +1170,7 @@ function rowHealth(name) {
 // What if (Q27): his line, production, minutes or health as you set them; every view is rebuilt on it until cleared
 const WHAT_LINE = [["", "As projected"], ["form", "Keeps up his last 14 days"], ["season", "This season's averages so far"], ["last", "Last season's level"]];
 function whatIf(d) {
-  const w = (S.state.what || []).find(x => x.name === d.name) || {};
+  const w0 = (S.state.what || []).find(x => x.name === d.name) || {}, w = { ...w0, ...S.card.draft };  // draft: picked, not applied yet
   return `<div><h3 class="small muted">What if <span title="Change what the model assumes about him. Every number in the app is then rebuilt on it, on every tab, until you clear it">(your call, not the model's)</span></h3>
     <div class="toolbar" style="margin-top:6px">
       <label class="field">Plays like <select id="wi-line">${WHAT_LINE.map(([v, h]) => opt(v, h, w.line || "")).join("")}</select></label>
@@ -1209,12 +1220,15 @@ async function setWhat(body, done, undo) {
 function showCard(name) {
   if (S.card.name !== name) openCard(name, -1);
 }
+function shutCard() { S.card = {}; if (history.state?.card) history.back(); return render(); }
+addEventListener("popstate", () => { if (S.card.name && !history.state?.card) { S.card = {}; render(); } });
 async function openCard(name, t, again) {  // again: the open card reloaded (What if), not closed
   t = -1;  // Dec 21: always the side drawer, so the page under it never moves
-  if (!again && S.card.name === name && S.card.t === t) { S.card = {}; return render(); }
-  const C = S.card = { name, t }; render();
+  if (!again && S.card.name === name && S.card.t === t) return shutCard();
+  const C = S.card = { name, t, ...(again ? { data: S.card.data, draft: S.card.draft } : {}) }; render();
   try { C.data = await api("/api/player", { name }); } catch (e) { C.error = e.message; }
   if (S.card !== C) return;
+  if (!again && !history.state?.card) history.pushState({ card: true }, "");  // Back closes the card, not the page
   render(); if (!again && !$("#view").contains(document.activeElement)) $(".card-panel .btn.icon")?.focus({ preventScroll: true });
 }
 
@@ -1223,11 +1237,11 @@ async function openCard(name, t, again) {  // again: the open card reloaded (Wha
 // each finished week's final); every number from model.py's recap()
 function recap() {
   const R = S.recap;
-  if (!R.data && !R.loading && !R.error) loadRecap();
+  if ((!R.data || R.old) && !R.loading && !R.error) loadRecap();
   return R.data;
 }
 async function loadRecap() {
-  const R = S.recap; R.loading = true;
+  const R = S.recap; R.loading = true; R.old = false;
   try { R.data = await api("/api/recap"); } catch (e) { R.error = e.message; }
   R.loading = false;
   if (S.recap === R && ["team", "week", "league"].some(inRoom)) render();
@@ -1250,7 +1264,7 @@ function spark(pts, label, fmt, tip) {
 function trendsHead(now) {  // now: the live numbers the subtitle shows, so the line ends where the subtitle reads (Q37: 56.9% / 96% beside 61% / 99%)
   const day = new Date().toLocaleDateString("en-CA"), t = (recap()?.trend || []).filter(x => x.day !== day).concat({ day, ...now });
   return [spark(t.map(x => ({ day: x.day, v: x.season })), WIN().h, v => v.toFixed(1) + "%", `Your ${WIN().of} at each pull from Yahoo since ${mdy(t[0].day)}: each one's own forecast, today's live`),
-          spark(t.map(x => ({ day: x.day, v: x.playoffs })), "Playoff odds", v => Math.round(v) + "%", "Your chance to make the playoffs at each pull from Yahoo, today's live")].join("");
+          spark(t.map(x => ({ day: x.day, v: x.playoffs })), "Playoff odds", v => chance(v / 100), "Your chance to make the playoffs at each pull from Yahoo, today's live")].join("");
 }
 // This week's Last week, at the bottom: its one-line result, the detail behind Show (Nov 24: folded every day)
 function lastWeek() {
@@ -1309,7 +1323,7 @@ function viewTeam() {
       <div class="cats" style="--n:${st.cats.length}">${st.cats.map(c => `<div class="cat ${punted(c) ? "punted" : ""}"><span class="lbl">${lab(c)}</span>
           <span class="rk">${pct(prof.odds[c])}</span>
           <span class="tot muted">rank ${ranks[c]} / ${n}</span>
-          <div class="bar"><i style="width:${pct(prof.odds[c])};background:${oddsColor(prof.odds[c])}"></i></div></div>`).join("")}</div>
+          <div class="bar"><i style="width:${pct(prof.odds[c])};background:${oddsFill(prof.odds[c])}"></i></div></div>`).join("")}</div>
       ${cheap.length ? `<div class="panel-b small muted" style="border-top:1px solid var(--line-soft)">${tip("Cheapest to move", "Your odds in the category from one more z (a player's cell going up by 1.0), so a trade or stream pays most there.")}: ${and(cheap.map(x => `<b>${lab(x.cat)}</b> ${delta(x.per_z, "win%")}`))}.</div>` : ""}</div>`;
   }
   const po = prof?.playoffs?.teams[st.me];
@@ -1329,11 +1343,11 @@ const ilPlan = d => d ? `<div class="panel-b small" style="border-top:1px solid 
 const needDrop = () => S.state.check?.problems.some(p => p.kind === "drop");
 function drops() {
   const D = S.drops;
-  if (!D.data && !D.loading && !D.error) loadDrops();
+  if ((!D.data || D.old) && !D.loading && !D.error) loadDrops();
   return D.data;
 }
 async function loadDrops() {
-  const D = S.drops; D.loading = true;
+  const D = S.drops; D.loading = true; D.old = false;
   try { D.data = await api("/api/drops", {}); } catch (e) { D.error = e.message; }
   D.loading = false;
   if (S.drops === D && ["team", "week", "waivers"].some(inRoom)) render();
@@ -1348,6 +1362,7 @@ function dropPanel() {
   if (!d) return `<div class="panel" id="drops">${head}<div class="panel-b">${SKEL}</div></div>`;
   const pk = d.picks, p1 = v => v == null ? `<span class="muted">—</span>` : v.toFixed(1) + "%", by = n => d.rows.find(r => r.name === n);
   const ov = by(pk.overall), sp = by(pk.season);
+  if (by(pk.week).week - ov.week < 0.1) pk.week = pk.overall;  // a tie this week: the one you'd miss least
   // Dec 14: the free agent who beats activating is usually the same on every row (Gafford over Kuzma on 13 of 14): said
   // once above the table, each row's number in its Season tip; a row tag only when rows name different players
   const fas = d.rows.filter(r => r.fa), oneFa = fas.length > 1 && fas.every(r => r.fa.name === fas[0].fa.name) ? fas[0].fa.name : null;
@@ -1365,7 +1380,7 @@ function dropPanel() {
     <td class="n val">${p1(r.week)}</td><td class="n">${p1(r.next)}</td><td class="n"${r.fa && oneFa ? ` title="${esc(faWhy(r))}"` : ""}>${r.season.toFixed(2)}%${r.fa && oneFa ? `<span class="muted">*</span>` : ""}</td>
     ${r.playoffs != null ? `<td class="n">${chance(r.playoffs)}</td><td class="n">${(100 * r.title).toFixed(1)}%</td>` : ""}
     ${nx ? `<td class="names small">${r.then ? and(r.then.cut.map(esc)) : `<span class="muted">—</span>`}</td>` : ""}
-    <td class="n" style="white-space:nowrap"><button class="btn ghost" data-act="drop-try" data-drop="${esc(r.name)}" title="Score this drop under Try a move above">Try</button>${useBtn(cut(r), "Pick this drop without making it yet: This week, Start / sit, the add plan and Schedule are rebuilt on it")}</td></tr>`).join("");
+    <td class="n" style="white-space:nowrap"><button class="btn ghost" data-act="drop-try" data-drop="${esc(r.name)}" title="Score this drop under Try a move above">Try</button>${r.tomorrow ? `<button class="btn ghost" disabled title="His game today has tipped off: Yahoo lets you drop him tomorrow, so count it then">Count as made</button>` : useBtn(cut(r), "Pick this drop without making it yet: This week, Start / sit, the add plan and Schedule are rebuilt on it")}</td></tr>`).join("");
   const po = d.rows.some(r => r.playoffs != null);
   return `<div class="panel" id="drops">${head}${picks}<div class="tw"><table><thead><tr><th>Drop</th>
       <th class="n" title="${oneWin() ? "Chance you win the matchup" : "Chance you win more categories than you lose"} this week with him gone">This week</th>
@@ -1379,7 +1394,7 @@ function dropPanel() {
 // ---------- news on your players and their NBA teammates (rotation), loaded with My team ----------
 function newsPanel() {
   const N = S.news, d = N.data;
-  if (!d && !N.error && !N.loading) loadNews();
+  if ((!d || N.old) && !N.error && !N.loading) loadNews();
   const head = `<div class="panel-h"><div><h2>${tip("News", `${S.state.api ? "From the last two days." : "Since your snapshot, and at least the last two days."} News never changes a number by itself. Return dates, minutes and projections do.`)}</h2><p>ESPN's fantasy news on your players.</p></div></div>`;
   if (N.error) return `<div class="panel" id="news">${head}<div class="panel-b small neg">Couldn't load news: ${esc(N.error)}</div></div>`;
   if (!d) return `<div class="panel" id="news">${head}<div class="panel-b">${SKEL}</div></div>`;
@@ -1394,7 +1409,7 @@ function newsPanel() {
     ${mates.length ? `<details${mine.length ? ` style="margin-top:10px"` : ""}><summary class="small">${mates.length} items on their NBA teammates</summary>${list(mates)}</details>` : ""}</div></div>`;
 }
 async function loadNews() {
-  const N = S.news; N.loading = true;
+  const N = S.news; N.loading = true; N.old = false;
   try { N.data = await api("/api/news", {}); } catch (e) { N.error = e.message; }
   N.loading = false;
   if (S.news === N && inRoom("team")) render();
@@ -1423,6 +1438,7 @@ function strategyPanel() {
     <button class="btn primary" data-act="plan" ${P.busy ? "disabled" : ""}>${P.busy ? "Comparing…" : d ? "Compare again" : "Compare builds"}</button></div>`;
   if (P.busy) return `<div class="panel">${head}<div class="empty"><b>Comparing builds…</b>Each one runs up to three trade searches, so this takes about 45 seconds.</div>${SKEL}</div>`;
   if (!d) return `<div class="panel">${head}<div class="empty"><b>Press Compare builds</b>Punting a category only lowers today's odds. It pays off through the moves it unlocks, often over a few trades. ${P.error ? `This run failed: ${esc(P.error)}.` : "Compare builds to see if any punt's plan beats staying balanced. It takes about 45 seconds; you can keep using the app meanwhile."}</div></div>`;
+  const aged = P.old ? `<div class="panel-b small pk-on">Your league updated since this run. Compare again for today's numbers.</div>` : "";
   const best = d.builds[0], flat = d.builds.find(b => !b.punt.length);
   const [cls, pill, why] = d.pick.length
     ? ["accept", `Punt ${buildName(d.pick)}`, T ? `Its plan's title odds beat staying balanced by ${d.edge.toFixed(1)} points.` : `Its plan beats staying balanced by ${delta(d.edge, "win%")}.`]
@@ -1453,7 +1469,7 @@ function strategyPanel() {
   const fit = b.punt.length ? `<div class="panel-b small muted" ${line}>Star fit: ${b.stars.length
     ? and(b.stars.map(x => `<b>${nameBtn(x.name)}</b> (${lab(x.cat)} ${x.z.toFixed(1)})`)) + (new Set(b.stars.map(x => x.name)).size > 1 ? ". Their weak spots stop costing you." : ". His weak spot stops costing you.")
     : `none of your top five players is weak in ${cats}.`}</div>` : "";
-  const strategy = `<div class="panel" id="strategy">${head}
+  const strategy = `<div class="panel" id="strategy">${head}${aged}
     <div class="panel-b"><div class="verdict"><span class="pill ${cls}" style="text-transform:none">${pill}</span><span class="small">${why}</span>${use}</div></div>${title}${season}
     <div class="panel-b small" ${line}><b>Plan: ${buildName(b.punt)}</b> <span class="muted">· ${planMoves(b)}, ${p1(d.win)} → ${p1(b.win)}${b.title != null ? ` · title ${p1(d.title)} → ${p1(b.title)}` : ""}</span></div>
     <div class="tw" ${line}><table><thead><tr>${th("Step", "Waiver adds first, then each trade on the rosters the one before leaves", "")}${th("Partner", "Trade partner", "")}<th>You give</th><th>You get</th>
@@ -1488,7 +1504,9 @@ async function plan() {
   const P = S.strategy = { busy: true }; render();  // replaced on team switch / refresh, so a late answer lands in the old one
   try { P.data = await api("/api/strategy", {}); } catch (e) { P.error = e.message; toast(e.message); }
   P.busy = false;
-  if (S.strategy === P && inRoom("strategy")) render();
+  if (S.strategy !== P) return;
+  if (inRoom("strategy")) return render();
+  if (P.data) toast("Strategy is ready: My team, Strategy");
 }
 
 const CALL = { safe: "Ahead", chase: "Chase", close: "Close", lost: "Behind", punt: "Punted" };
@@ -1551,8 +1569,8 @@ function viewWeek() {
 // the plan in the overview's side column: how many adds are left, who and when, what it's worth, and the way in
 function addsCard(w) {
   const A = w.adds, m = w.plan?.moves || [], p = (w.paths || []).find(x => x.pick), day = d => d === w.today ? "Today" : esc(dayName(d).replace(",", ""));
-  return `<div class="panel" id="adds-card"><div class="panel-h"><div><h2>Streams this week</h2><p>${A ? A.left ? `${A.left} of ${A.max} adds left this week` : `No adds left, they reset ${esc(dayName(A.resets))}` : "No weekly add limit"}</p></div>${p && m.length ? `<b class="ac-w">${w.win.toFixed(1)}% → <span class="${tone(p.win - w.win)}">${p.win.toFixed(1)}%</span></b>` : ""}</div>
-    ${m.length ? `<ul class="ac">${m.map(x => `<li>${face(x.add)}<div><b>${nameBtn(x.add)}</b>${claimTag(w, x)}<small>${x.drop ? `drop ${nameBtn(x.drop)}` : freed(w)}</small></div><span class="muted small">${day(x.day)}</span></li>`).join("")}</ul>` : `<p class="panel-b small muted">${A && !A.left ? "Your lineups are set by who you have." : "No add raises your odds right now."}</p>`}
+  return `<div class="panel" id="adds-card"><div class="panel-h"><div><h2>Streams this week</h2><p>${A ? A.left ? `${A.left} of ${A.max} adds left this week` : `No adds left, they reset ${esc(dayName(A.resets))}` : "No weekly add limit"}</p></div>${p && m.length ? `<b class="ac-w">${!oneWin() && p.win - w.win < 0.1 ? `<span class="${tone(w.plan.gain)}" title="On this week's categories: your chance to win the week barely moves">${delta(w.plan.gain, "win%")}</span>` : `${w.win.toFixed(1)}% → <span class="${tone(p.win - w.win)}">${p.win.toFixed(1)}%</span>`}</b>` : ""}</div>
+    ${m.length ? `<ul class="ac">${w.plan.activate && !w.plan.activate.parked ? (a => `<li>${face(a.name)}<div><b>${nameBtn(a.name)}</b><small>activate from IL, drop ${nameBtn(a.for)}</small></div><span class="muted small">${day(a.day)}</span></li>`)(w.plan.activate) : ""}${m.map(x => `<li>${face(x.add)}<div><b>${nameBtn(x.add)}</b>${claimTag(w, x)}<small>${x.drop ? `drop ${nameBtn(x.drop)}` : freed(w)}</small></div><span class="muted small">${day(x.day)}</span></li>`).join("")}</ul>` : `<p class="panel-b small muted">${A && !A.left ? "Your lineups are set by who you have." : "No add raises your odds right now."}</p>`}
     <div class="ac-f"><button class="btn" data-go="matchup/add-plan">All combos and streams</button></div></div>`;
 }
 const oddsFill = v => v >= 0.65 ? "var(--pos)" : v <= 0.35 ? "var(--neg)" : "var(--warn)";  // Q39b2's odds bars: oddsColor's scale, amber between
@@ -1565,15 +1583,16 @@ const marked = () => { const m = Object.entries(marks()); return m.length ? `<di
 // the best 1, 2, 3 ... adds strung together, searched in the background (every free agent on every day, 10-30 s) once
 // Streams is open; the quick combos show until it's back
 async function loadDeep(key) {
-  const D = S.deep = { key, loading: true };
+  S.deep.stop?.abort();  // a changed mind frees the connection
+  const stop = new AbortController(), body = { ...weekBody(), choose: "" }, D = S.deep = { key, loading: true, stop };
   await new Promise(f => setTimeout(f, 1500));  // you may still be changing things: only the last one is searched
   if (S.deep !== D) return;
-  try { D.paths = (await api("/api/week", { ...weekBody(), choose: "", deep: true })).paths; } catch (e) { D.error = e.message; }
+  try { const r = await api("/api/week", { ...body, deep: true }, stop.signal); D.paths = r.paths; if (r.stale) throw new Error("another search took over"); } catch (e) { D.error = e.message; setTimeout(() => { if (S.deep === D) S.deep = {}; }, 60e3); }  // tried again on a later redraw
   D.loading = false;
   if (S.deep === D && (inRoom("week") || S.view === "pickups")) render();
 }
 function allPaths(w) {
-  const D = S.deep, key = JSON.stringify([S.state.me, w.opponent, S.state.fetched, S.state.what, S.state.moves, S.punt, S.healthyFa, w.week_end, { ...weekBody(), choose: "" }]);
+  const D = S.deep, key = JSON.stringify([S.state.me, w.opponent, w.score, S.state.fetched, S.state.what, S.state.moves, S.punt, S.healthyFa, w.week_end, { ...weekBody(), choose: "" }]);
   const open = /^Streams/.test(S.tab[S.view] || "");
   if (D.key !== key && open && !S.week.streamBusy && !S.tonight.loading && (!w.adds || w.adds.left)) loadDeep(key);
   const mine = w.paths || [], pick = mine.find(x => x.pick), more = S.deep.key === key && S.deep.paths || [];
@@ -1601,27 +1620,29 @@ function combosPanel(w) {
   const wrap = x => `<div class="panel" id="add-plan"><div${busy ? ` style="opacity:.55"` : ""}>${head}${x}</div></div>`;
   if (A && !A.left) return wrap(`<div class="empty"><b>No adds left this week</b>${w.adds.claims ? `You've made ${w.adds.used - w.adds.claims}; your pending ${w.adds.claims > 1 ? "claims use" : `claim${w.claims?.length === 1 ? ` for ${esc(w.claims[0].add)}` : ""} uses`} the rest, since Yahoo counts an add the day it goes through. An add you make before then makes Yahoo reject the claim at the cap.` : `You've used all ${w.adds.max}.`} They reset ${esc(dayName(w.adds.resets))}. Season adds still count for the season.${w.adds.claims ? `<div style="margin-top:10px"><button class="btn primary" data-act="claims-toggle">Show streams without the claim</button></div>` : ""}</div>`);
   const ps = allPaths(w), best = {}, top = Math.max(...ps.map(x => x.win)), pick = ps.find(x => x.pick);
+  // every combo wins about as often: say what each adds in categories instead
+  const tied = !oneWin() && top - Math.min(...ps.map(x => x.win)) < 0.15, worth = x => tied ? delta(x.gain, "win%") : x.win.toFixed(1) + "%";
   ps.forEach(x => { if (!(x.adds in best) || x.win > best[x.adds].win) best[x.adds] = x; });
   const cur = w.chosen ? pick?.adds ?? null : null;
   const btn = (k, h, sub, t) => `<button data-act="path-use" data-key="${k == null ? "" : esc(best[k].key || "")}" aria-pressed="${cur === k}" title="${esc(t)}"><b>${h}</b><small>${sub}</small></button>`;
   const count = ps.length < 2 ? "" : `<div class="cb-count"><span class="field">How many adds?</span><span class="seg" role="group" aria-label="How many adds to use">${btn(null, "Best", "our pick", "Our pick: the most categories won this week, with an add kept for late news when that's worth more")}${Object.keys(best).map(Number).sort((a, b) => a - b).map(k =>
-    btn(k, k, `${best[k].win.toFixed(1)}%`, `Best way found to use ${k === 1 ? "1 add" : `${k} adds`}: ${best[k].win.toFixed(1)}% to win the week, ${best[k].score[0].toFixed(1)}–${best[k].score[1].toFixed(1)} in categories`)).join("")}</span></div>`;
+    btn(k, k, worth(best[k]), `Best way found to use ${k === 1 ? "1 add" : `${k} adds`}: ${best[k].win.toFixed(1)}% to win the week, ${best[k].score[0].toFixed(1)}–${best[k].score[1].toFixed(1)} in categories`)).join("")}</span></div>`;
   // the combo picked: each move a step, in day order
   const step = x => `<li>${face(x.add, "lg")}<div><span class="cb-day">${day(x.day)}</span><b>${nameBtn(x.add)}</b>${claimTag(w, x)}<span class="muted small">${x.drop ? `drop ${nameBtn(x.drop)}` : freed(w)}</span>
     <span class="small muted">${x.games != null ? plural(x.games, "start") : ""}${x.end ? `, until ${esc(dayName(x.end))}` : ""}</span></div>${skipBtn(x.add)}</li>`;
   const act = P?.activate && !P.activate.parked ? { day: P.activate.day, html: `<li>${face(P.activate.name, "lg")}<div><span class="cb-day">${day(P.activate.day)}</span><b>${nameBtn(P.activate.name)}</b><span class="muted small">activate from IL, drop ${nameBtn(P.activate.for)}</span></div></li>` } : null;
   const steps = m.map(x => ({ day: x.day, html: step(x) })); if (act) steps.splice(steps.filter(x => x.day < act.day).length, 0, act);
   const chain = m.length ? `<ol class="cb-chain">${steps.map(x => x.html).join("")}</ol>` : `<p class="cb-none"><b>Make no adds.</b> No combo raises your odds this week.</p>`;
-  const sum = !m.length ? "" : `<p class="cb-sum">${pick ? `<b class="cb-big">${w.win.toFixed(1)}% → <span class="${tone(pick.win - w.win)}">${pick.win.toFixed(1)}%</span></b> to win the week, ` : ""}${delta(P.gain, "win%")} ${wkGain()}.${P.cats ? `<br>${gives(P.cats)}.` : ""}${w.chosen ? ` <button class="btn" data-act="path-use" data-key="">Back to our pick</button>` : ""}</p>`;
+  const sum = !m.length ? "" : `<p class="cb-sum">${tied ? `<b class="cb-big ${tone(P.gain)}">${delta(P.gain, "win%")}</b> on this week's categories. You win the week ${chance(w.win / 100)} of the time either way.` : `${pick ? `<b class="cb-big">${w.win.toFixed(1)}% → <span class="${tone(pick.win - w.win)}">${pick.win.toFixed(1)}%</span></b> to win the week, ` : ""}${delta(P.gain, "win%")} ${wkGain()}.`}${P.cats ? `<br>${gives(P.cats)}.` : ""}${w.chosen ? ` <button class="btn" data-act="path-use" data-key="">Back to our pick</button>` : ""}</p>`;
   const say = [hold, keep, ...m.filter(x => x.then?.length).slice(0, 1).map(x => thenBack(x.then) + ".")].join(" ").trim();
   // our pick isn't always the highest: said on the page, not in a tooltip
-  const why = !w.chosen && pick && top > pick.win + 0.04 ? `<p class="cb-sum small muted">Another combo reaches ${top.toFixed(1)}%. Our pick also weighs what each drop costs your season and keeping an add for late news.</p>` : "";
+  const why = !w.chosen && pick && (tied ? Math.max(...ps.map(x => x.gain)) >= pick.gain + 0.1 : top > pick.win + 0.04) ? `<p class="cb-sum small muted">Another combo reaches ${tied ? delta(Math.max(...ps.map(x => x.gain)), "win%") : top.toFixed(1) + "%"}. Our pick also weighs what each drop costs your season and keeping an add for late news.</p>` : "";
   // every other combo found, most likely to win first
   const others = ps.filter(x => !x.pick).sort((a, b) => b.win - a.win || b.gain - a.gain);
   const alt = x => `<li><span class="cb-n">${x.adds ? plural(x.adds, "add") : "No adds"}</span><span class="cb-mv">${x.moves.length ? x.moves.map(v => `<span class="cb-one">${face(v.add, "sm")}<span><span class="muted small">${day(v.day)}</span> <b>${nameBtn(v.add)}</b> <span class="muted small">${into(v, nameBtn)}</span></span></span>`).join(`<span class="cb-arrow" aria-hidden="true">→</span>`) : `<span class="muted">Keep all your adds</span>`}${x.activate ? `<span class="muted small">${x.activate.parked ? `${esc(x.activate.name)} stays in his IL slot` : `activate ${esc(x.activate.name)} ${day(x.activate.day)} for ${esc(x.activate.for)}`}</span>` : ""}</span>
-    <span class="n"><b>${x.win.toFixed(1)}%</b>${x.win === top && x.win > (pick?.win ?? 0) ? ` <span class="tag">highest</span>` : ""}</span>${x.key ? `<button class="btn" data-act="path-use" data-key="${esc(x.key)}" title="Make this the plan: your lineups and Today follow it. Nothing is sent to Yahoo">Pick this</button>` : "<span></span>"}</li>`;
+    <span class="n"><b>${worth(x)}</b>${!tied && x.win === top && x.win > (pick?.win ?? 0) ? ` <span class="tag">highest</span>` : ""}</span>${x.key ? `<button class="btn" data-act="path-use" data-key="${esc(x.key)}" title="Make this the plan: your lineups and Today follow it. Nothing is sent to Yahoo">Pick this</button>` : "<span></span>"}</li>`;
   return wrap(`<div class="cb-top"><div>${count}${chain}</div><div class="cb-worth">${sum}${why}${left ? `<p class="cb-sum small">${left}</p>` : ""}</div></div>
-    ${keepRow(w)}${others.length ? `<h3 class="cb-h">Other combos <span class="muted">chance to win the week</span></h3><ul class="cb-alts">${(isOpen("combos") ? others : others.slice(0, 5)).map(alt).join("")}</ul>${others.length > 5 ? `<div class="panel-b">${foldBtn("combos", `Show all ${others.length}`)}</div>` : ""}` : ""}
+    ${keepRow(w)}${others.length ? `<h3 class="cb-h">Other combos <span class="muted">${tied ? "on this week's categories" : "chance to win the week"}</span></h3><ul class="cb-alts">${(isOpen("combos") ? others : others.slice(0, 5)).map(alt).join("")}</ul>${others.length > 5 ? `<div class="panel-b">${foldBtn("combos", `Show all ${others.length}`)}</div>` : ""}` : ""}
     <div class="cb-foot">${say ? `<details><summary>What to know about this combo</summary><p class="small">${say}</p></details>` : "<span></span>"}</div>`);
 }
 // Dec 21 (Martin: "i should be able to easily access and see a lot of stuff"): every free agent with a game left this week
@@ -1639,7 +1660,7 @@ function boardPanel(w) {
   const B = S.board, sure = needTonight(w) ? S.tonight.data?.who || [] : [];
   const ifs = marks();
   const key = JSON.stringify([S.state.me, w.opponent, w.score, S.state.fetched, S.state.what, S.state.moves, S.punt, S.healthyFa, w.week_end, { ...weekBody(), choose: "" }]);
-  if (B.key !== key) loadBoard(key, ifs);
+  if (B.key !== key && !S.week.streamBusy) loadBoard(key, ifs);
   const d = B.data, wd = x => x === w.today ? "Today" : WD[wday(x)], cats = d?.cats || [];
   const head = `<div class="panel-h"><div><h2>All streams</h2><p>Every free agent with a game left, by what he adds to your week. Pick a day to see only who plays then.</p></div>${B.loading && d ? `<span class="muted small" role="status">Updating…</span>` : ""}</div>`;
   const wrap = x => `<div class="panel" id="stream-list">${head}${x}</div>`;
@@ -1660,7 +1681,7 @@ function boardPanel(w) {
   const none = d.adds && !d.adds.left;
   const row = ({ p, o }) => `<tr><td class="bd-n"><div class="pc">${face(p.name)}<div>${nameBtn(p.name)} <span class="muted small">${esc(p.nba || "")} ${esc(p.pos)}</span>${p.listed ? ` <span class="tag" title="Listed ${esc(p.listed.as)} for ${esc(dayName(p.listed.day))}">${p.listed.as[0].toUpperCase()} ${wd(p.listed.day)}</span>` : p.status ? ` <span class="tag">${esc(p.status)}</span>` : ""}${o ? `<div class="pk-sub">${helps(o)}</div>` : ""}</div></div></td>
     <td class="n">${o ? `<span class="val ${tone(o.win - d.win)}">${o.win.toFixed(1)}%</span>` : `<span class="muted">–</span>`}</td><td class="n">${o ? delta(o.gain, "win%") : ""}</td>
-    <td class="bd-m">${o ? `<div>${o.day === d.today ? "Now" : wd(o.day)}${p.claim ? ` <span class="tag" title="On waivers: a claim, clears ${esc(dayName(p.claim))}">claim</span>` : ""}</div><div class="small muted">${o.drop ? `drop ${esc(o.drop)}` : "no drop"}</div>` : `<span class="muted small">can't add him in time</span>`}${o && !none && o.day === d.today && !p.claim ? useBtn({ add: p.name, ...(o.drop ? { drop: o.drop } : {}) }, "Count this move in every tab until you make it on Yahoo") : ""}</td>
+    <td class="bd-m">${o ? `<div>${o.day === d.today ? "Now" : wd(o.day)}${p.claim ? ` <span class="tag" title="On waivers: a claim, clears ${esc(dayName(p.claim))}">claim</span>` : ""}</div><div class="small muted">${o.drop ? `drop ${esc(o.drop)}` : "no drop"}</div>` : `<span class="muted small">${S.pool && !S.pool.length ? "you're letting nobody go" : "can't add him in time"}</span>`}${o && !none && o.day === d.today && !p.claim ? useBtn({ add: p.name, ...(o.drop ? { drop: o.drop } : {}) }, "Count this move in every tab until you make it on Yahoo") : ""}</td>
     ${d.days.map(x => cell(p, x)).join("")}<td class="n">${p.line.MIN.toFixed(0)}</td>${cats.map(c => `<td class="n${punted(c) ? " punted-col" : ""}">${p.line[c] == null ? "–" : p.line[c].toFixed(1)}</td>`).join("")}<td class="n muted">${p.owned == null ? "–" : p.owned + "%"}</td></tr>`;
   const newsRow = sure.length ? `<div class="bd-tn">${sure.map(p => `<div class="tn-who"><span><b>${esc(p.name)}</b> <span class="muted small">${p.plays}% to play, tips ${esc(p.at)}</span></span>${inOut(p.name)}</div>`).join("")}
       ${d.by ? `<p class="small muted">Counting that news: adds for today are only ones you can still make at ${esc(d.by)}, dropping someone who hasn't tipped yet.</p>` : ""}</div>` : "";
@@ -1684,6 +1705,7 @@ function daysPanel(w) {
   const gs = N.games, on = gs.filter(g => g.status === 2).length, fin = gs.filter(g => g.status === 3).length, left = gs.length - on - fin;
   const tn = w.tonight, clock = iso => new Date(iso).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }), at = tn?.fetched ? ` Scores from ${clock(tn.fetched).replace(/\.$/, "")}.` : "";
   const status = !gs.length ? "No NBA games today."
+    : !N.lock.tip ? `${plural(gs.length, "NBA game")} today. Tip times come in later this morning.`
     : !on && !fin ? `${plural(gs.length, "NBA game")} today, first tip <b>${esc(N.lock.at)}</b>.`
     : fin === gs.length ? `All ${gs.length} of today's games are final.${at}`
     : `Today: ${[on && `${on} under way`, fin && `${fin} final`, left && `${left} to come${N.lock.next ? ` (next tip ${esc(N.lock.next.at)})` : ""}`].filter(Boolean).join(", ")}.${at}`;
@@ -1693,22 +1715,21 @@ function daysPanel(w) {
       <span class="g"><span class="${x.games[0] > x.games[1] ? "more" : ""}">${x.games[0]}</span><span>–${x.games[1]}</span></span>
       <span class="w"><b style="color:${oddsInk(x.win / 100)}">${chance(x.win / 100)}</b> after</span></button>`).join("")}</div>` : "";
   const f = (c, v) => v == null ? "—" : c.endsWith("%") ? v.toFixed(1) : Math.round(v);
-  const after = d ? `<div class="panel-b small" style="border-top:1px solid var(--line-soft)"><b>If the week ended after ${d.date === w.today ? "today" : esc(dayName(d.date))}</b>: ${d.score[0].toFixed(1)}–${d.score[1].toFixed(1)}. ${Object.entries(d.cats).map(([c, [a, b, o]]) =>
-      `<span class="${punted(c) ? "punted-col" : ""}" style="white-space:nowrap" title="You ${f(c, a)}, ${esc(w.opponent)} ${f(c, b)}">${lab(c)} <span style="color:${oddsInk(o / 100)}">${chance(o / 100)}</span></span>`).join(" · ")}</div>` : "";
+  const after = d ? `<details class="panel-b small lu-t"><summary>Category odds if it ended then</summary><b>If the week ended after ${d.date === w.today ? "today" : esc(dayName(d.date))}</b>: ${d.score[0].toFixed(1)}–${d.score[1].toFixed(1)}. ${Object.entries(d.cats).map(([c, [a, b, o]]) =>
+      `<span class="${punted(c) ? "punted-col" : ""}" style="white-space:nowrap" title="You ${f(c, a)}, ${esc(w.opponent)} ${f(c, b)}">${lab(c)} <span style="color:${oddsInk(o / 100)}">${chance(o / 100)}</span></span>`).join(" · ")}</details>` : "";
   const body = !d ? `<div class="empty"><b>No games left this week</b>Neither side has a game left before the week ends.</div>`
-    : d.date === w.today && (N.you.length || N.them?.length) ? todayLineups(w, N) : dayLineups(d.players, w, d.date);
+    : d.date === w.today && (N.you.length || N.them?.length) ? todayLineups(w, N) : dayLineups(d, w);
   return `<div class="panel" id="days"><div class="panel-h"><div><h2>Day by day</h2><p>${status}${D.length ? " Pick a day to see who plays for both sides." : ""}</p></div></div>
     ${strip}${body}${after}</div>`;
 }
 // a day's players for both sides (Martin, Nov 28): starters, then who sits; an expected add (M20) tagged
 const luRow = (n, { slot, sub, right = "", tags = "", off } = {}) => `<li${off ? ` class="sits"` : ""}>${slot != null ? `<span class="sl">${esc(slot)}</span>` : ""}${face(n)}<div class="lu-n"><div>${nameBtn(n)}${tags}</div><small>${sub}</small></div>${right}</li>`;
-function dayLineups(P, w, date) {
-  // yours in lineup order with each one's chance to play (Start / sit's numbers for that day)
-  const X = w.lineups?.days.find(x => x.date === date), slot = p => X?.slots.find(([, m]) => m === p.name)?.[0] || (p.start ? "" : "BN"), o = n => X?.options.find(y => y.name === n);
-  if (X) P = [[...P[0]].sort((a, b) => (i => i < 0 ? 99 : i)(X.slots.findIndex(([, m]) => m === a.name)) - (i => i < 0 ? 99 : i)(X.slots.findIndex(([, m]) => m === b.name))), P[1]];
-  const side = (ps, who) => `<div class="lu"><h3>${who}<span>${plural(ps.filter(p => p.start).length, "start")}</span></h3>${ps.length ? `<ul>${ps.map(p => luRow(p.name, { ...(who === "You" && X ? { slot: slot(p), right: o(p.name) ? `<div class="lu-l ${o(p.name).plays < 70 ? "neg" : "muted"}">${o(p.name).plays}% to play</div>` : "" } : {}), sub: `${esc(p.nba || "")}${p.vs ? ` · plays ${esc(p.vs)}` : ""}${p.start ? "" : " · sits"}`, off: !p.start,
+function dayLineups(d, w) {  // yours with your combo's adds and drops made by that day (d.mine: Start / sit's lineup), in slot order
+  const M = d.mine, combo = M && (w.plan?.moves || []).some(m => m.day <= d.date);
+  const side = (ps, who, note = "") => `<div class="lu"><h3>${who}<span>${plural(ps.filter(p => p.start).length, "start")}${note}</span></h3>${ps.length ? `<ul>${ps.map(p => luRow(p.name, { slot: p.slot, off: !p.start, sub: `${esc(p.nba || "")}${p.vs ? ` · plays ${esc(p.vs)}` : ""}${p.start ? "" : " · sits"}`,
+    right: p.plays == null ? "" : `<div class="lu-l ${p.plays < 70 ? "neg" : "muted"}">${p.plays}% to play</div>`,
     tags: (p.add ? `<span class="tag" title="Not on their roster: a free agent the model expects them to stream into their open spot. Turn it off in Settings">expected add</span>` : "") + (who === "You" ? planTag(w, p.name) + rowHealth(p.name) : "") })).join("")}</ul>` : `<p class="small muted">Nobody with a game left.</p>`}</div>`;
-  return `<div class="lus">${side(P[0], "You")}${side(P[1], esc(w.opponent))}</div>`;
+  return `<div class="lus">${side(M || d.players[0], "You", combo ? ", with your combo made" : "")}${side(d.players[1], esc(w.opponent))}</div>`;
 }
 // today: both lineups in slot order with live lines, then tonight's totals against what was expected
 function todayLineups(w, N) {
@@ -1716,7 +1737,7 @@ function todayLineups(w, N) {
   const empty = Object.entries(counts).map(([sl, n]) => n > 1 ? `${n} ${esc(sl)}` : esc(sl));
   const line = l => !l.played ? `<span class="muted">Didn't play</span>`
     : `<span><b>${l.PTS}</b> pts <b>${l.REB}</b> reb <b>${l.AST}</b> ast</span><small>${[`${l.FGM}/${l.FGA} FG`, l.FTA && `${l.FTM}/${l.FTA} FT`, ...[["FG3M", "3pm"], ["STL", "stl"], ["BLK", "blk"], ["TOV", "to"]].filter(([k]) => l[k]).map(([k, n]) => `${l[k]} ${n}`)].filter(Boolean).join(" · ")}</small>`;
-  const st = r => r.line || r.locked ? gs.find(g => g.tip === r.tip && g.teams.includes(r.nba))?.status === 3 ? "final" : `<b class="live">live</b>` : esc(r.at || "");
+  const st = r => r.line || r.locked ? gs.find(g => g.tip === r.tip && g.teams.includes(r.nba))?.status === 3 ? "final" : `<b class="live">live</b>`   : esc(r.at || "today");
   const side = (rows, who) => `<div class="lu"><h3>${who}<span>${plural(rows.filter(r => r.slot !== "BN").length, "player")} tonight</span></h3>${!rows.length ? `<p class="small muted">Nobody plays today.</p>` : `<ul>${rows.map(r => luRow(r.name, { slot: r.slot, off: r.slot === "BN", sub: r.vs ? `${esc(r.vs)} · ${st(r)}` : "no game",
       tags: (r.status ? `<span class="tag ${["O", "INJ", "SUSP"].includes(r.status) ? "out" : ""}">${esc(r.status)}</span>` : "") + (who === "You" ? planTag(w, r.name) + (r.locked ? "" : rowHealth(r.name)) : ""),
       right: `<div class="lu-l">${r.line ? line(r.line) : r.locked ? `<span class="muted">–</span>` : `<span class="${r.plays < 70 ? "neg" : "muted"}">${r.plays}% to play</span>`}</div>` })).join("")}
@@ -1770,9 +1791,9 @@ async function loadTonight(key) {
 }
 // asked for once per pull, week and players added by hand; false: no game left tonight
 function needTonight(w) {
-  if (w.after || !w.night?.games.some(g => g.status === 1)) return false;
+  if (w.after || !w.night?.lock?.next?.tip) return false;
   const key = JSON.stringify([S.state.me, w.opponent, S.state.fetched, S.state.what, S.state.moves, w.week_end, w.night.lock?.next?.at, S.tonight.names || []]);
-  if (S.tonight.key !== key) loadTonight(key);
+  if (S.tonight.key !== key && !S.week.streamBusy) loadTonight(key);
   return true;
 }
 // Don't know / In / Out for one player: Matchup's cases and the stream list both follow it
@@ -1810,14 +1831,15 @@ function doNow(w) {
   const st = S.state, N = w.night, A = w.adds, today = w.today, rows = [], add = (u, when, what, btn) => rows.push({ u, when, what, btn });
   const go = (h, to) => `<button class="btn" data-go="${to}">${h}</button>`, lineup = `<button class="btn" data-act="day-go" data-date="${today}">Today's lineup</button>`;
   const toCome = N?.games.some(g => g.status === 1), first = toCome && N.games.every(g => g.status === 1);
-  const tipAt = first ? `Before ${esc(N.lock.at)}` : N?.lock?.next ? `Before ${esc(N.lock.next.at)}` : "Today";
+  const tipAt = !N?.lock?.tip ? "Today" : first ? `Before ${esc(N.lock.at)}` : N?.lock?.next ? `Before ${esc(N.lock.next.at)}` : "Today";
   if (N) {
     const ch = N.change;
-    if (first && N.you.length) add(3, tipAt, `First tip at ${esc(N.lock.at)}: set your lineup on Yahoo and make today's moves before then.`, lineup);
+    if (first && N.you.length) add(3, tipAt, `${N.lock.tip ? `First tip at ${esc(N.lock.at)}` : `${plural(N.games.length, "NBA game")} today`}: set your lineup on Yahoo and make today's moves before ${N.lock.tip ? "then" : "the first tip"}.`, lineup);
     if (ch && (ch.start.length || ch.sit.length)) add(3, tipAt, `Your Yahoo lineup (as pulled ${clockOf(ch.pulled)}) ${and([ch.start.length && `benches <b>${and(ch.start.map(esc))}</b>: start ${ch.start.length > 1 ? "them" : "him"}`, ch.sit.length && `starts <b>${and(ch.sit.map(esc))}</b>: bench ${ch.sit.length > 1 ? "them" : "him"}`].filter(Boolean))}.`, lineup);
     N.decide.forEach(d => add(3, d.at ? `Before ${esc(d.at)}` : "Today", `Check <b>${esc(d.name)}</b>: ${esc(d.as)}, ${d.plays}% to play. Heard he's in or out? ${quickHealth(d.name, "", 1)}`, lineup));
     if (toCome && N.empty.length && A?.left && !N.moves.length) add(3, tipAt, `${N.empty.length > 1 ? "Starting slots are" : "A starting slot is"} empty tonight (${and(N.empty.map(esc))}): nobody of yours fits, so a stream could fill it.`, go("Streams", "pickups/streams"));
   }
+  if (toCome && A?.left !== 0) (N?.moves || []).forEach(m => add(3, tipAt, `Today's add: <b>${nameBtn(m.add)}</b> ${into(m, nameBtn)}.`, go("See combo", "matchup/add-plan")));
   // Dec 14 (Martin): roster problems live here only (the banner over Matchup and Season is gone), with Who to drop's pick;
   // listed before the plan's adds: a stuck IL slot blocks them
   const drop = needDrop(), d = drop ? drops() : null, pk = d?.picks?.overall, row = d?.rows.find(r => r.name === pk);
@@ -1833,7 +1855,7 @@ function doNow(w) {
   // the season's best waiver moves (Players' Suggested): not urgent, but nowhere else on this page
   (st.waivers?.moves || []).slice(0, 2).forEach(m => add(1, "Season", `Add <b>${nameBtn(m.add)}</b> ${into(m, nameBtn)}: <span class="pos">${delta(m.gain, m.unit)}</span> for the season.`, go("Best adds", "pickups/best")));
   rows.sort((a, b) => b.u - a.u);
-  const set = N && !rows.some(r => r.u === 3) ? `<div class="mu-set"><b>You're set for tonight.</b> <span class="muted">Nothing to fix before the games.</span></div>` : "";
+  const set = toCome && !rows.some(r => r.u === 3) ? `<div class="mu-set"><b>You're set for tonight.</b> <span class="muted">Nothing to fix before the games.</span></div>` : "";
   return `<div class="panel" id="do-now"><div class="panel-h"><div><h2>Do now</h2></div></div>
     ${set}${rows.length ? `<ul class="mu-list">${rows.map(r => `<li class="u${r.u}"><span class="when"><span class="mu-dot"></span>${r.when}</span><span>${r.what}</span>${r.btn}</li>`).join("")}</ul>` : set ? "" : `<div class="mu-set muted">Nothing to do right now.</div>`}</div>`;
 }
@@ -1847,7 +1869,7 @@ function assumed(w) {
     : `This counts <b>${esc(h.name)}</b> in from ${h.day === w.today ? "today" : esc(dayName(h.day))} for ${esc(h.for)} (${h.win[0].toFixed(1)}% to win, against ${h.win[1].toFixed(1)}% leaving him in his IL slot).`);
   const a = xs.length ? `This counts ${and(xs)}: you haven't made ${xs.length > 1 ? "those moves" : "that move"} yet. <button class="btn" data-act="drops-go" style="padding-block:0">Who to drop</button> compares every option.` : "";
   // Nov 20: out in an active spot with an IL slot free: counted as moved there, so his spot takes an add with no drop
-  const P = w.parks || [], pk = P.length ? `This counts <b>${and(P.map(esc))}</b> in ${P.length > 1 ? "IL slots: they're out and slots are" : "an IL slot: he's out and a slot is"} free. Move ${P.length > 1 ? "them" : "him"} there on Yahoo first, then the adds below with no drop go in ${P.length > 1 ? "their spots" : "his spot"}.` : "";
+  const P = w.parks || [], pk = P.length ? `This counts <b>${and(P.map(esc))}</b> in ${P.length > 1 ? "IL slots: they're out and slots are" : "an IL slot: he's out and a slot is"} free. Move ${P.length > 1 ? "them" : "him"} there on Yahoo first, then the adds with no drop (Streams) go in ${P.length > 1 ? "their spots" : "his spot"}.` : "";
   return a || pk || hs.length ? `<div class="panel-b small" style="border-bottom:1px solid var(--line-soft)">${[a, pk, ...hs].filter(Boolean).join(" ")}</div>` : "";
 }
 // start/sit (Q18): who starts each day left for the most category wins this week (or for the categories picked), every
@@ -1874,7 +1896,7 @@ function lineupPanel(w) {
   if (!X.days.some(x => x.date === W.day)) W.day = (X.days.find(x => (x.in.length || x.out.length) && other(x)) || X.days.find(other) || X.days[0]).date;
   const day = d => d === w.today ? "Today" : esc(dayName(d));
   const rows = X.days.map(x => `<tr class="pick${x.date === W.day ? " sel" : ""}" data-act="sit-day" data-date="${x.date}"><td><button class="rowbtn" data-act="sit-day" data-date="${x.date}" aria-pressed="${x.date === W.day}" title="Show this day's lineup and every option">${day(x.date)}</button></td>
-    <td class="names">${x.sit.length ? (x.benched || x.sit.map(n => ({ name: n }))).map(b => `${esc(b.name)}${b.why ? ` <span class="muted">(${esc(b.why)})</span>` : ""}`).join("<br>") : `<span class="muted">Everyone starts</span>`}</td><td class="names">${change(x)}</td><td class="names">${why(x)}</td></tr>`).join("");
+    <td class="names">${x.sit.length ? (x.benched || x.sit.map(n => ({ name: n }))).map(b => `${esc(b.name)}${b.why && !/slots are full/.test(b.why) ? ` <span class="muted">(${esc(b.why)})</span>` : ""}`).join("<br>") : `<span class="muted">Everyone starts</span>`}</td><td class="names">${change(x)}</td><td class="names">${why(x)}</td></tr>`).join("");
   return `<div class="panel" id="start-sit">${head}
     <div class="tw"${W.streamBusy ? ` style="opacity:.5"` : ""}><table><thead><tr><th>Day</th><th title="On your bench that day, still on your roster: his game doesn't count">Benched</th><th title="What this plan does differently from starting your best per-game values">Change</th>
       <th title="Your odds in each category from that day's changes">Moves</th></tr></thead><tbody>${rows}</tbody></table></div>
@@ -1898,10 +1920,9 @@ function sitDay(x, w, goal) {
   const boost = l => !l ? `<span class="muted">—</span>` : `<span title="+${l.MIN.toFixed(1)} min, +${l.PTS.toFixed(1)} pts this game">+${l.MIN.toFixed(1)} min</span> <span class="muted">while ${and(l.out.map(o => `<span title="Back ${mdy(o.return)}, in ${plural(o.days, "day")}">${esc(o.name)}</span>`))} ${l.out.length > 1 ? "are" : "is"} out (${and([...new Set(l.out.map(o => TERM[o.term]))])})</span>`;
   return `<div class="panel-b small" style="border-top:1px solid var(--line-soft)"><b>${x.date === w.today ? "Today" : esc(dayName(x.date))}</b>: ${plural(x.start.length + x.sit.length, "player")} with a game, ${x.start.length} start${(e => e.length ? `, ${e.join(", ")} empty` : "")(x.slots.filter(([, n]) => !n).map(([sl]) => esc(sl)))}. In your lineup's slot order, so you can set it on Yahoo top to bottom.</div>
     <div class="tw"><table><thead><tr><th>Slot</th><th>Player</th><th class="n" title="Chance he plays this game: how often he suits up, cut by an injury tag if he sat his team's last game. His line counts this share of a game">Plays</th>
-      <th title="Teammates out that day whose minutes and shots he takes: counted in his line for the games before they're back">Boost</th>
-      <th title="Change in ${unit} if you flip his call, with the best swap for it">If you change it${goal.length ? ` <span class="muted">(${and(goal.map(lab))} odds)</span>` : ""}</th></tr></thead><tbody>
-    ${rows.map(([s, n]) => !n ? `<tr><td class="muted">${esc(s)}</td><td colspan="4" class="muted">Empty: ${x.bench.length ? "left open, see who's benched below" : "nobody with a game this day can play it"}</td></tr>` : `<tr><td class="muted">${esc(s)}</td><td class="pname">${nameBtn(n)}${planTag(w, n)}${x.bench.includes(n) ? `<span class="tag out" title="A starting spot fits him, but his game costs your odds more than it adds">spot open</span>` : ""}</td>
-      ${by[n].locked ? `<td class="n muted">—</td>` : `<td class="n ${by[n].plays < 70 ? "neg" : by[n].plays < 85 ? "" : "muted"}">${by[n].plays}%</td>`}<td class="small">${boost(by[n].lift)}</td><td>${alt(by[n])}</td></tr>`).join("")}</tbody></table></div>`;
+      <th title="Change in ${unit} if you flip his call, with the best swap for it">If you change it${goal.length ? ` <span class="muted">(${and(goal.map(lab))} odds)</span>` : ""}</th><th title="Teammates out that day whose minutes and shots he takes: counted in his line for the games before they're back">Boost</th></tr></thead><tbody>
+    ${rows.map(([s, n]) => !n ? `<tr><td class="muted">${esc(s)}</td><td colspan="4" class="muted">Empty: ${x.bench.length ? "left open, see who's benched below" : "nobody with a game this day can play it"}</td></tr>` : `<tr><td class="muted">${esc(s)}</td><td class="pname"><span class="pc" style="display:inline-flex;vertical-align:middle">${face(n, "sm")}${nameBtn(n)}</span>${planTag(w, n)}${x.bench.includes(n) ? `<span class="tag out" title="A starting spot fits him, but his game costs your odds more than it adds">spot open</span>` : ""}</td>
+      ${by[n].locked ? `<td class="n muted">—</td>` : `<td class="n ${by[n].plays < 70 ? "neg" : by[n].plays < 85 ? "" : "muted"}">${by[n].plays}%</td>`}<td>${alt(by[n])}</td><td class="small">${boost(by[n].lift)}</td></tr>`).join("")}</tbody></table></div>`;
 }
 // every path this week (Nov 13): no move, the best found with 1, 2, ... adds, then the next best other plans (Q39e: its own
 // panel on Pickups' streams side, unfolded)
@@ -1926,6 +1947,7 @@ function focusRow(w) {
 // agent on every day, slower), both remembered in this browser
 // B21: who the streams may drop. The model's 3 (who cost the season least: worth no more than the best free agent you
 // could hold instead), or your own pick (S.pool, kept in this browser): click anyone to pick, "Let the model pick" undoes it
+function unskip(n) { S.skip = S.skip.filter(x => x !== n); store.set("skip", S.skip); S.week = { data: S.week.data, day: S.week.day, streamBusy: true }; render(); return loadWeek(); }
 function keepRow(w) {
   if (!w.roster?.length && !S.skip.length) return "";
   const mine = S.pool != null, on = n => (mine ? S.pool : w.drops).includes(n);
@@ -1933,10 +1955,9 @@ function keepRow(w) {
     ? ` Dropping him costs the season ${cost(n)} (his worth over the best free agent you could pick up instead, every week left), so a stream for him has to win more than that this week.`
     : " He's worth no more than the best free agent on the season, so streaming him costs nothing.";
   const chip = n => `<button class="chip pick" aria-pressed="${on(n)}" data-act="pool" data-name="${esc(n)}" title="${on(n) ? `Streams may drop him.${mine ? "" : costTip(n)} Click to keep him` : "Click to let streams drop him"}${mine ? "" : " (then you pick who, not the model)"}">${esc(n)}${!mine && cost(n) > 0 ? ` <span class="muted">−${cost(n)}</span>` : ""}</button>`;
-  return `<details class="cb-pool"${mine || S.skip.length ? " open" : ""}><summary class="small">Who can these drop? <b>${mine ? S.pool.length ? and(S.pool.map(esc)) : "Nobody" : and(w.drops.map(esc))}</b>${mine ? " (your pick)" : ""} <span class="cb-ch">Change</span></summary><div class="cb-poolc small">
+  return `<details class="cb-pool"${mine ? " open" : ""}><summary class="small">Who can these drop? <b>${mine ? S.pool.length ? and(S.pool.map(esc)) : "Nobody" : and(w.drops.map(esc))}</b>${mine ? " (your pick)" : ""} <span class="cb-ch">Change</span></summary><div class="cb-poolc small">
     <span>${tip("Tap to choose", "The model picks the 3 who cost the season least: a player no better than the best free agent costs nothing to stream, a better one costs his worth over that free agent every week left, which a stream has to beat. Click players to pick your own instead: then streams may drop exactly those, and nobody else is dropped, including for a player back from an IL slot.")}:</span>${w.roster.map(chip).join("")}
-    ${mine ? `<button class="btn" data-act="pool-auto" title="Go back to the model's 3">Let the model pick</button>` : ""}
-    ${S.skip.length ? `<span style="margin-left:8px">Skipped:</span>${S.skip.map(n => `<button class="chip pick" aria-pressed="true" data-act="skip" data-name="${esc(n)}" title="Left out of the streams and plan. Click to put him back">${esc(n)}</button>`).join("")}` : ""}</div></details>`;
+    ${mine ? `<button class="btn" data-act="pool-auto" title="Go back to the model's 3">Let the model pick</button>` : ""}</div></details>${S.skip.length ? `<div class="cb-poolc small" style="padding-inline:20px"><span>Skipped:</span>${S.skip.map(n => `<button class="chip pick" aria-pressed="true" data-act="skip" data-name="${esc(n)}" title="Left out of the streams and plan. Click to put him back">${esc(n)}</button>`).join("")}</div>` : ""}`;
 }
 // Q32 (Martin, Nov 16: "is it possible to see like what they provide and why i should do that"): a move's biggest
 // category changes this week in words, gains first, then what it costs
@@ -1969,7 +1990,8 @@ async function loadWeek(opponent) {
   if (r.pool_gone?.length && S.pool) {  // picks you've since dropped (the model let them go): off the saved pick too
     S.pool = S.pool.filter(n => !r.pool_gone.includes(n)); if (!S.pool.length) S.pool = null; store.set("pool", S.pool);
   }
-  W.data = r; W.loading = W.streamBusy = false; if (S.week === W) pulse();
+  if (r.error && W.data && !W.data.error) { toast(`Couldn't update the week (${r.error}). Showing the last numbers.`); r = W.data; }
+  W.data = r; W.loading = W.streamBusy = W.swap = false; if (S.week === W) pulse();
   if (S.week === W && (inRoom("week") || S.view === "pickups")) render();  // Q39e: Pickups' streams side
 }
 
@@ -1981,6 +2003,7 @@ const weekName = (w, i) => i ? span(w.start, w.end) : "This week";
 function viewSchedule() {
   const P = S.sched, d = P.data;
   const head = `<div class="head"><div><h1>Schedule</h1><p class="sub">Your players' NBA games per day, this matchup week and the next three, and the NBA teams with the most games ahead.</p></div></div>`;
+  if (P.old && !P.loading) loadSchedule();
   if (!d) { if (!P.loading) loadSchedule(); return head + `<div class="panel">${SKEL}</div>`; }
   if (d.error) return head + `<div class="panel err">Couldn't load the schedule: ${esc(d.error)} <button class="btn" data-act="sched-retry">Try again</button></div>`;
   if (!d.weeks.length) return head + `<div class="panel"><div class="empty"><b>No NBA schedule yet</b>The planner needs the NBA's game schedule, which the app downloads from stats.nba.com and keeps for a day. Press Refresh once it can be reached.</div></div>`;
@@ -2000,7 +2023,7 @@ function calendarPanel(d) {
     const n = x.players.length + x.sit.length, v = x.sit.length ? -x.sit.length : x.open;
     if (!x.nba) return `<td class="day"><button class="daybtn" data-act="sched-day" data-date="${x.date}" aria-pressed="${T.day === x.date}" title="${dayName(x.date)}: no NBA games"><b class="muted">—</b><small>no games</small></button></td>`;
     const note = x.sit.length ? `${x.sit.length} sit` : x.open ? `${x.open} open` : "full";
-    return `<td class="day z" style="--c:${v ? heat(v * 0.8) : "transparent"}"><button class="daybtn" data-act="sched-day" data-date="${x.date}" aria-pressed="${T.day === x.date}" title="${dayName(x.date)}: ${n} of yours play, ${L} start${x.sit.length ? `, ${x.sit.length} sit` : x.open ? `, ${x.open} spot${x.open > 1 ? "s" : ""} open` : ""}"><b>${n}</b><small>${note}</small></button></td>`; };
+    return `<td class="day z" style="--c:${v ? heat(v * (v > 0 ? 0.35 : 0.8)) : "transparent"}"><button class="daybtn" data-act="sched-day" data-date="${x.date}" aria-pressed="${T.day === x.date}" title="${dayName(x.date)}: ${n} of yours play, ${L} start${x.sit.length ? `, ${x.sit.length} sit` : x.open ? `, ${x.open} spot${x.open > 1 ? "s" : ""} open` : ""}"><b>${n}</b><small>${note}</small></button></td>`; };
   const rows = d.weeks.map((w, i) => {
     const lines = [];  // one row of seven per calendar week: a 14-day matchup takes two, this week's past days stay empty
     for (const x of w.days) { if (!lines.length || wday(x.date) === 0) lines.push(Array(7).fill(null)); lines.at(-1)[wday(x.date)] = x; }
@@ -2015,7 +2038,7 @@ function calendarPanel(d) {
   const detail = !x ? "" : !x.nba ? `<b>${dayName(x.date)}</b>: no NBA games.`
     : `<b>${dayName(x.date)}</b>: ${x.players.length + x.sit.length} of your players have a game (${x.nba} NBA teams play). ${x.players.length ? `Starting: ${and(x.players.map(esc))}.` : ""}
       ${x.sit.length ? ` <span class="neg">Sitting: ${and(x.sit.map(esc))}</span>, ${x.open ? "no open spot fits their positions" : `${vs ? `the ones who add least to your odds against ${esc(vs)}` : `your lowest-valued players with a game${S.punt.length ? " on your build" : ""}`}. A stream adds nothing today`}.` : ""}
-      ${x.open ? ` <span class="pos">${plural(x.open, "starting spot")} open</span>: ${x.fill && x.fill.length < 5 ? `a ${x.fill.join(" or ")}` : "a free agent"} who plays today would start${A && !A.left && d.weeks[0].days.includes(x) ? `, but you have no adds left this week` : ""}.` : ""}`;
+      ${x.open ? ` <span class="pos">${plural(x.open, "starting spot")} open</span>: ${x.fill && x.fill.length < 5 ? `a ${x.fill.join(" or ")}` : "a free agent"} who plays that day would start${A && !A.left && d.weeks[0].days.includes(x) ? `, but you have no adds left this week` : ""}.` : ""}`;
   return `<div class="panel"><div class="panel-h"><div><h2>${tip("Games per day", `Only ${L} start: red days have more (the rest sit), green days have open spots a streamer would fill. Pick a day to see who starts.`)}</h2><p>How many of your active players have a game each day.</p></div></div>
     <div class="tw"><table class="cal"><thead><tr><th>Week</th>${WD.map(w => `<th class="d">${w}</th>`).join("")}
       <th class="n" title="Games your players start (best ${L} with a game each day)">Starts</th><th class="n" title="Games lost because ${L} better players have a game that day${d.slots.length ? ", or no open slot fits his position" : ""}">Sit</th><th class="n" title="Empty starting spots on days the NBA plays: room to stream">Open</th></tr></thead>
@@ -2047,7 +2070,7 @@ function teamsPanel(d) {
     ${legendLine([["Green", "more games than the average team, red fewer"], ["4 weeks", "their total"], d.playoffs.length && [`Wk ${d.playoffs.map(w => w.week).join(", ")}`, "the fantasy playoff weeks"], ["Best free agent", "the best healthy one on that team, on your build"], ["Sort", "click a header"]])}<div class="panel-b small muted fold-foot">${isOpen("nba-teams") ? "Every team." : "The first 10 in this order."} ${foldBtn("nba-teams", `Show all ${rows.length}`)}</div></div>`;
 }
 async function loadSchedule() {
-  const P = S.sched; P.loading = true;
+  const P = S.sched; P.loading = true; P.old = false;
   try { P.data = await api("/api/schedule", {}); } catch (e) { P.data = { error: e.message }; }
   P.loading = false;
   if (S.sched === P && inRoom("schedule")) render();
@@ -2066,7 +2089,7 @@ function viewLeague() {
     </tbody></table></div>${prof ? legendLine([[WIN().h, oneWin() ? "its chance to win a typical week" : "share of categories it'd win in a typical week"], ["Weak spots", "categories it wins under 35% of weeks"], ["You win", `${oneWin() ? "your chance to beat them" : "your share of categories against them"}, then the categories you'd win–lose in a week`]]) : ""}`;
   const d = S.league.data;
   const roster = !d || d.team !== team ? `<div class="skel"></div><div class="skel"></div>` : playerTable(d.roster);
-  if ((!d || d.team !== team) && S.league.loading !== team) openTeam(team);
+  if ((!d || d.team !== team || S.league.old) && S.league.loading !== team) openTeam(team);
   const catTable = prof ? `<div class="panel" id="cat-table"><div class="panel-h"><div><h2>Category standings</h2><p>Each team's chance to win the category in a typical week, and its rank. Rows follow projected standings.</p></div></div>
     <div class="tw"><table><thead><tr><th>Team</th>${st.cats.map(c => `<th class="n z ${punted(c) ? "punted-col" : ""}" style="text-align:center">${lab(c)}</th>`).join("")}</tr></thead><tbody>
     ${order.map(t => `<tr class="pick" data-act="open-team" data-team="${esc(t)}"${t === st.me ? ` style="background:var(--accent-soft)"` : ""}><td><button class="rowbtn" data-act="open-team" data-team="${esc(t)}">${esc(t)}</button>${t === st.me ? ` <span class="tag">you</span>` : ""}</td>
@@ -2145,7 +2168,7 @@ async function loadAhead(P) {
   if (inRoom("league") && S.league.period === P) render();
 }
 async function openTeam(team) {
-  S.league.team = team; S.league.loading = team;
+  S.league.team = team; S.league.loading = team; S.league.old = false;
   try { S.league.data = await api("/api/team", { team }); } catch (e) { toast(e.message); }
   S.league.loading = null;
   if (inRoom("league")) render();
@@ -2328,22 +2351,23 @@ function findPanel() {
       <label class="field" title="Leave out deals that bring you an injured player. Best adds' Healthy only is a different box: it takes injured free agents off waivers"><input type="checkbox" id="f-healthy" ${F.healthy ? "checked" : ""}>Skip injured players I'd get</label>
       <label class="field" title="On: your gain is measured against the waiver moves you could make without a trade (listed below), so a deal gets no credit for a pickup. Off: on your roster as it is today, as if you make no pickups."><input type="checkbox" id="f-mine" ${F.mine ? "checked" : ""}>Count my waiver moves</label>
       <label class="field" title="On: the other team is measured against the waiver moves it could make instead. Off: it's judged on the trade alone, the way most managers look at an offer."><input type="checkbox" id="f-theirs" ${F.theirs ? "checked" : ""}>Count their waiver moves</label></div></details>`}`;
-  const can = !running(F) && !(F.goal === "cats" && !F.cats.length && !isPoints());
+  const can = !running(F) && !(F.goal === "cats" && !F.cats.length && !isPoints()), noCat = F.goal === "cats" && !F.cats.length;
+  const aged = F.old && F.list?.length && !running(F) ? `<div class="panel-b small pk-on">Your league updated since these were found. <button class="btn" data-act="find">Find again</button></div>` : "";
   const body = running(F) ? SKEL : !F.list && F.ran ? `<div class="empty"><b>Press Find trades</b>The last results were cleared: a setting, the punt, a tick or the partner changed since.</div>`
-    : !F.list ? `<div class="empty"><b>Press Find trades${T.give.size + T.get.size ? "" : " to search every roster"}</b>${isPoints()
+    : !F.list ? `<div class="empty"><b>${noCat ? "Pick a category to improve, then press Find trades" : "Press Find trades"}${noCat || T.give.size + T.get.size ? "" : " to search every roster"}</b>${isPoints()
       ? "Fair finds deals that help both teams. Looks even finds deals where they look like the winner on hot starts but you gain more."
       : "Pick who you'd trade away, a position you need, or one team to narrow it. To go after one player, open his card and press Find offers."}</div>`
     : !F.list.length ? `<div class="empty"><b>No deals cleared the ${TIER_NAME[F.tier]} bar</b>${isPoints() ? "Try the other mode, a different punt, or all teams." : `Try another difficulty, a bigger size, a higher max overpay${F.outside ? ", Players: Any" : ""}, or fewer locks.`}</div>`
     : (F.ran !== title ? `<div class="panel-b small muted" style="padding:8px 16px;border-bottom:1px solid var(--line-soft)">Showing results for “${esc(F.ran)}”.</div>` : "") + dealTable(F.list, "find");
   return `<div class="panel" id="find"><div class="panel-h"><div><h2>${esc(title)}</h2><p>${desc}${free}</p></div>
       <button class="btn primary" data-act="find" ${can ? "" : "disabled"}>${running(F) ? "Searching…" : "Find trades"}</button></div>
-    <div class="toolbar" style="padding:10px 16px;border-bottom:1px solid var(--line-soft)">${controls}</div>${chips ? `<div class="panel-b small fset">Every deal keeps: ${chips}</div>` : ""}${findSet()}${body}</div>`;
+    <div class="toolbar" style="padding:10px 16px;border-bottom:1px solid var(--line-soft)">${controls}</div>${chips ? `<div class="panel-b small fset">Every deal keeps: ${chips}</div>` : ""}${findSet()}${aged}${body}</div>`;
 }
 // Q39f (Q37: the difficulty was hover text, settings stayed on unseen): what the finder is set to, in words under its
 // controls. Every setting off its default is lit, and Back to defaults / Unlock all undo them in one click
 function findSet() {
   const F = S.find, D = FIND0(S.aim), pts = isPoints();
-  const goal = { win: "Win %", title: "Title odds", cats: `${F.cats.map(lab).join(" + ")} odds`, team: `Beat ${F.vs}` }[F.goal];
+  const goal = { win: "Win %", title: "Title odds", cats: F.cats.length ? `${F.cats.map(lab).join(" + ")} odds` : "Pick a category", team: `Beat ${F.vs}` }[F.goal];
   const on = [!S.trade.get.size && F.team, ...(pts ? [] : [F.goal !== D.goal && goal, F.size !== D.size && `Up to ${F.size}-for-${F.size}`, F.shape && cap(F.shape),
     F.overpay !== "" && `Max overpay ${F.overpay}%`, F.outside && `Outside the top ${F.outside}`, F.healthy && "Skip injured", !F.mine && "My waiver moves not counted", F.theirs && "Their waiver moves counted"])].filter(Boolean);
   const lk = pts ? 0 : S.locks.size;
@@ -2504,7 +2528,7 @@ async function evaluate() {
   if (r) {
     T.result = r; T.give = new Set(r.give.map(p => p.name)); T.get = new Set(r.get.map(p => p.name));  // deep links may use short names
     if (r.other_team) T.team = r.other_team;
-    if (inRoom("trades")) history.replaceState(null, "", "#trades?" + ["give", "get"].map(k => k + "=" + [...T[k]].map(encodeURIComponent).join(",")).join("&"));
+    if (/^trades.Build/.test(spot())) history.replaceState(null, "", "#trades?" + ["give", "get"].map(k => k + "=" + [...T[k]].map(encodeURIComponent).join(",")).join("&"));
   }
   T.busy = false; render();
 }
@@ -2519,7 +2543,7 @@ function saveDeal(x) {
   toast("Saved. Compare it under Saved trades."); render();
 }
 async function find(scroll) {
-  const F = S.find, T = S.trade, ask = F.ask = {};
+  const F = S.find, T = S.trade, ask = F.ask = {}; F.old = false;
   F.busy = true; F.ran = findTitle(); render();
   if (scroll) reveal("#find");
   let list = null;
@@ -2628,7 +2652,7 @@ function watchPanel(tryBtn) {
       v: p => p.team === "FA" ? (p.gain == null ? "" : `<span class="${tone(p.gain)} val">${delta(p.gain, "win%")}</span>`) : `<span class="muted">${p.team === me ? "yours" : esc(p.team)}</span>` },
     { h: "", v: p => `${p.team === "FA" ? tryBtn(p.name) : p.team && p.team !== me ? `<button class="btn ghost" data-act="offers" data-name="${esc(p.name)}" data-team="${esc(p.team)}">Find offers</button>` : ""}${off(p.name)}` }];
   return `<div class="panel" id="watch"><div class="panel-h"><div><h2>Watchlist</h2><p>Players you're keeping an eye on (Watch on any player card).</p></div></div>
-    ${playerTable(lean(live), { extra: cols, note: pkNote(p => [p.team === "FA" && p.gain != null && (p.drop ? `for ${nameBtn(p.drop)}` : "into the open spot")]) })}${gone.length ? `<div class="panel-b small muted">No longer in the player pool: ${gone.map(x => `${esc(x.name)} ${off(x.name)}`).join(" ")}</div>` : ""}</div>`;
+    ${playerTable(lean(live), { extra: cols, note: pkNote(p => [p.team === "FA" && p.gain != null && into({ ...p, park: p.park || OUT.has(p.status) }, nameBtn)]) })}${gone.length ? `<div class="panel-b small muted">No longer in the player pool: ${gone.map(x => `${esc(x.name)} ${off(x.name)}`).join(" ")}</div>` : ""}</div>`;
 }
 // Q32: Best available you can steer: position, a name, a sort, and Play for (ranked on those categories' odds, the
 // full number beside it). Filters run here on the model's 40 best (and 40 best on the categories played for).
@@ -2775,7 +2799,6 @@ function pickMove(q, exact) {
 const outNow = p => OUT.has(p.status) && p.return ? `<div class="small neg" style="white-space:normal">Out until ${mdy(p.return)}: his run came before it.</div>` : "";
 function viewMovers() {  // Sell high and Buy low (Trades; Hot pickups is Pickups' own panel)
   const m = S.state.movers, gap = { h: tip("Gap", `Value on your build over ${m.window} minus rest-of-season value. ${m.note || ""}`), v: p => `<span class="${tone(p.gap)} val">${sign(p.gap)}</span>` };
-  const owner = { h: "Team", v: p => esc(p.team) };
   const price = { h: tip("Price", "His price here against what he's worth to you (his rank on your build, on the same scale). It leans on Yahoo's current rank, which managers look at, mixed with preseason; # is his rank on it. Trades use the steadier trade price (Market), so an offer there can price him lower"),
     v: p => `<span class="pos val">${p.edge > 0 ? "+" : "−"}${Math.abs(p.edge).toFixed(0)}%</span> <span class="muted small">#${p.price_rank}</span>` };
   const offers = { h: "", v: p => `<button class="btn ghost" data-act="offers" data-name="${esc(p.name)}" data-team="${esc(p.team)}">${isPoints() ? "Trade for him" : "Find offers"}</button>` };
@@ -2785,7 +2808,7 @@ function viewMovers() {  // Sell high and Buy low (Trades; Hot pickups is Pickup
   const sell = `<div class="panel" id="sell-high"><div class="panel-h"><div><h2>Sell high</h2><p>Your players running hot that this page's price puts at least 15% above what they're worth to you. <b>Gap</b> is his value over the ${win} minus his rest-of-season value; <b>Price</b>, how far his price is over his worth to you.</p></div></div>
       ${playerTable(m.sell_high, { extra: [gap, price], note: outNow, empty: "<b>Nobody to sell high</b>None of your hot players is priced above what he's worth to you." })}</div>`;
   const buy = `<div class="panel" id="buy-low"><div class="panel-h"><div><h2>${tip(`Buy low`, "Still worth more than the best free agents. Price is this page's price against what he's worth to you.")}</h2><p>Players on other teams running cold, priced at least 15% below their worth to you. <b>Gap</b> is how far his ${win} run below his value; <b>Price</b>, how far his price is under his worth to you.</p></div></div>
-      ${playerTable(m.buy_low, { extra: [owner, cold, price, offers], empty: "<b>Nobody to buy low</b>No cold player is priced well under what he's worth to you." })}</div>`;
+      ${playerTable(m.buy_low, { extra: [cold, price, offers], note: p => `<div class="small muted">${esc(p.team)}</div>`, empty: "<b>Nobody to buy low</b>No cold player is priced well under what he's worth to you." })}</div>`;
   return m.sell_high.length || !m.buy_low.length ? sell + buy : buy + sell;
 }
 
@@ -2803,7 +2826,8 @@ function viewCompare() {
       ${n > 1 ? `<button class="btn" data-act="cmp-clear">Clear all</button>` : ""}</div>` : "";
   // the address names the players only while it's at Compare: the rest of Trades keeps its own (#trades?give=...)
   if (n >= 2 && inRoom("compare") && /^#((trades|pickups)\/)?compare/.test(location.hash)) history.replaceState(null, "", "#pickups/compare?players=" + C.names.map(encodeURIComponent).join(","));
-  if (n < 2) return head + `<div class="panel"><div class="empty"><b>${n ? `Pick one more to compare with ${esc(C.names[0])}` : "Pick two to four players"}</b>You'll see each one's value, recent form, per-game line, schedule, availability and market price side by side${isPoints() ? "" : `, plus your ${WIN().of} with him in one of your roster spots`}.</div>${n ? `<div class="panel-b" style="border-top:1px solid var(--line-soft)">${picked}</div>` : ""}</div>`;
+  const cut = !n && S.drops.data?.picks?.overall, fa = S.state.waivers?.free_agents?.find(p => !OUT.has(p.status))?.name;
+  if (n < 2) return head + `<div class="panel"><div class="empty"><b>${n ? `Pick one more to compare with ${esc(C.names[0])}` : "Pick two to four players"}</b>You'll see each one's value, recent form, per-game line, schedule, availability and market price side by side${isPoints() ? "" : `, plus your ${WIN().of} with him in one of your roster spots`}.${cut && fa ? `<p style="margin:14px 0 0"><button class="btn primary" data-act="cmp-pair" data-names="${esc(cut + "|" + fa)}">${esc(cut)} or ${esc(fa)}?</button></p>` : ""}</div>${n ? `<div class="panel-b" style="border-top:1px solid var(--line-soft)">${picked}</div>` : ""}</div>`;
   if (!d) return head + `<div class="panel">${C.error ? `<div class="err">Couldn't compare them: ${esc(C.error)} <button class="btn" data-act="cmp-retry">Try again</button></div>` : SKEL}</div>${picked}`;
   return head + compareTable(d);
 }
@@ -2850,13 +2874,13 @@ function compareTable(d) {
       ["Now", "this season so far"], ["Plays", "share of the games left he'll play, then games played"], ["Market", "100 = the market's top player"], ["Worth to you", "his rank on your build, on the market's scale"]])}</div>`;
 }
 function loadPool() {  // every rostered player and free agent: Compare's search and the top bar's
-  const mine = S.everyone = [];
+  const mine = S.poolAsk = {}; S.everyone ??= [];  // the last list stays searchable meanwhile
   return S.poolLoad = api("/api/players", { fa: true }).then(pool => {
-    if (S.everyone !== mine) return;  // team switch or Refresh since: a newer list is on its way
+    if (S.poolAsk !== mine) return;  // team switch or Refresh since: a newer list is on its way
     S.everyone = pool;
     if (document.activeElement?.id === "top-player") findFeatures($("#top-player").value);
     if (inRoom("compare")) render();
-  }).catch(e => toast(e.message));
+  }).catch(e => { if (!S.everyone?.length) S.everyone = null; toast(e.message); });
 }
 async function loadCompare() {
   const C = S.compare; C.busy = true;
@@ -3056,13 +3080,13 @@ function renderShell() {
 function pulse() {
   const el = $("#pulse"), w = S.week.data; if (!el) return;
   if (!w?.opponent || w.error) { el.innerHTML = ""; return; }
-  const tn = w.tonight, nx = w.night?.lock?.next, A = w.adds;
+  const tn = w.tonight, nx = w.night?.lock?.next?.tip && w.night.lock.next, A = w.adds;
   el.innerHTML = `<button data-go="matchup" title="Open Matchup">vs ${esc(w.opponent)} <b style="color:${oddsInk(w.win / 100)}">${chance(w.win / 100)}</b></button>${A ? `<button data-go="matchup/add-plan" title="Open Streams">${A.left ? plural(A.left, "add") : "No adds"} left</button>` : ""}${tn?.on ? `<span><b class="live">live</b> ${plural(tn.on, "game")}</span>` : ""}${nx ? `<span>Next tip ${esc(nx.at)}</span>` : ""}${(t => t ? `<span class="p-sync" title="When Yahoo was last read">Yahoo ${esc(ago(t))}</span>` : "")(S.state.sources?.find(x => x.key === "yahoo")?.fetched || S.state.pulled)}`;
 }
 // once your league is in, every other room's data loads one request at a time, so a tab opens with it there
 async function preload() {
-  const st = S.state, idle = () => new Promise(f => setTimeout(f, 60)), go = [() => (!S.week.data || S.week.old) && !S.week.loading && loadWeek(), () => !S.everyone && loadPool(), () => !S.sched.data && !S.sched.loading && loadSchedule(),
-    () => !S.drops.data && !S.drops.loading && !isPoints() && loadDrops(), () => !S.offers && loadOffers(), () => !S.players && loadPlayers()];
+  const st = S.state, idle = () => new Promise(f => setTimeout(f, 60)), go = [() => (!S.week.data || S.week.old) && !S.week.loading && loadWeek(), () => loadPool(), () => (!S.sched.data || S.sched.old) && !S.sched.loading && loadSchedule(),
+    () => (!S.drops.data || S.drops.old) && !S.drops.loading && !isPoints() && loadDrops(), () => !S.offers && loadOffers(), () => !S.players && loadPlayers()];
   for (const f of go) { if (S.state !== st) return; try { await f(); } catch (e) { /* its own view says so */ } await idle(); }
 }
 function render() {
@@ -3090,7 +3114,7 @@ function render() {
   // Q39c: the room's title and jump row, then each of its views as a section; a view's own h1 becomes the section's
   // heading (dropped where it only repeats the room's name: Trades, AI GM)
   const R = ROOMS[S.view], VIEW = { team: viewTeam, week: viewWeek, schedule: viewSchedule, league: viewLeague, trades: viewTrades, waivers: viewWaivers, movers: viewMovers, compare: viewCompare, gm: viewGM, strategy: viewStrategy };
-  const body = R.views.map(k => `<section class="sec" id="v-${k}">${VIEW[k]()}</section>`).join("")
+  const body = R.views.map(k => `<section class="sec${k === "week" && S.week.swap ? " swap" : ""}" id="v-${k}">${VIEW[k]()}</section>`).join("")
     .replace(`<h1>${R.name}</h1>`, "").replace(/<h1>(?=(Strategy|League|Schedule|Compare)<)/g, `<h1 class="vh">`).replaceAll(`<h1 class="vh">`, `<h2 class="vh">`).replaceAll("<h1>", `<h2 class="sec-t">`).replaceAll("</h1>", "</h2>");
   const head = `<h1 class="vh">${R.name}</h1><div class="sub-bar"><nav class="jump" id="jump" aria-label="${R.name} pages"></nav><div id="pulse"></div></div>`;
   const dk = e => (e.closest("[id]")?.id || "") + "|" + (e.closest(".tn-case, li")?.querySelector("b")?.textContent || "") + "|" + e.querySelector("summary")?.textContent;
@@ -3111,6 +3135,7 @@ function render() {
   }
   if (drawer && $(".card-panel")) $(".card-panel").scrollTop = drawer;
   if (S.jumpLater && secEl(S.jumpLater)) jumpTo(S.jumpLater, false);
+  if (S.yLater && scrollY < S.yLater) window.scrollTo(0, S.yLater);  // Back onto a page still loading
   v.querySelectorAll(".plist, .deals").forEach((e, i) => { if (keep[i]) e.scrollTop = keep[i]; });
   $("#tip")?.setAttribute("hidden", "");  // its label was just redrawn
   v.querySelectorAll(".tw").forEach(edge);
@@ -3146,6 +3171,7 @@ async function setAim(aim) {
 // h is a room, room/section, or an old view's name (Q39c: it lands in that view's room, at its section)
 const fade = () => $("#view").querySelectorAll(".sec").forEach(x => { x.classList.add("in"); setTimeout(() => x.classList.remove("in"), 220); });
 // where a panel inside a tab's group lives, for links to it
+history.scrollRestoration = "manual";  // S.scroll does it, per tab
 const NEST = { days: "ov", "do-now": "ov", tonight: "ov", "play-for": "score", race: "league", roster: "team", result: "trades", "sell-high": "movers", "buy-low": "movers" };
 const tabFor = (r, sec) => sec && TABS[r].find(([, ks]) => ks.includes(sec) || ks.includes(NEST[sec]))?.[0];
 const spot = () => S.view + "|" + (S.tab[S.view] || TABS[S.view][0]?.[0] || "");
@@ -3155,20 +3181,20 @@ function setView(h, push = true) {  // push false: Back / Forward, which put you
   S.view = r; if (tab) S.tab[r] = tab;
   S.card = {}; S.jumpLater = sec || null;
   const moved = spot() !== was, hash = "#" + r + (sec ? "/" + sec : "");
-  if (push) history[moved ? "pushState" : "replaceState"](null, "", hash);
+  if (push) history[moved && !history.state?.card ? "pushState" : "replaceState"](null, "", hash);
   render(); navInView(); if (moved) fade();
   if (push && !sec && $("#jump a[aria-current]")) history.replaceState(null, "", $("#jump a[aria-current]").getAttribute("href"));  // a reload opens the same tab
   const top = !sec || TABS[r].some(([, ks]) => ks.includes(sec));
-  if (!push && top || !sec) { S.jumpLater = null; window.scrollTo(0, moved ? S.scroll[spot()] || 0 : 0); } else jumpTo(sec, false);
+  if (!push && top || !sec) { S.jumpLater = null; S.yLater = moved && S.scroll[spot()] || 0; window.scrollTo(0, S.yLater); } else jumpTo(sec, false);
 }
 // a section: a whole view (v-<view>) or a panel's id
 // Dec 14: a link to a section (fresh load, the feature search, a button) holds it while the room's data loads: each
 // render jumps there again (the section drawn late, or panels above it growing) until you scroll, click or type
-["wheel", "touchstart", "keydown", "pointerdown"].forEach(e => addEventListener(e, () => { S.jumpLater = null; }, { capture: true, passive: true }));
+["wheel", "touchstart", "keydown", "pointerdown"].forEach(e => addEventListener(e, () => { S.jumpLater = S.yLater = null; }, { capture: true, passive: true }));
 const secEl = k => document.getElementById("v-" + k) || document.getElementById(k);
 function jumpTo(k, smooth = true) {
   const el = secEl(k);
-  if (!el) { S.jumpLater = k; return $("#view .skel") ? undefined : toast("That isn't on the page right now"); }
+  if (!el) { S.jumpLater = k; return $("#view .skel, #view .err") || S.week.data && !S.week.data.opponent ? undefined : toast("That isn't on the page right now"); }
   showTab(el);
   // a tab's first panel: the top of the tab, not past the tab row
   const top = el === [...$("#view").querySelectorAll(".sec:not([hidden]) > :not([hidden])")].find(e => tabOf(e)) || el.classList.contains("sec");
@@ -3250,7 +3276,6 @@ document.addEventListener("click", async e => {
   if (act === "use-build") return setPunt([...S.strategy.data.builds[+t.dataset.i].punt]);  // M30: Strategy's pick, on the aim
   // Q39f: My team's Should you punt? starts Strategy's run and goes to it; the finder's settings back to their defaults
   // (the ticks and locks stay; Count my / their waiver moves change every trade number, so an open deal is scored again)
-  if (act === "punt-go") { if (!S.strategy.data && !S.strategy.busy) plan(); return setView("team/strategy"); }
   if (act === "find-defaults") {
     Object.assign(S.find, FIND0(S.aim), { ran: S.find.ran, ask: null }); store.set("mine", true); store.set("theirs", false);
     S.improve = { kind: null, list: null }; S.saved.evals = {};
@@ -3285,6 +3310,7 @@ document.addEventListener("click", async e => {
   if (act === "show-card") return showCard(t.dataset.name);  // Q21
   if (act === "cmp-add") return addCompare(t.dataset.name, true);
   if (act === "cmp-remove") { setCompare(S.compare.names.filter(x => x !== t.dataset.name)); if (S.compare.names.length < 2) history.replaceState(null, "", "#pickups/compare"); return render(); }
+  if (act === "cmp-pair") { setCompare(t.dataset.names.split("|")); return render(); }
   if (act === "cmp-clear") { setCompare([]); history.replaceState(null, "", "#pickups/compare"); return render(); }
   if (act === "cmp-retry") { S.compare.error = null; return render(); }
   if (act === "cmp-line") { S.compare.line = t.dataset.line; return render(); }
@@ -3372,6 +3398,7 @@ document.addEventListener("click", async e => {
   if (act === "keep" || act === "skip") {  // This week's streams: never drop him / leave this free agent out (or undo), then the plan again
     const L = S[act]; S[act] = L.includes(t.dataset.name) ? L.filter(n => n !== t.dataset.name) : [...L, t.dataset.name];
     store.set(act, S[act]);
+    if (S.skip.includes(t.dataset.name)) toast(`Skipping ${t.dataset.name}`, () => unskip(t.dataset.name));
     const { day } = S.week; S.week = { data: S.week.data, day, streamBusy: true }; render();
     return loadWeek();
   }
@@ -3380,7 +3407,6 @@ document.addEventListener("click", async e => {
   if (act === "mv-clear") { S.move = { add: "", drop: "", day: "", result: null, busy: false }; history.replaceState(null, "", "#pickups/move"); return render(); }
   // Q39e: Pickups' Season adds / This week's streams switch, Best adds' Clear filters, What this counts' Stop punting
   if (act === "wv-clear") { Object.assign(S.wv, { pos: "", q: "", sort: "", goal: [], for: null }); store.set("wvPos", ""); store.set("wvSort", ""); store.set("wvGoal", []); return render(); }
-  if (act === "pk-unpunt") return setPunt([]);
   if (act === "mv-try") {
     const M = S.move;
     if ("add" in t.dataset) M.add = t.dataset.add;
@@ -3431,7 +3457,7 @@ document.addEventListener("change", async e => {
     const n = t.dataset.name, w = (S.state.what || []).find(x => x.name === n) || {};
     return setWhat({ player: n, line: w.line || "", pct: w.pct || null, min: w.min || null, health: t.value ? "out" : "", until: t.value }, t.value ? `${n} out until ${mdy(t.value)}: every tab is on it` : `${n} as the injury report says`);
   }
-  if (t.id.startsWith("wi-")) return;  // the rest of the card's What if waits for Apply
+  if (t.id.startsWith("wi-")) { S.card.draft = { ...S.card.draft, [t.id.slice(3)]: t.value }; return; }  // the rest of the card's What if waits for Apply
   if (t.id === "trade-team") { S.trade.team = t.value; S.trade.get.clear(); S.trade.result = S.trade.ask = null; return render(); }
   if (t.id === "find-player") return pickPlayer(t.value);
   if (t.id === "cmp-player") return pickCompare(t.value);
@@ -3442,12 +3468,12 @@ document.addEventListener("change", async e => {
   if (t.id === "f-away") { S.trade.give = new Set(t.value ? [t.value] : []); S.trade.result = S.trade.ask = null; S.find.list = S.find.ask = null; return render(); }
   if (t.id === "f-pos") { S.find.pos = t.value; return render(); }
   if (t.id === "tn-add" && t.value) { S.tonight = { ...S.tonight, names: [...(S.tonight.names || []), t.value] }; return render(); }
-  if (t.id === "week-opp") { S.week = {}; loadWeek(t.value); return render(); }
+  if (t.id === "week-opp") { S.week = { data: S.week.data, streamBusy: true, swap: true }; loadWeek(t.value); return render(); }
   if (t.id.startsWith("gm-")) { S.gmSet[t.id.slice(3)] = t.type === "checkbox" ? t.checked : t.value; store.set("gmSet", S.gmSet); return render(); }
   if (t.id === "me-team") {  // switch which team is yours: everything team-specific starts over
     t.disabled = true;
     try {
-      fresh(await api("/api/me", { team: t.value })); S.week = {}; S.league.team = null;
+      fresh(await api("/api/me", { team: t.value })); S.week = {}; S.sched = {}; S.drops = {}; S.recap = {}; S.news = {}; S.strategy = {}; S.card = {}; Object.assign(S.find, { list: null, ask: null, old: false }); S.league.team = S.league.data = null;
       Object.assign(S.trade, { give: new Set(), get: new Set(), team: null, roster: null, result: null, ask: null });
       S.improve = { kind: null, list: null }; S.move = { add: "", drop: "", day: "", result: null, busy: false };
       toast(`You're ${t.value} now`);
@@ -3463,7 +3489,7 @@ document.addEventListener("change", async e => {
     const F = S.find, k = t.id.slice(2), prof = S.state.profile;
     F[k] = t.type === "checkbox" ? t.checked : k === "size" ? +t.value : t.value;
     if (F.goal === "cats" && !F.cats.length) F.cats = Object.entries(prof.odds).filter(([c]) => !punted(c)).sort((a, b) => a[1] - b[1]).slice(0, 2).map(([c]) => c);
-    if (F.goal === "team" && !F.vs) F.vs = Object.keys(prof.standings).find(x => x !== S.state.me);
+    if (F.goal === "team" && !F.vs) F.vs = S.week.data?.opponent || Object.keys(prof.standings).find(x => x !== S.state.me);
     F.list = F.ask = null; S.improve = { kind: null, list: null }; return render();
   }
 });
@@ -3471,6 +3497,7 @@ document.addEventListener("input", e => {
   if (e.target.id === "find-player") pickPlayer(e.target.value, true);
   if (e.target.id === "cmp-player") pickCompare(e.target.value, true);
   if (e.target.id === "chat-in") S.gmDraft = e.target.value;
+  if (e.target.id === "wi-min") S.card.draft = { ...S.card.draft, min: e.target.value };
   if (e.target.id === "bd-q") {  // the stream list's search: draw again, keep the cursor in the box
     const at = e.target.selectionStart; S.board.q = e.target.value; S.board.n = 12; render();
     const b = $("#bd-q"); b?.focus(); return b?.setSelectionRange(at, at);
@@ -3483,7 +3510,7 @@ document.addEventListener("input", e => {
   if (e.target.id === "top-player") findFeatures(e.target.value);
 });
 document.addEventListener("focusin", e => { if (e.target.id !== "top-player" || !S.state) return; if (!S.everyone) loadPool(); findFeatures(e.target.value); });
-$("#finds").addEventListener("pointerdown", e => e.preventDefault());  // a click on a result keeps the box's focus till it lands
+$("#finds").addEventListener("mousedown", e => e.preventDefault());  // a click on a result keeps the box's focus till it lands
 $("#top-player").addEventListener("blur", () => { $("#finds").hidden = true; $("#top-player").setAttribute("aria-expanded", false); });
 document.addEventListener("submit", e => {
   if (e.target.id !== "chat-form") return;
@@ -3494,16 +3521,31 @@ document.addEventListener("keydown", e => {
   // 1–6 open the rooms in nav order, outside text fields
   if (/^[1-6]$/.test(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey && !e.target.closest("input, textarea, select, [contenteditable]")) { e.preventDefault(); return setView(Object.keys(ROOMS)[e.key - 1]); }
   if (e.key === "Escape" && $(".menu[open]")) { const m = $(".menu[open]"); m.open = false; return m.querySelector("summary").focus(); }
-  if (e.key === "Escape" && S.card.name && !e.target.matches("input, select, textarea")) { S.card = {}; return render(); }
+  if (e.key === "Escape" && S.card.name && !e.target.matches("input, select, textarea")) return shutCard();
   if (e.target.id === "top-player" && e.key === "Escape") { clearFind(); return e.target.blur(); }
   if (e.target.id === "top-player" && ["ArrowDown", "ArrowUp"].includes(e.key)) { e.preventDefault(); return findMove(e.key === "ArrowDown" ? 1 : -1); }
   if (e.target.id === "top-player" && e.key === "Enter") { e.preventDefault(); return findOpen(); }
+  const pick = { "find-player": pickPlayer, "cmp-player": pickCompare, "mv-add": pickMove }[e.target.id];
+  if (pick && e.key === "Enter") { e.preventDefault(); return pick(e.target.value); }  // a redraw while typing loses the browser's own change event
   if (e.target.id === "chat-in" && e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("#chat-form").requestSubmit(); }
   if (e.target.matches("span[role=button]") && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); e.target.click(); }  // nameBtn
 });
 // new numbers in S.state (Refresh, or the server's own injury refetch): drop every view's cached answers
 // the week on screen stays, dimmed, until the new one is in
-const fresh = st => { S.state = st; S.drops = {}; S.recap = {}; S.league.data = null; S.league.ahead = {}; S.trade.roster = null; S.find.list = S.find.ask = null; S.saved.evals = {}; S.players = null; S.week = { data: S.week.data, day: S.week.day, streamBusy: true, old: true }; S.sched = {}; S.news = {}; S.strategy = {}; S.card = {}; S.everyone = null; setCompare(S.compare.names); S.move.result = S.move.ask = null; S.loaded = Date.now(); setTimeout(preload); };
+// (and so does anything else you're in the middle of: an open card, a Strategy run, found trades, a trade or move being
+// tried; each is worked out again, or says it's from before)
+const older = o => ({ ...o, old: true, loading: false, error: null });
+const fresh = st => {
+  S.state = st; S.recap = older(S.recap); S.drops = older(S.drops); S.sched = older(S.sched); S.news = older(S.news);
+  S.week = { data: S.week.data, day: S.week.day, streamBusy: true, old: true };
+  S.league.old = true; S.league.ahead = {}; S.trade.roster = null; S.saved.evals = {}; S.players = null;
+  if (S.find.list) S.find.old = true; if (S.strategy.data) S.strategy.old = true;
+  setCompare(S.compare.names); S.loaded = Date.now();
+  setTimeout(() => {
+    preload(); if (S.trade.result) evaluate(); if (S.move.result) evalMove();
+    if (S.card.name && S.card.data) openCard(S.card.name, S.card.t, true);
+  });
+};
 $("#refresh").addEventListener("click", async e => {
   const b = e.currentTarget; b.classList.add("busy"); b.disabled = true;
   try {
@@ -3524,21 +3566,25 @@ document.addEventListener("visibilitychange", async () => {
 setInterval(async () => {
   if (document.visibilityState !== "visible" || !S.state || S.busy || $("#refresh").disabled) return;
   try {
-    const now = await api("/api/stamp"), snap = now.fetched !== S.state.fetched; if (S.busy) return;
+    const now = await api("/api/stamp"), snap = now.fetched !== S.state.fetched, night = localDay(new Date(S.loaded)) !== localDay(); if (S.busy) return;
     const mv = JSON.stringify(now.moves || []) !== JSON.stringify((S.state.moves || []).map(m => m.id));
-    if (!snap && !mv && JSON.stringify(now.what || []) === JSON.stringify(S.state.what || [])) return;
+    if (!snap && !mv && !night && JSON.stringify(now.what || []) === JSON.stringify(S.state.what || [])) return;
     fresh(await api(stateUrl()));
-    S.loaded = Date.now(); render(); toast(snap ? "League updated" : mv ? "Plan pick changed" : "What if changed");
+    S.loaded = Date.now(); render(); if (!night || snap) toast(snap ? "League updated" : mv ? "Plan pick changed" : "What if changed");
   } catch (e) { /* offline or restarting: keep what's on screen */ }
 }, 20e3);
 // games under way (M18): the server rebuilds on live scores every 5 minutes, so This week follows them while it's in view
 setInterval(async () => {
   const nx = S.week.data?.night?.lock?.next;  // Q31: also once the next game is past its tip, so its players lock
   if (document.visibilityState !== "visible" || !inRoom("week") || !(S.week.data?.tonight?.on || nx && Date.now() > Date.parse(nx.tip))) return;
+  const was = [S.week, S.week.ask, S.state], moved = () => S.busy || S.week !== was[0] || S.week.ask !== was[1] || S.state !== was[2];
+  if (S.busy || S.week.loading) return;
   try {
     const st = await api(stateUrl());
+    if (moved()) return;  // you picked, marked or changed something meanwhile: that load has the newer numbers
     const { day } = S.week;  // B7: the day picked in Start / sit stays (Play for is in S.focus)
     const w = await api("/api/week", weekBody());
+    if (moved()) return;
     fresh(st); S.week = { data: w, day }; render();
   } catch (e) { /* offline or restarting: keep what's on screen */ }
 }, 5 * 60e3);

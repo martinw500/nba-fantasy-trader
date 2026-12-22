@@ -101,7 +101,7 @@ The top bar has six rooms (keys **1–6**), each split into tabs:
 
 - **Matchup**: Overview (the score by category, both lineups day by day, Do now, this week's streams, If they're in or out), Streams (the best 1, 2 or 3 adds together, then every free agent), Start / sit, Last week, Settings (what the numbers assume).
 - **My team**: Roster, Schedule, News, Strategy (should you punt?).
-- **Players**: Best adds, Streams this week, Drop or try a move, Watched / dropped / hot, Compare.
+- **Players**: Best adds, Streams, Drop or try a move, Watched / dropped / hot, Compare.
 - **Trades**: Build a trade, Find trades, Sell high / buy low, Offers and saved.
 - **League**: Standings and playoff race, Team rosters, Categories, Season so far.
 - **AI GM**.

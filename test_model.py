@@ -1,5 +1,6 @@
 """python test_model.py  (synthetic data, no network)"""
 import contextlib
+import copy
 import functools
 import io
 
@@ -2086,6 +2087,16 @@ def test_all():
     assert n["lock"]["at"] and n["lock"]["next"]["tip"] == "2026-10-27T02:00:00Z" and [g["status"] for g in n["games"]] == [2, 1]
     assert "Twin A" not in [x["name"] for x in n["decide"]] and n["days"][-1]["win"] == w["win"] and n["days"][-1]["score"] == w["score"]
     assert on.game_night() == n  # computing This week itself gives the same
+    # Dec 22: your side of each day is Start / sit's lineup for it (the add plan made), not today's roster in its slots
+    for d in n["days"]:
+        x = next((x for x in w["lineups"]["days"] if x["date"] == d["date"]), None)
+        assert d["mine"] is None if x is None else {m["name"] for m in d["mine"] if m["start"]} == set(x["start"])
+    # past midnight the scoreboard feed is still on last night: today's games come from the schedule, with no tip times
+    late, late.live = copy.copy(on), {}
+    late.opps = {"AAA": {late.today: "BBB"}, "BBB": {late.today: "AAA"}}
+    late.sched = {**late.sched, "AAA": {*late.sched.get("AAA", ()), late.today}, "BBB": {*late.sched.get("BBB", ()), late.today}}
+    g = late.game_night(week=w)["games"]
+    assert [x["teams"] for x in g] == [["AAA", "BBB"]] and all(x["tip"] is None and x["status"] == 1 for x in g)
     # Y5: another team's lineup habit (habits()) scales its rest of This week, so the odds, the score and the day table
     # with it; yours never (This week plans it); a league with none is the shipped week (w)
     hb = on._copy({}, on.fa)
