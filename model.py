@@ -5793,7 +5793,7 @@ class League:
         def who(t, d):  # that day's players with a game: starters first (the Games count), then who sits; add = an M20 stream
             ks = [k for k in full[t].get(d, ()) if not (d == d0 and self._locked(k))]
             on = set(lg._lineup(full[t].get(d, [])))
-            return [{"name": name(k), "nba": self.nba.get(k), "start": k in on, **({"add": True} if k in fa else {})}
+            return [{"name": name(k), "nba": self.nba.get(k), "vs": self.opps.get(self.nba.get(k), {}).get(d), "start": k in on, **({"add": True} if k in fa else {})}
                     for k in sorted(ks, key=lambda k: k not in on)]
         for d in dates:
             cut = {t: (ks, st, {k: min(un.get(k, d), d) for k in ks}) for t, (ks, st, un) in sides.items()}
@@ -6505,7 +6505,7 @@ class League:
                                 + ("a drop." if need == 1 else f"{need} drops.")
                                 + (f" No rush either: {said(stuck)} can stay in the IL slot until you're ready, it only blocks "
                                    "adds." if stuck else ""),
-                        "fix": "Drop " + ("one" if need == 1 else str(need)) + ": see Who to drop on Pickups."})
+                        "fix": "Drop " + ("one" if need == 1 else str(need)) + ": see Who to drop on Players."})
         if park:
             out.append({"kind": "park", "players": self.names(park),
                         "text": f"{said(park)} {many(park, 'is', 'are')} out and in an active spot while an IL slot is free.",
@@ -6518,7 +6518,7 @@ class League:
             out.append({"kind": "open", "players": [],
                         "text": f"You have {n - len(park)} players for {self.roster_n} active spots. An open spot holds "
                                 "nothing, so every day it's open costs you games.",
-                        "fix": self._leaning()._fill_fix(punt) or "Add a free agent (Pickups)."})
+                        "fix": self._leaning()._fill_fix(punt) or "Add a free agent (Players)."})
         if self.slot_day == self.today and self.slots and (sl := self.slotted.get(me)):
             plays = lambda k: self.today in self.sched.get(self.nba.get(k), ()) and not self._locked(k)
             on = [k for k, s in sl.items() if s in self.slots]

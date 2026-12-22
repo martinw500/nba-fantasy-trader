@@ -7,6 +7,7 @@ import sys
 import threading
 import time
 import traceback
+import urllib.request
 import uuid
 import webbrowser
 from datetime import datetime
@@ -15,6 +16,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from dotenv import load_dotenv
+from nba_api.stats.static import players as nba_players
 
 import model
 import yahoo
@@ -38,13 +40,44 @@ def remember(**choices):
         gen += 1  # after the write: a rebuild that read the old file is dropped, one reading the new file is fine
 
 
+# each player's NBA id by name, from nba_api's own offline list; a name two players share (Gary Payton) is the active one's
+PHOTO = {model.norm(p["full_name"]): p["id"] for p in sorted(nba_players.get_players(), key=lambda p: (p["is_active"], p["id"]))}
+PHOTO_IDS = set(PHOTO.values())
+
+
+NO_PHOTO = {}  # id: when it last failed, so an offline page isn't held up asking again (an hour)
+
+
+def photo(pid):
+    """A player's headshot from the NBA's site, kept in data/photos so each is fetched once; None when it can't be had."""
+    f = ROOT / "data" / "photos" / f"{int(pid)}.png"
+    if not f.exists():
+        if time.time() - NO_PHOTO.get(pid, 0) < 3600:
+            return None
+        try:
+            with urllib.request.urlopen(f"https://cdn.nba.com/headshots/nba/latest/260x190/{int(pid)}.png", timeout=4) as r:
+                img = r.read()
+            if not img.startswith(b"\x89PNG"):
+                raise OSError("not a picture")
+        except OSError:  # offline, or no photo of him: the page shows his initials
+            NO_PHOTO[pid] = time.time()
+            return None
+        f.parent.mkdir(exist_ok=True)
+        tmp = f.with_suffix(f".{threading.get_ident()}.tmp")  # two pages asking at once
+        tmp.write_bytes(img)
+        tmp.replace(f)
+    return f.read_bytes()
+
+
 def state(l, punt, aim="season"):
     """The league's state, plus the watchlist. aim (M30): "title" adds the title odds to Waivers' suggested moves."""
     st = l.state(punt, aim)
     st["watch"] = model.watching(l, punt)  # Q32: the watchlist (data/watch.json), at the top of Waivers
+    st["ids"] = {p["name"]: PHOTO[k] for p in l.pool(True) if (k := model.norm(p["name"])) in PHOTO}  # the page's headshots
     return st
 
 
+deep_lock, deep_ask = threading.Lock(), None  # the longer-combo search: one runs, the newest waits
 refreshing = threading.Lock()  # Refresh and watch() one at a time
 
 
@@ -67,7 +100,7 @@ def refresh():
         if os.environ.get("YAHOO_LEAGUE_ID"):
             pull()
         gen += 1  # league.json is rewritten: drop a rebuild live() started on the old one
-        lg = load(("injuries", "stats", "live"))  # offline, the old copies stay (the sidebar says so)
+        lg = load(("injuries", "stats", "live"))  # offline, the old copies stay (the menu says so)
         sync_offers(lg)
     record()
 
@@ -260,7 +293,7 @@ def with_news(ifs, healthy=False):
 
 
 def api(path, q, body):
-    global lg, gen
+    global lg, gen, deep_ask
     punt = model.punts(body.get("punt", q.get("punt", [""])[0]))
     aim = model.League._aim(body.get("aim", q.get("aim", [""])[0]) or None)  # M30: Aim for the season or the title
     # Waivers' "Healthy only": injured free agents off waivers for its suggestions and every trade's free moves
@@ -348,10 +381,17 @@ def api(path, q, body):
             remember(matchup=lg.matchup)
             fl = lg.healthy_fa() if fl is not lg else lg  # the copy was made before the new opponent
         keep, wts, fl = body.get("keep") or (), body.get("weights") or None, fl.without(body.get("skip") or ())  # skip: taken off waivers
+        pool = [n for n in body["pool"] if isinstance(n, str)] if isinstance(body.get("pool"), list) else None  # B21: who streams may drop (null: the model's 3); names only (Q37: player objects 500'd)
         fl = fl.no_streams() if body.get("no_streams") else fl  # M20 off: they don't stream their open spot
+        if body.get("deep"):  # 10-30 s of work: one at a time, and only the newest asked for (a changed mind, a reload)
+            deep_ask = mine = object()
+            with deep_lock:
+                if deep_ask is not mine:
+                    return {"paths": [], "stale": True}
+                return fl.this_week(punt=punt, keep=keep, weights=wts, cats=body.get("cats") or (), deep=True, pool=pool, claims=not body.get("ignore_claims"))
         w = fl.this_week(punt=punt, keep=keep, weights=wts, cats=body.get("cats") or (), choose=body.get("choose") or None,  # Healthy only: no injured free agent as a stream (audit #15); keep: never dropped
-                         deep=bool(body.get("deep")), adds=None if body.get("adds") in (None, "") else int(body["adds"]),  # B20: the deep search; how many adds to use
-                         pool=[n for n in body["pool"] if isinstance(n, str)] if isinstance(body.get("pool"), list) else None,  # B21: who streams may drop (null: the model's 3); names only (Q37: player objects 500'd)
+                         adds=None if body.get("adds") in (None, "") else int(body["adds"]),  # B20: the deep search; how many adds to use
+                         pool=pool,
                          claims=not body.get("ignore_claims"))  # Q38: the week as if your pending claims were withdrawn
         keep = w.get("keep", keep) if w.get("picked") else keep  # your pick keeps everyone else, Today's moves too
         return {**w, "night": fl.game_night(punt=punt, keep=keep, weights=wts, week=w)} if w.get("opponent") else w  # Q31: the Today panel
@@ -390,12 +430,12 @@ def api(path, q, body):
 
 
 class Handler(BaseHTTPRequestHandler):
-    def _send(self, code, data, ctype="application/json"):
+    def _send(self, code, data, ctype="application/json", cache=False):
         raw = data if isinstance(data, bytes) else json.dumps(data, ensure_ascii=False).encode()
         self.send_response(code)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(raw)))
-        self.send_header("Cache-Control", "no-cache")  # a restarted app's new page, not the browser's old copy
+        self.send_header("Cache-Control", "max-age=604800" if cache else "no-cache")  # a restarted app's new page, not the browser's old copy
         self.end_headers()
         self.wfile.write(raw)
 
@@ -403,6 +443,9 @@ class Handler(BaseHTTPRequestHandler):
         u = urlparse(self.path)
         if u.path == "/":
             return self._send(200, (ROOT / "web" / "index.html").read_bytes(), "text/html; charset=utf-8")
+        if u.path.startswith("/photo/"):
+            img = photo(pid) if (pid := u.path[7:]).isdigit() and int(pid) in PHOTO_IDS else None
+            return self._send(200, img, "image/png", cache=True) if img else self._send(404, {"error": "No photo"})
         try:
             self._send(200, api(u.path, parse_qs(u.query), body))
         except KeyError as e:
@@ -431,7 +474,7 @@ def live():
     also a minute after each tip-off, so its players lock on time, and every model.LIVE_POLL minutes while a game is on
     (model.next_poll()): load() refetches the live scores then (their own window), and this season's stats and box
     scores once a game goes final; the injury feed stays on its LIVE_MIN clock. Requests already running finish on the
-    old copy; offline, the old copies stay and the sidebar says so. With Yahoo's API on, every YAHOO_MIN minutes a
+    old copy; offline, the old copies stay and the menu says so. With Yahoo's API on, every YAHOO_MIN minutes a
     pull, which rebuilds the league (and Offers) only when something changed (yahoo.snapshot(changed=True)); the page
     sees the new `fetched` within 20 s. Before it, yesterday's lineups once a day (yahoo.lineups(), Y5)."""
     global lg, gen
@@ -474,6 +517,7 @@ if __name__ == "__main__":
     threading.Thread(target=watch, daemon=True).start()
     threading.Thread(target=record, daemon=True).start()  # Q33: the history, backfilled on the first run
     # ponytail: localhost-only, single user; no auth because it never listens on the network
+    ThreadingHTTPServer.request_queue_size = 128  # a page asks for ~30 photos at once; the default 5 refused some while a long search ran
     srv = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
     print(f"Running on http://localhost:{PORT}  ({lg.snap.get('name')}, you = {lg.me})")
     if "--no-browser" not in sys.argv:
