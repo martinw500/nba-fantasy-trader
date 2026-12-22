@@ -1,0 +1,10 @@
+79 team-days; 0 failed []
+0 adds: better on 0% of 79, mean +0.000, when better +0.000, max +0.00, worst 0.0000
+1 adds: better on 0% of 79, mean +0.000, when better +0.000, max +0.00, worst 0.0000
+2 adds: better on 0% of 71, mean +0.000, when better +0.000, max +0.00, worst 0.0000
+3 adds: better on 2% of 47, mean +0.017, when better +0.800, max +0.80, worst 0.0000
+4 adds: better on 6% of 17, mean +0.005, when better +0.088, max +0.09, worst 0.0000
+seconds 7.7 -> 5.0
+(0.7996125605530295, 'yahoo-2026-11-24.json', 'John Ball', 59.4, [('2026-11-25', 'Charles Bassey', 'Wendell Carter Jr.', False), ('2026-11-26', "Ja'Kobe Walter", "De'Andre Hunter", False), ('2026-11-28', 'Wendell Carter Jr.', 'Charles Bassey', True)])
+(0.08845014106377391, 'yahoo-2026-12-21.json', 'Shanghai Sharks', 72.0, [('2026-12-21', 'Zaccharie Risacher', 'Brice Sensabaugh', False), ('2026-12-22', 'Isaiah Joe', 'Kevin Porter Jr.', False), ('2026-12-22', 'Kevin Huerter', 'Dejounte Murray', False), ('2026-12-24', 'Brice Sensabaugh', 'Zaccharie Risacher', True)])
+(0.002891591744969446, 'yahoo-2026-11-23.json', 'fatty zhou', 68.8, [('2026-11-25', 'Derrick Jones Jr.', 'Jalen Suggs', False), ('2026-11-28', 'Jalen Suggs', 'Derrick Jones Jr.', True), ('2026-11-28', 'Tristan da Silva', 'John Collins', False)])

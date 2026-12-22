@@ -478,6 +478,15 @@ def norm(name):
     return " ".join(re.sub(r"\b(jr|sr|ii|iii|iv)\b", "", name).split())
 
 
+class Back(str):
+    """The day one of yours, dropped this week, is back on your roster (S5): a starts()-style first day that also says
+    his first stretch ran from `first` (None: today) through `off`. game_days() is the one place that reads it."""
+    def __new__(cls, day, off, first=None):
+        x = super().__new__(cls, day)
+        x.off, x.first = off, first
+        return x
+
+
 def match(name, keys):
     """The stats key a name means (League.find): the same name once accents and Jr/III are dropped, a unique last name
     ("Jokic", "Gilgeous-Alexander"), or a close spelling. None when nothing fits, or when it could be more than one
@@ -2047,7 +2056,10 @@ class League:
 
     def game_days(self, k, end="9999", start=None):
         """Dates k's NBA team plays from today (or `start`, his return date, or the first day the matchup totals don't
-        cover yet, if later) through `end`. A game today that has tipped off isn't one left to play (M18: _held)."""
+        cover yet, if later) through `end`. A game today that has tipped off isn't one left to play (M18: _held).
+        A Back start (S5): his days before the drop and from the day he's back."""
+        if isinstance(start, Back):
+            return [*self.game_days(k, min(end, start.off), start.first), *self.game_days(k, end, str(start))]
         start = max(start or self.today, self.today, self.matchup.get("from", ""),
                     self.inj.get(k, {}).get("return") or "")
         return [d for d in self.sched.get(self.nba.get(k), ()) if start <= d <= end and not (d == self.today and self._locked(k))]
@@ -4755,6 +4767,28 @@ class League:
         self._dropc[key] = out
         return out
 
+    WAIVE = 3  # days a dropped player sits on waivers: 86 of 87 drops in the league's log, Nov 21 - Dec 21 (S5)
+
+    def _back_risk(self, k):
+        """The chance another team claims him off waivers before you get him back (S5): the league's own claims (A9d #10),
+        6 of 20 waiver players rostered in 40%+ of Yahoo leagues, almost none under 20%; between, half of that."""
+        o = self.meta.get(k, {}).get("owned")
+        return 0.3 if o is None or o >= 40 else 0.15 if o >= 20 else 0.0
+
+    @staticmethod
+    def _return_side(base, moves, start, until):
+        """week_vec()'s (keys, start, until) with moves [(day, add, drop)] on the base's keys, for a plan that may claim
+        back one of yours it dropped (S5): he's one player with two stretches (Back), not two."""
+        keys, start, until, off = list(base[0]), dict(start), dict(until), {d: shift(x, -1) for x, _, d in moves}
+        for x, a, _ in moves:
+            if a in off and a in base[0]:
+                start[a] = Back(x, off[a], base[1].get(a))
+                if until.get(a, "9999") < x:  # his first stretch's end, not a cut after he's back
+                    del until[a]
+            elif a not in keys:
+                keys.append(a)
+        return keys, start, until
+
     DEEP = 1000  # B20: the deep search's beam, plans kept at each number of adds (the oracle's best per count was the
                  # same at 1000 and 2000 on Nov 23)
 
@@ -4777,9 +4811,13 @@ class League:
         with a game, cached: equal to week_vec to 1e-12), and the `width` best on _wscore go on.
         -> {k: [(share, base index, moves, start, until)] best first}: moves sorted (day, add, drop), the roster
         the base's keys plus the adds. pen (B21, _surplus): {drop: his season cost}; each plan is ranked and scored on
-        its share net of what the drops in it cost (/100: share, not win-% points)."""
+        its share net of what the drops in it cost (/100: share, not win-% points).
+        S5 (Martin, Dec 22: drop Kalkbrenner, stream his spot, "pick him back up on the 26 when he clears"): a child may
+        also add one of yours the plan dropped, WAIVE days after, once."""
         pen = pen or {}
-        cost = lambda P: sum(pen.get(m[2], 0) for m in P) / 100
+        # S5: one of yours claimed back costs the season only if another team gets him first
+        back = {d: pen.get(d, 0) * (1 - self._back_risk(d)) for d in drops}
+        cost = lambda P: sum(pen.get(m[2], 0) - back.get(m[1], 0) for m in P) / 100
         width, END, today = width or self.DEEP, self.week_end, self.today
         D0, tom = max(today, self.matchup.get("from", "")), shift(today)
         days, zero, cache = span(D0, END), np.zeros(len(RAW)), {}
@@ -4838,8 +4876,9 @@ class League:
         def apply(st, s, a, d):
             new, vec, to = change(st, s, a, d)
             b, P, keys, start, until, frm, L, _ = st
-            until = {**until, d: shift(s, -1), **({a: to} if to < END else {})}
-            return [b, tuple(sorted((*P, (s, a, d)))), keys | {a}, {**start, a: s}, until, {**frm, a: s}, {**L, **new}, vec]
+            sa = Back(s, until[a], start.get(a)) if a in keys else s  # S5: yours, back
+            until = {k: v for k, v in {**until, d: shift(s, -1), a: to if to < END else None}.items() if v}
+            return [b, tuple(sorted((*P, (s, a, d)))), keys | {a}, {**start, a: sa}, until, {**frm, a: s}, {**L, **new}, vec]
 
         # every free agent's games and line by day (his starts when everyone with a game fits the slots), for children
         # scored many at a time: a day where the roster with him fits the slots adds his line; a crowded one goes
@@ -4905,6 +4944,17 @@ class League:
                         delta[r] += crowd[q]
                     V.append(vec + delta)
                     M += [(days[j], fas[i], d) for i in idx]
+                for x0, _, y in P:  # S5: one of yours the plan dropped, off waivers again
+                    if y not in bases[b][0] or y not in row or any(m[1] == y for m in P):
+                        continue
+                    splits = set()
+                    for x in span(max(lo, shift(x0, self.WAIVE)), to):
+                        sp = (tuple(g for g in G[y] if x <= g <= to), sum(g < x for g in dg))
+                        if x in bases[b][3] or not sp[0] or sp in splits:
+                            continue
+                        splits.add(sp)
+                        V.append(change(st, x, y, d)[1][None])
+                        M.append((x, y, d))
             return (np.concatenate(V) if V else np.zeros((0, len(RAW)))), M
 
         score = lambda V: self._wscore(odds(np.asarray(V)))
@@ -4924,7 +4974,7 @@ class League:
                 V, M = kids(st)
                 if not M:
                     continue
-                sc = score(V) - cost(st[1]) - np.array([pen.get(m[2], 0) for m in M]) / 100
+                sc = score(V) - cost(st[1]) - np.array([pen.get(m[2], 0) - back.get(m[1], 0) for m in M]) / 100
                 for j in np.flatnonzero(sc > thr):
                     key = (st[0], tuple(sorted((*st[1], M[j]))))
                     if key not in got:
@@ -5098,12 +5148,12 @@ class League:
 
             def path(key, **kw):  # a plan as Every path shows it
                 b, mv, st2, un3 = cand[key]
-                ks = bases[b][0] + [x["add"] for x in mv]
+                ks = list(dict.fromkeys(bases[b][0] + [x["add"] for x in mv]))
                 q = odds(self.week_vec(ks, st2, un3))
                 return {"adds": len(mv), "gain": round(100 * (float(self._wscore(q)) - s0), 1),
-                        "share": float(self._wscore(q)) - sum(pen.get(x["drop"], 0) for x in mv) / 100,  # B21: picked net
+                        "share": float(self._wscore(q)) - sum(pen.get(x["drop"], 0) - pen.get(x["add"], 0) * (1 - self._back_risk(x["add"])) for x in mv) / 100,  # B21: picked net
                         "odds": [round(100 * float(x), 1) for x in q],
-                        "moves": [{"day": x["day"], "add": name(x["add"]), "drop": name(x["drop"])} for x in mv],
+                        "moves": [{"day": x["day"], "add": name(x["add"]), "drop": name(x["drop"]), **({"back": True} if x["add"] in bases[b][0] else {})} for x in mv],
                         "win": round(100 * float(match_prob(q, self.cats, WEEK_LOAD)), 1),
                         "score": [round(float(q.sum()), 1), round(len(self.cats) - float(q.sum()), 1)],
                         **({"games": sum(self.starts(ks, st2, un3).values())} if self.sched else {}),
@@ -5115,8 +5165,9 @@ class League:
                 prev, out = float(self._wscore(odds(self.week_vec(kb, sb, ub)))), []
                 for i, x in enumerate(mv):
                     done = mv[:i + 1]
-                    q = self.week_vec(kb + [y["add"] for y in done], {**sb, **{y["add"]: y["day"] for y in done}},
-                                      {**ub, **{y["add"]: y["end"] for y in done if y["end"]}, **{y["drop"]: un3[y["drop"]] for y in done}})
+                    q = self.week_vec(*self._return_side((kb, sb), [(y["day"], y["add"], y["drop"]) for y in done],
+                                      {**sb, **{y["add"]: y["day"] for y in done}},
+                                      {**ub, **{y["drop"]: un3.get(y["drop"], shift(y["day"], -1)) for y in done}, **{y["add"]: y["end"] for y in done if y["end"]}}))
                     s = float(self._wscore(odds(q)))
                     out.append({**x, "gain": 100 * (s - prev)})
                     prev = s
@@ -5154,6 +5205,7 @@ class League:
                             to = min(u.get(d, self.week_end), self.week_end)
                             mv.append({"day": x, "add": a, "drop": d, "end": to if to < self.week_end else None, "order": j})
                             u[d] = shift(x, -1)
+                            u.pop(a, None)  # S5: one of yours back
                             if to < self.week_end:
                                 u[a] = to
                         cand[key] = (b, mv, st2, un3)
@@ -5172,7 +5224,7 @@ class League:
                     _, b0, P0, st2, un3 = dres[n - 1][0]
                     gone0 = {x[2] for x in P0}
                     avail = [x for x in [*drops, *(x[1] for x in P0)] if x not in gone0]
-                    r = self._reserve(bases[b0][0] + [x[1] for x in P0], cands, avail, odds, st2, un3,
+                    r = self._reserve(list(dict.fromkeys(bases[b0][0] + [x[1] for x in P0])), cands, avail, odds, st2, un3,
                                       {x: un3[x] for x in avail if x in un3}, bases[b0][3], pen)
                     ext = next((P for _, b, P, *_ in dres[n] if b == b0 and set(P0) < set(P)), None)  # the best with one more
                     last = cand[best[n]][1][-1]
@@ -5208,7 +5260,8 @@ class League:
                 b = next((i for i, x in enumerate(bs) if (i > 0) == bool(acts) and (not acts or (y := act_name(x[4])) and acts == [
                     f"park {y['name']}" if y.get("parked") else f"activate {y['day']} {y['name']}>{y['for']}"])), None)
                 own, plan_mv = set(bs[b][0]) if b is not None else set(), []
-                if b is not None and len(mv) <= n_left and all(x >= self.today and a in fas for x, a, _ in mv):
+                if b is not None and len(mv) <= n_left and all(x >= self.today and (a in fas or a in drops and any(
+                        d2 == a and x >= shift(x2, self.WAIVE) for x2, _, d2 in mv)) for x, a, _ in mv):
                     st2, u = dict(bs[b][1]), dict(bs[b][2])
                     for j, (x, a, d) in enumerate(mv):
                         if d not in own:
@@ -5216,7 +5269,8 @@ class League:
                             break
                         to = min(u.get(d, self.week_end), self.week_end)
                         plan_mv.append({"day": x, "add": a, "drop": d, "end": to if to < self.week_end else None, "order": j})
-                        own, st2[a], u[d] = own - {d} | {a}, x, shift(x, -1)
+                        st2[a] = Back(x, u.pop(a), bs[b][1].get(a)) if a in bs[b][0] else x  # S5
+                        own, u[d] = own - {d} | {a}, shift(x, -1)
                         if to < self.week_end:
                             u[a] = to
                     if plan_mv:
@@ -5240,11 +5294,18 @@ class League:
             elif mine_k is not None or (deep and n_left):
                 moves, st, un = [], st0, ends
             if moves or news:
-                g = self.starts(bases[pb][0] + [x["add"] for x in moves], st, un)
+                own = set(bases[pb][0])
+                g = self.starts(list(dict.fromkeys(bases[pb][0] + [x["add"] for x in moves])), st, un)
+                for x in moves:  # S5: one of yours back: the starts of each stretch
+                    if x["add"] in own:
+                        a = x["add"]
+                        b4 = self.starts(list(dict.fromkeys(bases[pb][0] + [y["add"] for y in moves])), {**st, a: st[a].first or ""}, {**un, a: st[a].off})[a]
+                        g[a, "back"], g[a] = g[a] - b4, b4
                 kept = [x["add"] for x in moves if x["add"] not in un]
                 plan = {"moves": [{**x, "add": name(x["add"]), "drop": name(x["drop"]), "gain": round(x["gain"], 1),
-                                   **self._claim_note(x["add"], bases[pb][3]),
-                                   **({"games": g[x["add"]], "kept": g[x["drop"]]} if self.sched else {})} for x in moves],
+                                   **({"back": True, "claim": shift(next(y["day"] for y in moves if y["drop"] == x["add"]), self.WAIVE)}
+                                      if x["add"] in own else self._claim_note(x["add"], bases[pb][3])),
+                                   **({"games": g[(x["add"], "back") if x["add"] in own else x["add"]], "kept": g[x["drop"]]} if self.sched else {})} for x in moves],
                         "gain": round(sum(x["gain"] for x in moves), 1), "keep": [name(k) for k in kept],
                         "season": season([x["drop"] for x in moves if x["drop"] in drops], kept),
                         # the last add kept for late news (M17) unless its move beats what that's worth
@@ -5567,7 +5628,10 @@ class League:
         for m in sorted(plan.get("moves", ()), key=lambda m: (m["day"], m.get("order", 0))):
             a, d = self.find(m["add"]), m["drop"] and self.find(m["drop"])
             s = max(m["day"], self._clears(a).get(a, ""))  # B20: a claim (and its drop) goes through the day it clears
-            keys, start[a] = keys + [a], s
+            if a in keys:  # S5: one of yours the plan dropped, claimed back
+                start[a] = Back(s, until.pop(a, shift(s, -1)), start.get(a))
+            else:
+                keys, start[a] = keys + [a], s
             if d:
                 until = self._handoff(until, ends, [d], a, s)
                 if d in ends:  # B20: so a later stream in the spot cut for a player back is cut that day too

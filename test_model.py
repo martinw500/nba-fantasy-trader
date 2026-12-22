@@ -2254,6 +2254,38 @@ def test_all():
                         every([*keys, a], {**st, a: s}, {**un, d: model.shift(s, -1), **({a: to} if to < s_end else {})}, {**frm, a: s}, [*mv, (s, a, d)])
     every(list(s_base[0][0]), dict(s_base[0][1]), dict(s_base[0][2]), {}, [])
     assert all(abs(s_got[k][0][0] - s_best[k]) < 1e-12 for k in (0, 1, 2)) and s_best[2] > s_best[1] > s_best[0]
+    # S5 (Martin, Dec 22: drop one of yours, stream his spot, claim him back once he clears): exact too, against every
+    # plan of up to 3 adds with him back, each player's days on the roster listed and the week added up a day at a time
+    sl.WAIVE, s_all = 1, model.span(sl.today, s_end)
+    s_back, s_best = sl._deep(s_base, s_dr, s_fa, s_odds, 3, width=10 ** 6), {}
+
+    def by_day(on):  # on: {player: the days he's on the roster}
+        return sum(sl.week_vec(ks, {k: d for k in ks}, {k: d for k in ks}) for d in s_all if (ks := [k for k in on if d in on[k]]))
+
+    def every3(on, mv):
+        s_best[len(mv)] = max(s_best.get(len(mv), -9), float(sl._wscore(s_odds(by_day(on)))))
+        if len(mv) == 3:
+            return
+        out, came = {d: s for s, _, d in mv}, {a: s for s, a, _ in mv}
+        for d in [x for x in [*s_dr, *came] if x not in out]:
+            for a in [x for x in [*s_fa, *(y for y in out if y in s_dr)] if x not in came]:
+                lo = max(sl.today, sl._clears(a).get(a, ""), sl._move_day([d]), model.shift(came[d]) if d in came else "", model.shift(out[a]) if a in out else "")
+                for s in model.span(lo, s_end):
+                    if any(g >= s for g in sl.game_days(a, s_end)):
+                        every3({**on, d: {x for x in on[d] if x < s}, a: on.get(a, set()) | {x for x in s_all if x >= s}}, [*mv, (s, a, d)])
+    s_keys, s_st, s_un = s_base[0][:3]
+    every3({k: {x for x in s_all if s_st.get(k, "") <= x <= s_un.get(k, s_end)} for k in s_keys}, [])
+    assert all(abs(s_back[k][0][0] - s_best[k]) < 1e-12 for k in range(4)), (s_back[3][0][0], s_best)
+    s_ret = next(P for _, _, P, *_ in s_back[2] if any(m[1] in s_dr for m in P))  # and a plan with him back, end to end
+    s_key = "; ".join(sorted(f"{d} {sl.p.at[a, 'PLAYER_NAME']}>{sl.p.at[y, 'PLAYER_NAME']}" for d, a, y in s_ret))
+    s_pl = sl.this_week("Them", choose=s_key)
+    s_mv, s_pk = s_pl["plan"]["moves"], next(x for x in s_pl["paths"] if x.get("pick"))
+    assert s_pl["chosen"] and s_mv[1]["back"] and s_mv[1]["add"] == s_mv[0]["drop"] and s_mv[1]["claim"] == model.shift(s_mv[0]["day"], 1)
+    s_v = sl.week_vec(*sl._plan_side(s_pl["plan"]))  # Start / sit's roster is the plan's, him in both stretches and not between
+    assert abs(float(sl._wscore(s_odds(s_v))) - next(x for x, _, P, *_ in s_back[2] if P == s_ret)) < 1e-9 and s_pk["adds"] == 2
+    s_in = {d["date"] for d in s_pl["lineups"]["days"] if s_mv[1]["add"] in d["start"] + d["sit"]}
+    assert not any(s_mv[0]["day"] <= x < s_mv[1]["day"] for x in s_in)
+    del sl.WAIVE
     # one day per split of the games (the earliest): two days giving the add the same games and the drop the same games
     # before it are one week (verifier, Nov 23: the split was read relative to each day, so every open day was a child
     # and the beam held copies of the same week)
