@@ -3384,7 +3384,10 @@ def jumps(cut=4.0):
             x, y = a[k], b[k]
             if abs(y[1] - x[1]) < cut and not (abs(y[2][1] - x[2][1]) > 0.15 and x[3] == y[3] and x[6]):
                 continue
-            if abs(y[2][1] - x[2][1]) > 0.15 and x[3] == y[3] and x[6]:  # (his first game this season starts one)  # RAMP's steps are 0.12 at most: a bigger one with no news
+            # Dec 23: not one who sat since: back from a long absence, he's on a new short one and the ramp restarts
+            # (measured, AUDIT.md: carrying the long one on isn't better); such a change is tagged "sat" below
+            sat = y[9] - x[9] > y[6] - x[6]
+            if abs(y[2][1] - x[2][1]) > 0.15 and x[3] == y[3] and x[6] and not sat:  # (his first game this season starts one)  # RAMP's steps are 0.12 at most: a bigger one with no news
                 # of his skipped part of it (Harris); news (hurt, a new date) moves him to another row, rightly
                 why = ["RAMP SKIP"]
                 rows.append((f1.stem[-10:], f"{k[0]} ({k[1][5:]})", round(x[1], 1), round(y[1], 1), x[2], y[2], why))

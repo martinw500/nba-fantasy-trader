@@ -1368,6 +1368,10 @@ def test_all():
     # games Monday and Wednesday, in This week's totals (week_vec) but not his games count; Twin A played them all; no
     # box scores, no ramp
     assert wl._ramp == {("twin c", "2026-10-26"): 0.96, ("twin c", "2026-10-28"): 0.98} and no._ramp == {}
+    low = copy.copy(wl)  # Dec 23: a fringe line ramps the same (a 15-minute cutoff made his game jump when he crossed it)
+    low.p_week = wl.p_week.assign(MIN=8.0)
+    low.__dict__.pop("_ramp", None)
+    assert low._ramp == wl._ramp
     pc = wl.p_week.at["twin c", "PTS"] * sum(wl._plays("twin c", d) * wl._ramp.get(("twin c", d), 1) for d in week[:4])
     assert np.isclose(wl.week_vec(["twin c"])[model.RAW.index("PTS")], pc) and wl.starts(["twin c"])["twin c"] == 4
     # Dec 14 (Tobias Harris, 15 min in his first game back): one already back picks up his ramp where he is. Twin C
@@ -2167,6 +2171,23 @@ def test_all():
     assert lined({"Player 198": "Util"}, 1, **tue)._so_far()["Me"]["PTS"] == 100  # he didn't play: nobody fills in
     assert lined({"Player 198": "Util"}, 2, **tue)._so_far()["Me"]["PTS"] == 130  # an empty slot: the best bench player who played
     assert lined({}, 1, **tue)._so_far()["Me"]["PTS"] == 100  # B14: no starter set at all, the lineup wasn't set: nothing counts
+    # Dec 23 (Martin: "im not sitting podz??"): today's Start / sit is the lineup set on Yahoo, each in the slot he's in,
+    # until a change gains SIT_MIN; what's changed is then measured against it
+    assert model.lineup(["PG", "G", "Util"], [{"PG"}, {"PG"}, {"PG", "SG"}], {2: 0, 0: 2}) == {2: 0, 0: 2, 1: 1}
+    assert model.lineup(["PG", "Util"], [{"PG", "SG"}, {"C"}], {1: 0}) == {0: 0, 1: 1}  # he moves only to fit another in
+    ys, floor = lined(benched), model.SIT_MIN
+    ys.slots, ys._lineups, ys.live, ys.tipped = ["Util"] * 10, {}, {}, set()
+    mine_y = [n for n in benched if ys.find(n) in ys._days(mine, ys.today).get(ys.today, [])]
+    try:
+        model.SIT_MIN = 1.0
+        d9 = ys.start_sit("Them")["days"][0]
+        assert d9["yahoo"] and mine_y and set(mine_y) <= set(d9["start"]) and not d9["out"]
+        assert [n for _, n in d9["slots"] if n in mine_y] == [ys.p.at[k, "PLAYER_NAME"] for k in ys.slotted["Me"] if ys.p.at[k, "PLAYER_NAME"] in mine_y]
+        model.SIT_MIN = 1e-6
+        d9 = ys.start_sit("Them")["days"][0]
+        assert d9["in"] and set(d9["in"]).isdisjoint(mine_y) and set(d9["out"]) <= set(mine_y)
+    finally:
+        model.SIT_MIN = floor
     stale = lined(benched, **tue, pulled="2026-10-25T10:00:00-07:00")
     assert stale.slot_day == "2026-10-25" and stale._so_far()["Me"]["PTS"] == 130
     # not tipped off yet: as before; past its tip-off but not yet marked under way: locked, nothing to bank yet

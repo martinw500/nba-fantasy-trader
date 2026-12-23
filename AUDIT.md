@@ -679,3 +679,10 @@ Same day, a bug: `claimed()` put a no-drop claim for an Out player (Morant) on t
 **Bug fixed:** `cat_probs()` gave NaN for FG% / FT% when a side had a rounding error below zero shots left (-1e-13: Play for with everyone sat), and the lineup search could take NaN as its best. Shots left are now at least 0 (test_model).
 
 **Regression:** calibration line for line the same; `backtest.py stream` keeps its order (planner +0.843 ±0.028 categories vs none, 69.7% won; target 66.6, games 60.4). Nov 23 had the planner at 71.0%; not isolated which of the changes since moved it.
+
+## Dec 23: Start / sit ignored the lineup set on Yahoo (fixed)
+
+**Martin:** "im not sitting podz?? ... everyone is in the wrong order". The pull was right (Podziemski PG; Black, Collins and Barlow benched). Start / sit started from per-game value, took any gain over 0.0001 points (Collins in for Podziemski, shown as 0.0%), and gave out the slots from scratch. Now today starts from the Yahoo lineup, a change needs 0.3 points (the floor B24 measured on Dec 21, left open then; used for today only), and players keep their Yahoo slots. On the Dec 23 pull: all 10 slots and the bench equal Yahoo's, no change suggested, every other number in `model.py week` the same. `test_model.py` ok.
+
+**Found on the way (guard, 5 RAMP SKIP on the Dec 23 pull, the same on the old code):** `_ramp` only covered 15+ minute lines, so Joshua Jefferson, Mogbo and Pierre jumped up to 28% when their line crossed 15. Box scores 2022-23 to 2025-26: players at 5-15 minutes come back short too (first game back 0.67-0.98 of normal after 1-20 missed), and `RAMP` on them cuts the squared error 1.2-1.5% (95% 1.0 to 1.8, 8,214 games, better in 4 of 4 seasons). Cutoff dropped; `backtest.py` calibration still on the diagonal.
+Not changed: a player back from a long absence who plays, sits one and returns restarts on the short ramp (Cormac Ryan, Jalen Wilson: 0.72 to 0.96). Keeping the lower of the two ramps: error about -0.5% (95% -1.9 to +1.0, 1,876 games), 2.6% worse after 21+ missed. `backtest.py jumps` now tags that change "sat" instead of RAMP SKIP; one with no missed game is still flagged.

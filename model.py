@@ -210,6 +210,7 @@ PCT_NOISE = 1.5                                    # FG%/FT% variance vs coin-fl
 # On an average week (One Win's season numbers) it measured no better (1 of 4 seasons) and stays off there. A loading
 # per category, or one on FG%, gained nothing (python backtest.py corr)
 WEEK_LOAD = 0.5
+SIT_MIN = 0.003  # today's Start / sit leaves your Yahoo lineup alone for less than this share of the week (AUDIT.md Dec 21: changes under 0.3 points add nothing)
 GH = (lambda x, w: (x, w / w.sum()))(*np.polynomial.hermite_e.hermegauss(5))  # N(0, 1) nodes, weights (3 give the same)
 WEAK = 0.35                                        # a "weak spot" / punt hint: winning a category under 35% of
                                                    # weeks (about the bottom 10% of team-categories once odds are calibrated)
@@ -301,7 +302,7 @@ LISTED_LATE = {"doubtful": 0.55, "questionable": 0.08}
 # ...and his first games back run short (minutes restrictions, conditioning): PTS+REB+AST vs his last 10 before it, for
 # 15+ minute players, by team games missed (2022-23 to 2025-26 box scores, 9,000 returns, every season within 3%:
 # `python backtest.py returns`): (most games missed, his 1st, 2nd, ... game back; 1 after). Out since before the
-# season counts as the longest
+# season counts as the longest. Fitted on 15+ minute players, used for all (Dec 23: AUDIT.md)
 RAMP = ((2, (0.96, 0.98)), (5, (0.91, 0.94, 0.97, 0.98)), (10, (0.86, 0.90, 0.96)), (20, (0.78, 0.89, 0.89, 0.98)),
         (float("inf"), (0.71, 0.72, 0.73, 0.82) + (0.94,) * 6))
 # The NBA opponent (D1, Nov 24): each game this week counts his line x what the other team allowed per game so far ÷ the
@@ -1438,15 +1439,17 @@ def cat_probs(A, B, cats, A0=None, B0=None, ties=False):
     return (np.stack(out, -1), np.stack(tie, -1)) if ties else np.stack(out, -1)
 
 
-def lineup(slots, pos):
+def lineup(slots, pos, held=None):
     """{slot index: player index} for the day's starters, given the starting slots (["PG", "G", "Util", ...]) and each
     player's positions (sets, best player first; an empty set, position unknown, fits anywhere). Each player starts if
     the ones kept so far can still be fitted around him (an augmenting path moves them between slots), which gives the
-    best lineup: the sets of players that fit together form a matroid, so greedy by value is optimal."""
-    held = {}
+    best lineup: the sets of players that fit together form a matroid, so greedy by value is optimal. held: who's in a
+    slot already ({slot index: player index}): they start, and move only when someone else can't be fitted otherwise."""
+    seed = held or {}
+    held = dict(seed)
 
     def place(j, seen):
-        for i, s in enumerate(slots):
+        for i, s in sorted(enumerate(slots), key=lambda x: x[0] in held) if seed else enumerate(slots):  # an open one first
             if i not in seen and (not pos[j] or pos[j] & SLOT_POS.get(s, {s})):
                 seen.add(i)
                 if i not in held or place(held[i], seen):
@@ -1457,7 +1460,8 @@ def lineup(slots, pos):
     for j in range(len(pos)):
         if len(held) == len(slots):
             break
-        place(j, set())
+        if j not in seed.values():
+            place(j, set())
     return held
 
 
@@ -2264,7 +2268,8 @@ class League:
     def _ramp(self):
         """{(player, date): his line's share that game} this week for one back from missing games (B11): RAMP for his
         j-th game left, by his team's games he'll have missed (box scores since his last one, plus the ones left before
-        his first game here; none this season and injured: the longest). 15+ minute lines, as measured.
+        his first game here; none this season and injured: the longest). Every line: a 15-minute cutoff made a fringe
+        player's game jump up to 28% when his line crossed it (Dec 23, backtest.py jumps), and under 15 they run short too.
         One already back picks up where he is (Dec 14: Harris, back Dec 13 after the season's first 25 games, read as
         fully ramped from his 2nd game). ponytail: his j-th game left is taken as his j-th back, though one late back
         (RETURN_LATE) is earlier in his ramp"""
@@ -2277,7 +2282,7 @@ class League:
         seen = self.logs.groupby("key").GAME_DATE.apply(lambda x: {d.date().isoformat() for d in x})
         hurt = set(self.inj) | {k for ks in self.il.values() for k in ks}
         out = {}
-        for k in self.p_week.index[self.p_week.MIN >= 15]:
+        for k in self.p_week.index:
             if not (days := self.game_days(k, self.week_end)) or (k not in last and k not in hurt):
                 continue
             t, done = self.nba.get(k), 0
@@ -2322,6 +2327,17 @@ class League:
         if key not in self._lineups:
             self._lineups[key] = [ks[j] for j in sorted(lineup(self.slots, [self._pos(k) for k in ks]).values())]
         return self._lineups[key]
+
+    def _seat(self, team, on):
+        """[[starting slot, player or None], ...] in Yahoo's order for a day's starters: whoever is in a starting slot on
+        the snapshot keeps it, the rest go in around them (Dec 23, Martin: "everyone is in the wrong order")."""
+        at = {}
+        for k, s in self.slotted.get(team, {}).items():
+            i = next((i for i, x in enumerate(self.slots) if x == s and i not in at), None)
+            if i is not None and k in on and (not self._pos(k) or self._pos(k) & SLOT_POS.get(s, {s})):
+                at[i] = on.index(k)
+        at = lineup(self.slots, [self._pos(k) for k in on], at) if self.slots else {}
+        return [[s, on[at[i]] if i in at else None] for i, s in enumerate(self.slots)]
 
     def _days(self, keys, end, start=None, until=None, by=None):
         """{date: players with a game that day, best first (per-game value, or the Series `by`: the planner's build)},
@@ -5531,6 +5547,8 @@ class League:
         Today's starters in games that have tipped off (_held, M18) are set (lock: (date, player)): they hold their
         slots, count only the part of the game left here (their stats so far are in the score; _left(), Dec 6), no change moves them and nobody fills in
         for them.
+        Today, once its Yahoo lineup is in (slot_day), starts from that lineup (yahoo: {today: its starters with a game},
+        empty slots filled best first), and a change has to gain SIT_MIN (Dec 23: it sat Podziemski for Collins for 0.0).
         ponytail: a fill-in is counted whenever a starter sits, though one ruled out after the bench's game tipped off
         can't be replaced; one change at a time finds a local best, not every lineup's."""
         if self.mode == "points" or not self.sched:
@@ -5587,22 +5605,28 @@ class League:
             return memo[key]
         new = lambda d, j, k: [x for x in day[d] if x == k or (x != j and x in plan[d])]  # plan[d] after a change
         base = {d: self._lineup(ks) for d, ks in day.items()}
-        plan = dict(base)
+        plan, yahoo, t = dict(base), {}, self.today
+        if not span and self.slot_day == t and t in day and (sl := self.slotted.get(self.me)):
+            yahoo = {t: [k for k in day[t] if (t, k) in lock or sl.get(k, "BN") not in BENCH]}
+            on = set(self._lineup(yahoo[t] + [k for k in day[t] if k not in yahoo[t]]))
+            plan[t] = [k for k in day[t] if k in on]
         v0 = sum((dv(d, on) for d, on in base.items()), zero)
-        v, now = v0, float(goal(odds(v0)))
+        v = sum((dv(d, on) for d, on in plan.items()), zero) if yahoo else v0
+        now = float(goal(odds(v)))
         while True:
             moves = [(d, j, None) for d, on in plan.items() for j in on if (d, j) not in lock] if bench else []
             moves += [(d, j, k) for d, ks in day.items() for k in ks if k not in plan[d]
                       for j in [None, *plan[d]] if (d, j) not in lock and fits([x for x in plan[d] if x != j] + [k])]
             D = np.array([dv(d, new(d, j, k)) - dv(d, plan[d]) for d, j, k in moves]).reshape(-1, len(RAW))
             g = goal(odds(v + D)) if moves else np.zeros(0)
-            if not moves or g.max() <= now + 1e-6:
+            least = np.array([SIT_MIN if d in yahoo else 1e-6 for d, _, _ in moves])
+            if not moves or not (ok := g > now + least).any():
                 break
-            d, j, k = moves[i := int(g.argmax())]
+            d, j, k = moves[i := int(np.where(ok, g, -np.inf).argmax())]
             plan[d] = new(d, j, k)
             v, now = v + D[i], float(g[i])
         return {"opp": opp, "day": day, "base": base, "plan": plan, "one": one, "dv": dv, "bump": bump, "rate": rate, "fits": fits,
-                "odds": odds, "goal": goal, "v0": v0, "v": v, "now": now, "moves": moves, "g": g, "lock": lock}
+                "odds": odds, "goal": goal, "v0": v0, "v": v, "now": now, "moves": moves, "g": g, "lock": lock, "yahoo": yahoo}
 
     def _plan_side(self, plan, punt=()):
         """Your rest of the week as week_vec()'s (keys, start, until) after a this_week() plan's moves (names), in day
@@ -5717,11 +5741,11 @@ class League:
     def start_sit(self, opp=None, punt=(), cats=(), weights=None, side=None):
         """This week's lineups (Q18): each day left with a game for you, who starts for the most category wins vs opp
         (_week_plan; cats: playing for those categories only) and who sits. in / out = who starts or sits only on this
-        plan, against starting the best per-game values; bench = sits with a slot open he fits; why = the category odds
+        plan, against starting the best per-game values (yahoo: against the lineup set on Yahoo, today); bench = sits with a slot open he fits; why = the category odds
         that day's changes move; slots = [slot, starter]; options = each player with a game, the chance he plays (plays,
         %), what he gets from teammates out that day (lift: MIN, PTS, out: who, back when, term), and what changing his call does (flip:
         points of the goal, with = who he'd swap with), locked: his game today has tipped off (M18: he keeps his slot,
-        his stats are in the score so far). gain: win-% points over per-game value's lineups;
+        his stats are in the score so far). gain: win-% points over those lineups;
         cats: {category: [odds on per-game value's lineups, on these]} that move; goal / goal_gain: the categories
         played for and theirs. benched: [{name, why}] for each one sitting that day: no slot left (and which are open),
         or sat on purpose with one open. None with no opponent or schedule."""
@@ -5730,9 +5754,11 @@ class League:
         if not (r := self._week_plan(opp, punt, cats=cats, side=side)):
             return None
         odds, dv, fits, plan, base = r["odds"], r["dv"], r["fits"], r["plan"], r["base"]
+        v0 = r["v0"] + sum(dv(d, on) - dv(d, base[d]) for d, on in r["yahoo"].items())
+        base = {**base, **r["yahoo"]}  # today is measured against the lineup you've set
         name = lambda k: self.p.at[k, "PLAYER_NAME"]
         names = lambda ks: [name(k) for k in ks]
-        p, p0 = odds(r["v"]), odds(r["v0"])
+        p, p0 = odds(r["v"]), odds(v0)
         def lift(d, k):  # what he gets that day from teammates out (minutes, or shots without them): half a minute or point
             x = [(j, m) for a, b, j, m in r["bump"][k] if a <= d < b]
             t = sum((m for _, m in x), np.zeros(len(RAW) + 1))[[0, 1 + RAW.index("PTS")]]
@@ -5748,10 +5774,10 @@ class League:
             on, was = plan[d], base[d]
             sit = [k for k in ks if k not in on]
             why = 100 * (p - odds(r["v"] - dv(d, on) + dv(d, was)))
-            held = lineup(self.slots, [self._pos(k) for k in on]) if self.slots else {}
+            seats = self._seat(self.me, on)
             # why each one is on the bench that day (Q30: "Sit" next to a drop alert read like "dropped"; Nov 16, Suggs
             # sat only because 10 players had a game and the one open slot was a C)
-            free = [sl for i, sl in enumerate(self.slots) if i not in held]
+            free = [sl for sl, k in seats if not k]
             full = (f"no slot left: the open one{'s are' if len(free) > 1 else ' is a'} {' and '.join(free)}" if free
                     else f"all {len(self.slots) or self.lineup} slots are full")
             days.append({"date": d, "start": names(on), "sit": names(sit), "in": names(k for k in on if k not in was),
@@ -5761,7 +5787,7 @@ class League:
                          "why": {c: round(float(x), 1) for c, x in zip(self.cats, why) if abs(x) >= 0.5},
                          # every starting slot in Yahoo's order, None where nobody starts (Nov 2: no SF with George
                          # and Black resting)
-                         "slots": [[sl, name(on[held[i]]) if i in held else None] for i, sl in enumerate(self.slots)],
+                         "slots": [[sl, k and name(k)] for sl, k in seats], **({"yahoo": True} if d in r["yahoo"] else {}),
                          "options": [{"name": name(k), "start": k in on, "plays": round(100 * self._plays(k, d, r["rate"])),
                                       **({"locked": True} if (d, k) in r["lock"] else {}),
                                       **lift(d, k), **({"flip": round(100 * (flip[d, k][0] - r["now"]), 1),
@@ -5840,8 +5866,7 @@ class League:
         plays = lambda k: k in self.played_today or k not in self.sat_today and (self.inj.get(k, {}).get("return") or "") <= d0
         ks = [k for k in self._playing(self.rosters[opp]) if d0 in self.sched.get(self.nba.get(k), ())]
         on[opp] = self._counted(opp, [k for k in ks if plays(k)], d0)
-        at = lineup(self.slots, [self._pos(k) for k in on[opp]]) if self.slots else {}
-        slot = {on[opp][j]: self.slots[i] for i, j in sorted(at.items())}
+        slot = {k: sl for sl, k in self._seat(opp, on[opp]) if k}
         out["them"] = [row(k, slot.get(k, "Start")) for k in sorted(on[opp], key=lambda k: list(slot).index(k) if k in slot else 99)] \
             + [row(k, "BN") for k in sorted(set(ks) - set(on[opp]), key=self._value.get, reverse=True)]
         if any(g["status"] > 1 for g in games):  # tonight's lines so far against the night the model expected
