@@ -3274,7 +3274,8 @@ def _roster_audit(L, label):
     if len(lg.il[me]) > L.il_n:
         bad.append(f"{len(lg.il[me])} parked for {L.il_n} IL slots")
     kinds, stuck = {p["kind"] for p in rc["problems"]}, L._stuck()
-    if "open" in kinds and (stuck and not L._parkable(len(stuck)) or "drop" in kinds):
+    full = len(L._playing(L.rosters[me])) + len(stuck) >= L.roster_n  # Dec 27: with two open spots one is still open after him
+    if "open" in kinds and (stuck and full and not L._parkable(len(stuck)) or "drop" in kinds):
         bad.append(f"an open spot with {L.names(stuck)} stuck in an IL slot or a drop needed")
     return [f"{label}: {b}" for b in bad]
 
@@ -3337,10 +3338,14 @@ def _jump_day(p):
     for k in L.p_week.index[L.p_week.MIN >= 10]:
         base = float(L.p_week.at[k, "MIN"])
         mates = tuple(sorted((j, news(j)) for j in team.get(L.nba.get(k), ()) if j != k and float(L.p_week.at[j, "MIN"]) >= 20))
-        for d in L.game_days(k, L.week_end):  # each game this week, so the same game is compared from pull to pull
+        # Dec 27 (LeBron, Shamet: due back Dec 25, pulled at 11 PM with that game tipped and both still out): games since
+        # his return date that are gone. Missing one drops his chance for the next (1 - RETURN_LATE^j starts over), rightly
+        due, days = (L.inj.get(k) or {}).get("return"), L.game_days(k, L.week_end)
+        late = sum(due <= d <= L.today and d not in days for d in L.sched.get(L.nba.get(k), ())) if due else 0
+        for d in days:  # each game this week, so the same game is compared from pull to pull
             ramp, plays = L._ramp.get((k, d), 1.0), L._plays(k, d)
             out[k, d] = (d, base * ramp * plays, (round(base, 1), round(ramp, 2), round(plays, 2)), news(k), L.nba.get(k),
-                         mates, int(gp.get(k, 0)), L.today, L.week_end, int(tg.get(L.nba.get(k), 0)))
+                         mates, int(gp.get(k, 0)), L.today, L.week_end, int(tg.get(L.nba.get(k), 0)), late)
     # G2 (Dec 14): the season's numbers on the same pull. Each player in the market's top 300 or on a roster: his season
     # value (value(), the cards' and trades' per-game z), his market price (League.market) and what can move them: his
     # news, team, teammates' news, games, owner (on waivers the pickup line counts), the pickup line's window, his ESPN
@@ -3395,7 +3400,7 @@ def jumps(cut=4.0):
             why = [w for w, c in (("his news", x[3] != y[3]), ("team", x[4] != y[4]), ("teammates' news", x[5] != y[5]),
                                   ("new week", x[8] != y[8]), ("played", y[6] > x[6]),
                                   # Dec 15: his team played and he sat (no news: a coach's DNP): no longer fresh (M27)
-                                  ("sat", y[9] - x[9] > y[6] - x[6])) if c]
+                                  ("sat", y[9] - x[9] > y[6] - x[6]), ("missed his return game", y[10] > x[10])) if c]
             rows.append((f1.stem[-10:], f"{k[0]} ({k[1][5:]})", round(x[1], 1), round(y[1], 1), x[2], y[2], why))
     print(f"{len(files)} pulls, {len(rows)} changes of {cut}+ min in the same game")
     by = {}

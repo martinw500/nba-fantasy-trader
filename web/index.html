@@ -492,9 +492,24 @@ b.mu-c { color: var(--warn-ink); }
 .counts > .on, .pk-pool.on { background: var(--accent-soft); }
 .counts > .on dd { color: var(--accent-ink); font-weight: 600; }
 #counts > .panel-b { border-top: 1px solid var(--line-soft); border-bottom: 0 !important; }
-/* Start / sit: long boost and change cells wrap, so the last column fits at 1280 px (it was cut off) */
-#start-sit td.small { white-space: normal; }
-#start-sit td.small { min-width: 160px; }
+/* Start / sit: the reasons wrap, so every row's button stays on screen */
+#start-sit td.small, #start-sit td .small { white-space: normal; }
+.sit .btn { min-width: 62px; justify-content: center; }
+.sit tr.bn .pc .rowbtn { color: var(--muted); }
+.sit .pname .small { font-weight: 400; }
+.so .tag { margin-left: 6px; color: var(--pos-ink); }
+.so .g { font-variant-numeric: tabular-nums; }
+.so .g .chg { display: inline-block; margin-right: 8px; font-size: 16px; font-weight: 600; color: inherit; white-space: nowrap; }
+.so .mu-day .g .chg .pos { color: var(--pos-ink); font-weight: 650; }
+.so .mu-day .g .chg .neg { color: var(--neg-ink); font-weight: 650; }
+.eff-ph { display: none; }
+@media (max-width: 760px) {  /* a phone: the reason goes under the name, so the button is always on screen */
+  .sit .eff { display: none; }
+  .sit .eff-ph { display: block; }
+  .sit th, .sit td { padding-inline: 8px; }
+  #start-sit .so { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .so .mu-day:last-child:nth-child(odd) { grid-column: 1 / -1; }
+}
 @media (max-width: 760px) {
   .mu-score .side-by { margin-left: 0; }
   .mu-bar { width: 56px; }  /* Dec 14: the totals are hidden on a phone, so the bars get room back */
@@ -1155,9 +1170,10 @@ function quickHealth(name, tag, small) {
   return `<span class="seg health" role="group" aria-label="Will ${esc(name)} play?">${b("", `As reported${tag ? ` <span class="muted">(${tag})</span>` : ""}`, "What the injury report says: no what-if on his health")}${b("healthy", "Plays", "Count him as cleared: healthy from today, every number rebuilt on it")}${b("sit", "Sits next game", "Count him out of his next game only")}${small ? "" : b("out", "Out for season", "Count him out for the rest of the season: his teammates get his minutes")}</span>${small ? ""
     : `<label class="field health-until${h === "until" ? " on" : ""}" title="Count him out until this date: his teammates get his minutes until then">Out until <input class="input" type="date" data-act="what-until" data-name="${esc(name)}" min="${S.state.matchup_days?.[0] || ""}" value="${h === "until" ? w.until : ""}"></label>`}`;
 }
-// Dec 14: a planned add in your lineups (the add plan's, not on your roster yet) says so, with the day he comes in
-const planTag = (w, n) => { const m = (w.plan?.moves || []).find(x => x.add === n);
-  return m && !S.state.roster.some(p => p.name === n) ? `<span class="tag plan" title="Not on your roster yet: the add plan adds him ${m.day === w.today ? "today" : esc(dayName(m.day))}, and these lineups count it as made. Make the move on Yahoo">+ add ${m.day === w.today ? "today" : esc(WD[wday(m.day)])}</span>` : ""; };
+// Dec 27: your lineups hold your players only, never a suggested add. The one exception is a claim you've already put in
+// on Yahoo, from the day it clears: it says so
+const claimedTag = (w, n) => { const c = (w.claims || []).find(x => x.add === n);
+  return c && !S.state.roster.some(p => p.name === n) ? `<span class="tag plan" title="Not on your roster yet: you put in a claim for him on Yahoo, and he counts from the day it clears">your claim, ${esc(WD[wday(c.clears)])}</span>` : ""; };
 // a roster row's compact Plays / Out (Day by day's lineups, My team's roster): the same health what-if as the card's
 // Will he play?, one click on, the pressed one clicked again off
 function rowHealth(name) {
@@ -1724,12 +1740,11 @@ function daysPanel(w) {
 }
 // a day's players for both sides (Martin, Nov 28): starters, then who sits; an expected add (M20) tagged
 const luRow = (n, { slot, sub, right = "", tags = "", off } = {}) => `<li${off ? ` class="sits"` : ""}>${slot != null ? `<span class="sl">${esc(slot)}</span>` : ""}${face(n)}<div class="lu-n"><div>${nameBtn(n)}${tags}</div><small>${sub}</small></div>${right}</li>`;
-function dayLineups(d, w) {  // yours with your combo's adds and drops made by that day (d.mine: Start / sit's lineup), in slot order
-  const M = d.mine, combo = M && (w.plan?.moves || []).some(m => m.day <= d.date);
-  const side = (ps, who, note = "") => `<div class="lu"><h3>${who}<span>${plural(ps.filter(p => p.start).length, "start")}${note}</span></h3>${ps.length ? `<ul>${ps.map(p => luRow(p.name, { slot: p.slot, off: !p.start, sub: `${esc(p.nba || "")}${p.vs ? ` · plays ${esc(p.vs)}` : ""}${p.start ? "" : " · sits"}`,
+function dayLineups(d, w) {  // yours as Start / sit sets it (d.mine), in slot order
+  const side = (ps, who) => `<div class="lu"><h3>${who}<span>${plural(ps.filter(p => p.start).length, "start")}</span></h3>${ps.length ? `<ul>${ps.map(p => luRow(p.name, { slot: p.slot, off: !p.start, sub: `${esc(p.nba || "")}${p.vs ? ` · plays ${esc(p.vs)}` : ""}${p.start ? "" : " · sits"}`,
     right: p.plays == null ? "" : `<div class="lu-l ${p.plays < 70 ? "neg" : "muted"}">${p.plays}% to play</div>`,
-    tags: (p.add ? `<span class="tag" title="Not on their roster: a free agent the model expects them to stream into their open spot. Turn it off in Settings">expected add</span>` : "") + (who === "You" ? planTag(w, p.name) + rowHealth(p.name) : "") })).join("")}</ul>` : `<p class="small muted">Nobody with a game left.</p>`}</div>`;
-  return `<div class="lus">${side(M || d.players[0], "You", combo ? ", with your combo made" : "")}${side(d.players[1], esc(w.opponent))}</div>`;
+    tags: (p.add ? `<span class="tag" title="Not on their roster: a free agent the model expects them to stream into their open spot. Turn it off in Settings">expected add</span>` : "") + (who === "You" ? claimedTag(w, p.name) + rowHealth(p.name) : "") })).join("")}</ul>` : `<p class="small muted">Nobody with a game left.</p>`}</div>`;
+  return `<div class="lus">${side(d.mine || d.players[0], "You")}${side(d.players[1], esc(w.opponent))}</div>`;
 }
 // today: both lineups in slot order with live lines, then tonight's totals against what was expected
 function todayLineups(w, N) {
@@ -1739,9 +1754,9 @@ function todayLineups(w, N) {
     : `<span><b>${l.PTS}</b> pts <b>${l.REB}</b> reb <b>${l.AST}</b> ast</span><small>${[`${l.FGM}/${l.FGA} FG`, l.FTA && `${l.FTM}/${l.FTA} FT`, ...[["FG3M", "3pm"], ["STL", "stl"], ["BLK", "blk"], ["TOV", "to"]].filter(([k]) => l[k]).map(([k, n]) => `${l[k]} ${n}`)].filter(Boolean).join(" · ")}</small>`;
   const st = r => r.line || r.locked ? gs.find(g => g.tip === r.tip && g.teams.includes(r.nba))?.status === 3 ? "final" : `<b class="live">live</b>`   : esc(r.at || "today");
   const side = (rows, who) => `<div class="lu"><h3>${who}<span>${plural(rows.filter(r => r.slot !== "BN").length, "player")} tonight</span></h3>${!rows.length ? `<p class="small muted">Nobody plays today.</p>` : `<ul>${rows.map(r => luRow(r.name, { slot: r.slot, off: r.slot === "BN", sub: r.vs ? `${esc(r.vs)} · ${st(r)}` : "no game",
-      tags: (r.status ? `<span class="tag ${["O", "INJ", "SUSP"].includes(r.status) ? "out" : ""}">${esc(r.status)}</span>` : "") + (who === "You" ? planTag(w, r.name) + (r.locked ? "" : rowHealth(r.name)) : ""),
+      tags: (r.status ? `<span class="tag ${["O", "INJ", "SUSP"].includes(r.status) ? "out" : ""}">${esc(r.status)}</span>` : "") + (who === "You" ? claimedTag(w, r.name) + (r.locked ? "" : rowHealth(r.name)) : ""),
       right: `<div class="lu-l">${r.line ? line(r.line) : r.locked ? `<span class="muted">–</span>` : `<span class="${r.plays < 70 ? "neg" : "muted"}">${r.plays}% to play</span>`}</div>` })).join("")}
-      ${who === "You" && empty.length ? `<li class="sits"><span class="sl">Empty</span><span class="small">${and(empty)}: nobody else of yours with a game fits</span></li>` : ""}</ul>`}</div>`;
+      ${who === "You" && empty.length ? `<li class="sits"><span class="sl">Empty</span><span class="small">${and(empty)}: ${N.sat?.length ? `starting ${and(N.sat.map(esc))} would hurt your odds` : "nobody else of yours with a game fits"}</span></li>` : ""}</ul>`}</div>`;
   const night = N.night && `<div class="tw lu-t"><table><thead><tr><th>${tip("Tonight", "Your starters' and theirs in games that have tipped off, live from nba.com, against every starter tonight at his chance to play: so far / expected")}</th>
     ${Object.keys(N.night).map(c => `<th class="n ${punted(c) ? "punted-col" : ""}">${lab(c)}</th>`).join("")}</tr></thead><tbody>
     ${[["you", "You"], ["them", w.opponent]].map(([k, n]) => `<tr><td class="pname">${esc(n)}</td>${Object.entries(N.night).map(([c, d]) => { const [a, b] = d[k], f = v => v == null ? "—" : c.endsWith("%") ? v.toFixed(1) : Math.round(v);
@@ -1837,14 +1852,15 @@ function doNow(w) {
     if (first && N.you.length) add(3, tipAt, `${N.lock.tip ? `First tip at ${esc(N.lock.at)}` : `${plural(N.games.length, "NBA game")} today`}: set your lineup on Yahoo and make today's moves before ${N.lock.tip ? "then" : "the first tip"}.`, lineup);
     if (ch && (ch.start.length || ch.sit.length)) add(3, tipAt, `Your Yahoo lineup (as pulled ${clockOf(ch.pulled)}) ${and([ch.start.length && `benches <b>${and(ch.start.map(esc))}</b>: start ${ch.start.length > 1 ? "them" : "him"}`, ch.sit.length && `starts <b>${and(ch.sit.map(esc))}</b>: bench ${ch.sit.length > 1 ? "them" : "him"}`].filter(Boolean))}.`, lineup);
     N.decide.forEach(d => add(3, d.at ? `Before ${esc(d.at)}` : "Today", `Check <b>${esc(d.name)}</b>: ${esc(d.as)}, ${d.plays}% to play. Heard he's in or out? ${quickHealth(d.name, "", 1)}`, lineup));
-    if (toCome && N.empty.length && A?.left && !N.moves.length) add(3, tipAt, `${N.empty.length > 1 ? "Starting slots are" : "A starting slot is"} empty tonight (${and(N.empty.map(esc))}): nobody of yours fits, so a stream could fill it.`, go("Streams", "pickups/streams"));
+    if (toCome && N.empty.length && A?.left && !N.moves.length) add(3, tipAt, `${N.empty.length > 1 ? "Starting slots are" : "A starting slot is"} empty tonight (${and(N.empty.map(esc))}): ${N.sat?.length ? `starting ${and(N.sat.map(esc))} would hurt your odds` : "nobody of yours fits"}, so a stream could fill it.`, go("Streams", "pickups/streams"));
   }
-  if (toCome && A?.left !== 0) (N?.moves || []).forEach(m => add(3, tipAt, `Today's add: <b>${nameBtn(m.add)}</b> ${into(m, nameBtn)}.`, go("See combo", "matchup/add-plan")));
+  if (toCome && A?.left !== 0) (N?.moves || []).forEach(m => add(3, tipAt, `Today's add: <b>${nameBtn(m.add)}</b> ${into(m, nameBtn)}: ${gives(m.cats)}.`, go("See combo", "matchup/add-plan")));
   // Dec 14 (Martin): roster problems live here only (the banner over Matchup and Season is gone), with Who to drop's pick;
   // listed before the plan's adds: a stuck IL slot blocks them
   const drop = needDrop(), d = drop ? drops() : null, pk = d?.picks?.overall, row = d?.rows.find(r => r.name === pk);
   const best = pk ? ` Best: drop <b>${nameBtn(pk)}</b>${thenCut(row.then, row.tomorrow)}.` : "";
-  (st.check?.problems || []).forEach(p => add(3, "Now", `${esc(p.text)}${p.kind === "drop" ? best : p.kind === "il" && drop ? "" : ` <span class="muted">${esc(p.fix)}</span>`}`,
+  const filled = toCome && A?.left !== 0 && N?.moves.some(m => !m.drop);  // today's add above already fills the open spot
+  (st.check?.problems || []).filter(p => !(p.kind === "open" && filled)).forEach(p => add(3, "Now", `${esc(p.text)}${p.kind === "drop" ? best : p.kind === "il" && drop ? "" : ` <span class="muted">${esc(p.fix)}</span>`}`,
     p.kind === "drop" ? `<button class="btn" data-act="drops-go">Who to drop</button>` : p.kind === "open" ? go("See plan", "matchup/add-plan") : p.kind === "lineup" ? lineup : p.kind === "data" ? go("AI GM", "gm") : go("My team", "team/roster")));
   const B = w.add_by;
   if (B && (!A || A.left)) add(B.day <= today ? 3 : 2, B.day < today ? "Now" : B.day === today ? "Today" : esc(dayName(B.day)), `Make your adds by then: once ${esc(B.player)} plays, his tag drops and Yahoo blocks adds until he's moved.`, go("See plan", "matchup/add-plan"));
@@ -1872,58 +1888,64 @@ function assumed(w) {
   const P = w.parks || [], pk = P.length ? `This counts <b>${and(P.map(esc))}</b> in ${P.length > 1 ? "IL slots: they're out and slots are" : "an IL slot: he's out and a slot is"} free. Move ${P.length > 1 ? "them" : "him"} there on Yahoo first, then the adds with no drop (Streams) go in ${P.length > 1 ? "their spots" : "his spot"}.` : "";
   return a || pk || hs.length ? `<div class="panel-b small" style="border-bottom:1px solid var(--line-soft)">${[a, pk, ...hs].filter(Boolean).join(" ")}</div>` : "";
 }
-// start/sit (Q18): who starts each day left for the most category wins this week (or for the categories picked), every
-// sit, start and swap tested on the matchup odds; the picked day lists the lineup in slot order and what changing each call does
-// (Dec 14, Martin: fold it: the day table stays, the slot table opens on a day pick or Show, kept in this browser)
+// Start / sit (Dec 27, Martin: "should actually have options to choose what to do to win"): a day's lineups side by side
+// with this week's odds on each (/api/lineup, model.try_lineup()), and one tap starts or benches anyone and scores it again.
+// S.sit = {w, date, key: the option picked ("custom": on, your own starters), data}; nothing is saved or sent to Yahoo
+function askSit(w, date, more = {}) {
+  const was = S.sit?.date === date ? S.sit : {}, T = S.sit = { date, key: was.key, on: was.on, use: was.use, data: was.data, q: was.q, ...more.set, w };
+  // who could be added for that day: the combo's own move first, then the best streams
+  const adds = w.adds?.left === 0 ? [] : [...new Map([...(w.plan?.moves || []).filter(m => m.day === date && !m.back), ...(w.streams || [])].map(m => [m.add || m.name, m.drop || null]).reverse()).entries()].reverse().slice(0, 12);
+  T.q = Promise.resolve(was.q).then(async () => {  // one at a time, so quick taps each count
+    if (S.sit !== T && !more.tap) return;
+    const cur = S.sit.date === date ? S.sit : T;
+    let r;
+    try { r = await api("/api/lineup", { ...weekBody(), date, key: cur.key || null, on: cur.on || null, tap: more.tap || null, adds, use: cur.use || null }); } catch (e) { r = { error: e.message }; }
+    if (S.sit.date !== date) return;
+    // your own lineup stops fitting when the roster changes under it: back to the best one
+    if (r.error && cur.on && !more.tap) { cur.on = null; cur.key = null; return askSit(cur.w, date); }
+    cur.error = r.error; if (!r.error) { cur.data = r; cur.key = r.pick?.key; cur.on = r.pick?.key === "custom" ? r.pick.start : null; cur.use = r.pick?.add || null; }
+    if (inRoom("week")) render();
+  });
+}
 function lineupPanel(w) {
-  const W = S.week, X = w.lineups, goal = S.focus.only ? focusCats() : [];
+  const W = S.week, X = w.lineups;
   if (!X) return "";
-  const head = `<div class="panel-h"><div><h2>${tip("Start / sit", "Every sit, start and swap is tested against this week's odds: a close category counts, a safe, lost or punted one doesn't, and a FG%, FT% or TO lead can be worth sitting someone for even with a spot open. Play for (tap a category on Overview) steers it.")}</h2><p>Who to start each day left, for the most category wins this week.</p></div></div>`;
+  const head = `<div class="panel-h"><div><h2>${tip("Start / sit", "Every lineup is scored on this week's real odds: a close category counts, one that's safe or lost doesn't, so an empty slot can beat a bad shooter when FG% is close. Later days count as Start / sit has them. Nothing here is sent to Yahoo.")}</h2><p>Pick a lineup, or start and bench anyone to see your odds move.</p></div></div>`;
   if (!X.days.length) return `<div class="panel" id="start-sit">${head}<div class="empty"><b>No games left</b>None of your active players has a game left this week.</div></div>`;
-  const odds = v => chance(v / 100), moves = cs => Object.entries(cs).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]));
-  const moved = Object.entries(X.cats).map(([c, [a, b]]) => `<span style="white-space:nowrap">${lab(c)} <span class="muted">${odds(a)} →</span> <span class="${tone(b - a)}">${odds(b)}</span></span>`).join(", ");
-  const changed = X.days.some(x => x.in.length || x.out.length), gl = and(goal.map(lab));
-  const set = X.days.some(x => x.yahoo) ? "today's Yahoo lineup and your best per-game values after" : "starting your best per-game values";
-  const sum = W.streamBusy ? `<span class="muted">Testing lineups for ${gl || "every category"}…</span>`
-    : X.goal ? `Playing for ${gl} only: ${X.goal_gain > 0 ? `<span class="pos">${delta(X.goal_gain, "win%")}</span> on ${goal.length > 1 ? "their average odds" : "its odds"}` : "nothing you can change helps it"}.
-        ${changed ? `Against ${set} that's <span class="${tone(X.gain)}">${delta(X.gain, "win%")}</span> ${wkGain()} overall${moved ? `: ${moved}` : ""}.` : ""}`
-    : changed ? `Against ${set}: <span class="${tone(X.gain)}">${delta(X.gain, "win%")}</span> ${wkGain()}${moved ? `. Odds: ${moved}` : ""}.`
-    : `Same as ${set}: no sit, start or swap is worth making against ${esc(w.opponent)}.`;
-  const change = x => { const swap = x.out.filter(n => !x.bench.includes(n));
-    return cap([x.in.length && `start <b>${and(x.in.map(esc))}</b>${swap.length ? ` over ${and(swap.map(esc))}` : ""}`,
-      x.bench.length && `sit <b>${and(x.bench.map(esc))}</b> with a spot open`].filter(Boolean).join("; ") || `<span class="muted">—</span>`); };
-  const why = x => moves(x.why).slice(0, 4).map(([c, v]) => `${lab(c)} <span class="${tone(v)}">${sign1(v)}%</span>`).join(", ") || `<span class="muted">—</span>`;
-  const other = x => !(x.date === w.today && w.night?.you?.length);  // Q31: today's lineup is in Day by day's Today
-  if (!X.days.some(x => x.date === W.day)) W.day = (X.days.find(x => (x.in.length || x.out.length) && other(x)) || X.days.find(other) || X.days[0]).date;
-  const day = d => d === w.today ? "Today" : esc(dayName(d));
-  const rows = X.days.map(x => `<tr class="pick${x.date === W.day ? " sel" : ""}" data-act="sit-day" data-date="${x.date}"><td><button class="rowbtn" data-act="sit-day" data-date="${x.date}" aria-pressed="${x.date === W.day}" title="Show this day's lineup and every option">${day(x.date)}</button></td>
-    <td class="names">${x.sit.length ? (x.benched || x.sit.map(n => ({ name: n }))).map(b => `${esc(b.name)}${b.why && !/slots are full/.test(b.why) ? ` <span class="muted">(${esc(b.why)})</span>` : ""}`).join("<br>") : `<span class="muted">Everyone starts</span>`}</td><td class="names">${change(x)}</td><td class="names">${why(x)}</td></tr>`).join("");
-  return `<div class="panel" id="start-sit">${head}
-    <div class="tw"${W.streamBusy ? ` style="opacity:.5"` : ""}><table><thead><tr><th>Day</th><th title="On your bench that day, still on your roster: his game doesn't count">Benched</th><th title="What to change: today from your Yahoo lineup (only for 0.3 points or more), later days from starting your best per-game values">Change</th>
-      <th title="Your odds in each category from that day's changes">Moves</th></tr></thead><tbody>${rows}</tbody></table></div>
-    <div class="panel-b"><p class="small" style="margin:0">${sum}</p>${planned(w)}</div>
-    ${!isOpen("sit-shut") ? sitDay(X.days.find(x => x.date === W.day), w, goal) : ""}<div class="panel-b small muted fold-foot">${!isOpen("sit-shut") ? "" : `${day(W.day)}'s lineup in Yahoo's slot order, with what flipping each call does to your odds. Pick a day above to see it.`} ${foldBtn("sit-shut", "Hide lineup", `Show ${day(W.day)}'s lineup`)}</div></div>`;
+  if (!X.days.some(x => x.date === W.day)) W.day = X.days[0].date;
+  if (!W.streamBusy && (S.sit?.w !== w || S.sit.date !== W.day)) askSit(w, W.day);
+  const D = S.sit?.date === W.day ? S.sit.data : null, err = S.sit?.error, day = d => d === w.today ? "Today" : esc(dayName(d));
+  const strip = X.days.length < 2 ? "" : `<div class="mu-days" role="group" aria-label="Day">${X.days.map(x => `<button class="mu-day" data-act="sit-day" data-date="${x.date}" aria-pressed="${x.date === W.day}"><span class="d">${day(x.date)}</span><span class="w">${x.start.length} start${x.sit.length ? `, ${x.sit.length} sit` : ""}</span></button>`).join("")}</div>`;
+  const wrap = x => `<div class="panel" id="start-sit">${head}${strip}${x}</div>`;
+  if (!D?.pick) return wrap(`<div class="panel-b small muted">${err ? `Couldn't score the lineups: ${esc(err)}. <button class="btn" data-act="sit-retry">Try again</button>` : "Scoring your lineups…"}</div>`);
+  const P = D.pick, opts = P.key === "custom" ? [...D.options, P] : D.options;
+  // what the options are compared on: the one or two categories still in play, else the chance to win (the score when that's settled)
+  const live = Object.keys(w.cats).filter(c => !punted(c) && opts.some(o => o.cats[c] > 3 && o.cats[c] < 97)), few = live.length && live.length < 3;
+  const flat = Math.max(...opts.map(o => o.win)) - Math.min(...opts.map(o => o.win)) < 0.15;
+  const vs = o => Object.keys(o.cats).map(c => [c, o.cats[c] - opts[0].cats[c]]).filter(([c, v]) => !punted(c) && Math.abs(v) >= 0.5).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])).slice(0, 2);
+  const big = o => few ? live.map(c => `${lab(c)} ${chance(o.cats[c] / 100)}`).join(" · ") : flat && o !== opts[0] ? vs(o).map(([c, v]) => `<span class="chg">${lab(c)} <span class="${tone(v)}">${sign1(v)}%</span></span>`).join("") || `<span class="chg">About the same</span>` : flat ? `${o.score[0].toFixed(1)}–${o.score[1].toFixed(1)}` : chance(o.win / 100);
+  const NAME = { yours: "Your Yahoo lineup", best: "Best lineup", full: "Fill every slot", custom: "Your pick" };
+  const sub = o => o.add && o.key !== "custom" ? `${o.drop ? `drops ${esc(o.drop)}` : "open spot"}, uses 1 add` : o.sit.length ? `sits ${o.sit.length > 2 ? plural(o.sit.length, "player") : and(o.sit.map(n => esc(n.split(" ").slice(1).join(" ") || n)))}` : "everyone starts";
+  const cards = `<div class="mu-days so" role="group" aria-label="Lineups">${opts.map(o => `<button class="mu-day" data-act="sit-pick" data-key="${esc(o.key)}" aria-pressed="${o.key === P.key}"><span class="d">${NAME[o.key] || `Add ${esc(o.add)}`}${o.top && opts.length > 1 ? `<span class="tag safe">best</span>` : ""}</span><span class="g">${big(o)}</span><span class="w">${!few && flat && o === opts[0] ? "expected score, " : ""}${sub(o)}</span></button>`).join("")}</div>`;
+  const ch = P.change, now = W.day === w.today;
+  const inn = (ch?.start || []).filter(n => n !== P.add), up = P.start.includes(P.add);
+  const steps = [P.add && `${P.drop ? `drop ${esc(P.drop)}, ` : ""}add ${up ? "and start " : ""}${esc(P.add)}`, inn.length && `start ${and(inn.map(esc))}`, ch?.sit.length && `bench ${and(ch.sit.map(esc))}`].filter(Boolean);
+  const todo = steps.length && (ch || P.add) ? `To do on Yahoo: ${and(steps)}.` : ch ? "This is your Yahoo lineup: nothing to change." : now ? "Today's Yahoo lineup isn't in yet: start these players." : `Set this on Yahoo for ${day(W.day)}.`;
+  const why = few ? `Only ${and(live.map(lab))} ${live.length > 1 ? "are" : "is"} still in play. ` : "", win = few ? `You win the week ${chance(P.win / 100)} of the time with this lineup.` : "";
+  return wrap(`${cards}<div class="panel-b" aria-live="polite"><p style="margin:0"><b>${todo}</b></p><p class="small muted" style="margin:4px 0 0">${why}${win}${P.out ? ` ${esc(P.out)} made room.` : ""}${err ? ` <span class="neg">${esc(err)}.</span>` : ""}</p></div>${sitRows(w, X, D, live)}`);
 }
-// Nov 23 (Martin: "why tf does start/sit show joan beringer when i dont even have him"): the lineups run on the add
-// plan's roster (this_week()'s lineups on _plan_side, Nov 17), so say whose adds they count as made
-function planned(w) {
-  const m = w.plan?.moves || [];
-  if (!m.length) return "";
-  return `<p class="small muted" style="margin:6px 0 0">These lineups count the ${plural(m.length, "add")} in your combo as made (Streams). Make ${m.length > 1 ? "them" : "it"} on Yahoo, or pick another plan there, and these follow.</p>`;
-}
-// a picked day: the lineup in Yahoo's slot order, then who sits, each with what changing his call does to the odds
-function sitDay(x, w, goal) {
-  const by = Object.fromEntries(x.options.map(o => [o.name, o]));
-  const rows = [...(x.slots.length ? x.slots : x.start.map(n => ["Start", n])), ...x.sit.map(n => ["BN", n])];
-  const alt = o => o.locked ? `<span class="muted">Locked: his game has started, his stats are in the score</span>` : o.flip == null ? `<span class="muted">No open slot fits him</span>`
-    : `<span class="val ${tone(o.flip)}">${delta(o.flip, "win%")}</span> <span class="muted small">${o.start ? `sit him${o.with ? `, start ${esc(o.with)}` : ""}` : `start him${o.with ? ` over ${esc(o.with)}` : ""}`}</span>`;
-  const unit = goal.length ? `your ${and(goal.map(lab))} odds` : oneWin() ? "your chance to win this week" : "your share of this week's categories";
-  const boost = l => !l ? `<span class="muted">—</span>` : `<span title="${sign1(l.MIN)} min, ${sign1(l.PTS)} pts this game">${Math.abs(l.MIN) < 0.5 ? `${sign1(l.PTS)} pts` : `${sign1(l.MIN)} min`}</span> <span class="muted">while ${and(l.out.map(o => `<span title="Back ${mdy(o.return)}, in ${plural(o.days, "day")}">${esc(o.name)}</span>`))} ${l.out.length > 1 ? "are" : "is"} out (${and([...new Set(l.out.map(o => TERM[o.term]))])})</span>`;
-  return `<div class="panel-b small" style="border-top:1px solid var(--line-soft)"><b>${x.date === w.today ? "Today" : esc(dayName(x.date))}</b>: ${plural(x.start.length + x.sit.length, "player")} with a game, ${x.start.length} start${(e => e.length ? `, ${e.join(", ")} empty` : "")(x.slots.filter(([, n]) => !n).map(([sl]) => esc(sl)))}. ${!x.yahoo ? "Whoever starts on Yahoo now keeps his slot." : x.in.length || x.out.length ? `Change on Yahoo: ${and([x.in.length && `start <b>${and(x.in.map(esc))}</b>`, x.out.length && `sit <b>${and(x.out.map(esc))}</b>`].filter(Boolean))}.` : "This is your Yahoo lineup, nothing to change."}</div>
-    <div class="tw"><table><thead><tr><th>Slot</th><th>Player</th><th class="n" title="Chance he plays this game: how often he suits up, cut by an injury tag if he sat his team's last game. His line counts this share of a game">Plays</th>
-      <th title="Change in ${unit} if you flip his call, with the best swap for it">If you change it${goal.length ? ` <span class="muted">(${and(goal.map(lab))} odds)</span>` : ""}</th><th title="Teammates out that day whose minutes and shots he takes: counted in his line for the games before they're back">Boost</th></tr></thead><tbody>
-    ${rows.map(([s, n]) => !n ? `<tr><td class="muted">${esc(s)}</td><td colspan="4" class="muted">Empty: ${x.bench.length ? "left open, see who's benched below" : "nobody with a game this day can play it"}</td></tr>` : `<tr><td class="muted">${esc(s)}</td><td class="pname"><span class="pc" style="display:inline-flex;vertical-align:middle">${face(n, "sm")}${nameBtn(n)}</span>${planTag(w, n)}${x.bench.includes(n) ? `<span class="tag out" title="A starting spot fits him, but his game costs your odds more than it adds">spot open</span>` : ""}</td>
-      ${by[n].locked ? `<td class="n muted">—</td>` : `<td class="n ${by[n].plays < 70 ? "neg" : by[n].plays < 85 ? "" : "muted"}">${by[n].plays}%</td>`}<td>${alt(by[n])}</td><td class="small">${boost(by[n].lift)}</td></tr>`).join("")}</tbody></table></div>`;
+// the lineup on screen in Yahoo's slot order, each with what flipping his call does and the button that does it
+function sitRows(w, X, D, live) {
+  const P = D.pick, by = Object.fromEntries(P.players.map(p => [p.name, p])), lift = Object.fromEntries((X.days.find(x => x.date === D.date)?.options || []).map(o => [o.name, o.lift]));
+  const rows = [...(P.slots.length ? P.slots : P.start.map(n => ["Start", n])), ...P.sit.map(n => ["BN", n])];
+  const boost = l => !l || Math.abs(l.MIN) < 1 ? "" : `<div class="small muted">${sign1(l.MIN)} min with ${and(l.out.map(o => esc(o.name)))} out</div>`;
+  const does = t => { const cs = Object.entries(t.cats).filter(([c, v]) => Math.abs(v) >= 0.5 && (live.length > 2 || live.includes(c))).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])).slice(0, 2);
+    return `${cs.map(([c, v]) => `<span style="white-space:nowrap">${lab(c)} <span class="${tone(v)}">${sign1(v)}%</span></span>`).join(", ") || `<span class="muted">no real change</span>`}${t.with ? ` <span class="muted">for ${esc(t.with)}</span>` : ""}`; };
+  return `<div class="tw"><table class="sit"><thead><tr><th>Slot</th><th>Player</th><th class="n" title="Chance he plays this game: how often he suits up, cut by an injury tag">Plays</th><th class="eff" title="What your odds do if you flip his call">If you switch him</th><th></th></tr></thead><tbody>${rows.map(([s, n]) => {
+    const p = by[n], eff = !p ? "" : p.tap ? does(p.tap) : `<span class="muted">${p.locked ? "his game has started" : "no slot fits him"}</span>`;
+    return !n ? `<tr><td class="muted">${esc(s)}</td><td colspan="4" class="muted">Empty</td></tr>` : `<tr${p.start ? "" : ` class="bn"`}><td class="muted">${esc(s)}</td><td class="pname"><span class="pc" style="display:inline-flex;vertical-align:middle">${face(n, "sm")}${nameBtn(n)}</span>${p.add ? `<span class="tag plan" title="Not on your roster: this option adds him">add</span>` : claimedTag(w, n)}${boost(lift[n])}<div class="small eff-ph">${p.start ? "Bench him" : "Start him"}: ${eff}</div></td>
+      <td class="n ${p.locked ? "muted" : p.plays < 70 ? "neg" : p.plays < 85 ? "" : "muted"}">${p.locked ? "Locked" : `${p.plays}%`}</td><td class="small eff">${eff}</td>
+      <td class="n">${p.tap ? `<button class="btn" data-act="sit-tap" data-name="${esc(n)}" aria-label="${p.start ? "Bench" : "Start"} ${esc(n)}">${p.start ? "Bench" : "Start"}</button>` : ""}</td></tr>`; }).join("")}</tbody></table></div>`;
 }
 // every path this week (Nov 13): no move, the best found with 1, 2, ... adds, then the next best other plans (Q39e: its own
 // panel on Pickups' streams side, unfolded)
@@ -3359,7 +3381,10 @@ document.addEventListener("click", async e => {
   if (act === "tn-clear") { store.set("tnPick", {}); S.week.streamBusy = true; render(); return loadWeek(); }
   if (act === "tn-retry") { S.tonight = { names: [], pick: {} }; return render(); }
   if (act === "week-retry") { S.week = {}; return render(); }
-  if (act === "sit-day") { S.week.day = t.dataset.date; store.set("open.sit-shut", false); return render(); }  // Dec 14: picking a day opens its folded lineup
+  if (act === "sit-day") { S.week.day = t.dataset.date; return render(); }
+  if (act === "sit-pick") { if (t.dataset.key !== "custom") askSit(S.sit.w, S.sit.date, { set: { key: t.dataset.key, on: null } }); return; }
+  if (act === "sit-tap") { if (!S.sit.on) S.sit.on = S.sit.data.pick.start; return askSit(S.sit.w, S.sit.date, { tap: t.dataset.name }); }
+  if (act === "sit-retry") { S.sit = null; return render(); }
   if (act === "streams-toggle") { store.set("weekNoStream", !store.get("weekNoStream", false)); store.set("weekPick", ""); return loadWeek(); }  // M20 on / off
   if (act === "fold") { store.set("open." + t.dataset.key, !isOpen(t.dataset.key)); return render(); }
   if (act === "recap-toggle") { S.recapOpen = t.getAttribute("aria-expanded") !== "true"; store.set("recapOpen", S.recapOpen); return render(); }

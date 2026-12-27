@@ -1432,7 +1432,7 @@ def test_all():
     lw = sl.this_week("Them", weights={"PTS": 2})
     assert lw["weights"] == {"PTS": 2.0} and "weights" not in wk and (lw["win"], lw["score"], lw["cats"]) == (wk["win"], wk["score"], wk["cats"])
     lp = sl._leaning({"PTS": 2})
-    assert sl.start_sit("Them", weights={"PTS": 2}, side=lp._plan_side(lw["plan"])) == lw["lineups"] and sl.this_week("Them") == wk
+    assert sl.start_sit("Them", weights={"PTS": 2}) == lw["lineups"] and sl.this_week("Them") == wk
     for bad in ({"XYZ": 2}, {"PTS": 6}, {"PTS": -1}, {"PTS": "a"}):
         try:
             sl._leaning(bad)
@@ -1559,8 +1559,8 @@ def test_all():
     assert all(d["in"] == ["Player 150"] and len(d["out"]) == 1 for d in ss["days"]) and ss["gain"] > 0
     assert ss["cats"]["BLK"][1] > ss["cats"]["BLK"][0] and all(d["why"]["BLK"] > 0 for d in ss["days"])
     assert [d["in"] for d in sl.start_sit("Them", punt=["BLK"])["days"]] == [d["in"] for d in ss["days"]]
-    tw = sl.this_week("Them")  # This week's lineups are Start / sit's on the plan's roster
-    assert tw["lineups"] == sl.start_sit("Them", side=sl._plan_side(tw["plan"])) and sl.start_sit() is None  # no opponent saved
+    tw = sl.this_week("Them")  # This week's lineups are Start / sit's
+    assert tw["lineups"] == sl.start_sit("Them") and sl.start_sit() is None  # no opponent saved
     # every starting slot comes back in Yahoo's order, None where nobody with a game fits (Nov 2: no SF while George
     # and Black rested)
     old = {k: dict(m) for k, m in sl.meta.items()}
@@ -2091,7 +2091,7 @@ def test_all():
     assert n["lock"]["at"] and n["lock"]["next"]["tip"] == "2026-10-27T02:00:00Z" and [g["status"] for g in n["games"]] == [2, 1]
     assert "Twin A" not in [x["name"] for x in n["decide"]] and n["days"][-1]["win"] == w["win"] and n["days"][-1]["score"] == w["score"]
     assert on.game_night() == n  # computing This week itself gives the same
-    # Dec 22: your side of each day is Start / sit's lineup for it (the add plan made), not today's roster in its slots
+    # Dec 22: your side of each day is Start / sit's lineup for it
     for d in n["days"]:
         x = next((x for x in w["lineups"]["days"] if x["date"] == d["date"]), None)
         assert d["mine"] is None if x is None else {m["name"] for m in d["mine"] if m["start"]} == set(x["start"])
@@ -2170,6 +2170,7 @@ def test_all():
     assert s9._held(mine) == ["twin a"] and s9._so_far()["Me"]["PTS"] == 130 == s_tue._so_far()["Me"]["PTS"]
     assert lined({"Player 198": "Util"}, 1, **tue)._so_far()["Me"]["PTS"] == 100  # he didn't play: nobody fills in
     assert lined({"Player 198": "Util"}, 2, **tue)._so_far()["Me"]["PTS"] == 130  # an empty slot: the best bench player who played
+    assert lined({"Player 198": "Util"}, 2, **tue, pulled="2026-10-26T23:59:00-07:00")._so_far()["Me"]["PTS"] == 100  # still benched after his tip: left empty on purpose
     assert lined({}, 1, **tue)._so_far()["Me"]["PTS"] == 100  # B14: no starter set at all, the lineup wasn't set: nothing counts
     # Dec 23 (Martin: "im not sitting podz??"): today's Start / sit is the lineup set on Yahoo, each in the slot he's in,
     # until a change gains SIT_MIN; what's changed is then measured against it
@@ -2186,8 +2187,44 @@ def test_all():
         model.SIT_MIN = 1e-6
         d9 = ys.start_sit("Them")["days"][0]
         assert d9["in"] and set(d9["in"]).isdisjoint(mine_y) and set(d9["out"]) <= set(mine_y)
+        # Dec 27 (Martin: "shouldnt i be only focused on fg rn"): an empty slot is filled when that helps, left empty when
+        # it doesn't, and the roster check says the same
+        model.SIT_MIN = 1.0
+        few = dict(list(benched.items())[:1])
+        es = lined(few)
+        es.slots, es._lineups, es.live, es.tipped = ["Util"] * 10, {}, {}, set()
+        assert es.start_sit("Them")["days"][0]["in"] and "lineup" in [p["kind"] for p in es.roster_check()["problems"]]
+        es._wscore = lambda p: -p.mean(-1)  # every start hurts
+        d9 = es.start_sit("Them")["days"][0]
+        assert not d9["in"] and not d9["out"] and d9["bench"] and "lineup" not in [p["kind"] for p in es.roster_check()["problems"]]
+        assert all(o["with"] is None for o in d9["options"] if o["name"] in d9["bench"])  # a slot is open: nobody to swap out
+        assert any(o.get("cats") for o in d9["options"] if not o["start"]) and not any("cats" in o for o in d9["options"] if o["start"])
     finally:
         model.SIT_MIN = floor
+    # Dec 27: Start / sit's picker. Its best option is Start / sit's own lineup; a tap flips one call and is scored as that
+    # tap said it would be, tapping back undoes it; a full lineup makes room; what doesn't fit or has tipped is refused
+    tl = ys.try_lineup(opp="Them")
+    ss0 = ys.start_sit("Them")["days"][0]
+    assert tl["pick"]["start"] == ss0["start"] and tl["options"][0]["key"] == "yours" and sum(o["key"] == tl["pick"]["key"] for o in tl["options"]) == 1
+    pl = next(p for p in tl["pick"]["players"] if p["start"] and p.get("tap"))
+    t1 = ys.try_lineup(opp="Them", on=tl["pick"]["start"], tap=pl["name"])["pick"]
+    assert pl["name"] in t1["sit"] and t1["change"]["sit"] and all(
+        abs(t1["cats"][c] - tl["pick"]["cats"][c] - pl["tap"]["cats"].get(c, 0)) < 0.5 for c in ys.cats)
+    assert set(ys.try_lineup(opp="Them", on=t1["start"], tap=pl["name"])["pick"]["start"]) == set(tl["pick"]["start"])
+    if bn := next((p for p in tl["pick"]["players"] if not p["start"] and p.get("tap", {}).get("with")), None):
+        t2 = ys.try_lineup(opp="Them", on=tl["pick"]["start"], tap=bn["name"])["pick"]
+        assert t2["out"] == bn["tap"]["with"] and bn["name"] in t2["start"] and len(t2["start"]) == len(tl["pick"]["start"])
+    for bad in (dict(tap="Player 199"), dict(tap="nobody at all"), dict(on=[ys.p.at[k, "PLAYER_NAME"] for k in ys._days(mine, ys.today)[ys.today]])):
+        try:
+            ys.try_lineup(opp="Them", **bad)
+            assert len(ys._days(mine, ys.today)[ys.today]) <= 10 and "on" in bad, bad
+        except KeyError:
+            pass
+    ad = [(ys.p.at[k, "PLAYER_NAME"], ys.p.at[ys.find(tl["pick"]["sit"][0]), "PLAYER_NAME"]) for k in ys.fa[:12]] if tl["pick"]["sit"] else []
+    ta = ys.try_lineup(opp="Them", adds=ad)
+    for o in ta["options"]:
+        if o["key"].startswith("add:"):
+            assert o["add"] in o["start"] + o["sit"] and o["drop"] not in o["start"] + o["sit"] and ys.try_lineup(opp="Them", adds=ad, key=o["key"])["pick"]["key"] == o["key"]
     stale = lined(benched, **tue, pulled="2026-10-25T10:00:00-07:00")
     assert stale.slot_day == "2026-10-25" and stale._so_far()["Me"]["PTS"] == 130
     # not tipped off yet: as before; past its tip-off but not yet marked under way: locked, nothing to bank yet
@@ -2228,15 +2265,16 @@ def test_all():
     row = next(p for p in ch["paths"] if p.get("pick"))
     assert ch["chosen"] and row["key"] == alt["key"] and row["win"] == alt["win"] and abs(ch["plan"]["gain"] - alt["gain"]) <= 0.05 * alt["adds"] + 0.01
     assert [(m["day"], m["add"], m["drop"]) for m in ch["plan"]["moves"]] == [(m["day"], m["add"], m["drop"]) for m in alt["moves"]]
-    # Start / sit runs on the plan's roster (Nov 17: Saturday's lineup had Huerter, not the plan's Gafford): each add
-    # from his day, each drop until the day before, and that roster reads the picked path's odds exactly
+    # the plan's roster (each add from his day, each drop until the day before) reads the picked path's odds exactly;
+    # Start / sit never runs on it (Dec 27, Martin: "why does it keep telling me to sit jaxson hayes when i dont have
+    # him"): your players only, a suggested add or drop changes nothing there until it's made
     side = sl._plan_side(ch["plan"])
     _, _, odd = sl._matchup("Them")
     assert [round(100 * float(x), 1) for x in odd(sl.week_vec(*side))] == row["odds"]
     for m in ch["plan"]["moves"]:
         for d in ch["lineups"]["days"]:
-            there = d["start"] + d["sit"]
-            assert (m["add"] in there) <= (d["date"] >= m["day"]) and not (m["drop"] in there and d["date"] >= m["day"])
+            assert m["add"] not in d["start"] + d["sit"] + [o.get("with") for o in d["options"]]
+    assert ch["plan"]["moves"] and ch["lineups"] == wk["lineups"]
     none = sl.this_week("Them", choose="none")
     assert none["chosen"] and none["plan"] is None and none["paths"][0].get("pick")
     assert "chosen" not in sl.this_week("Them", choose="junk") and sl.this_week("Them", choose="junk")["plan"] == wk["plan"]
@@ -2302,9 +2340,10 @@ def test_all():
     s_pl = sl.this_week("Them", choose=s_key)
     s_mv, s_pk = s_pl["plan"]["moves"], next(x for x in s_pl["paths"] if x.get("pick"))
     assert s_pl["chosen"] and s_mv[1]["back"] and s_mv[1]["add"] == s_mv[0]["drop"] and s_mv[1]["claim"] == model.shift(s_mv[0]["day"], 1)
-    s_v = sl.week_vec(*sl._plan_side(s_pl["plan"]))  # Start / sit's roster is the plan's, him in both stretches and not between
+    s_v = sl.week_vec(*sl._plan_side(s_pl["plan"]))  # the plan's roster: him in both stretches and not between
     assert abs(float(sl._wscore(s_odds(s_v))) - next(x for x, _, P, *_ in s_back[2] if P == s_ret)) < 1e-9 and s_pk["adds"] == 2
-    s_in = {d["date"] for d in s_pl["lineups"]["days"] if s_mv[1]["add"] in d["start"] + d["sit"]}
+    s_ks, s_a, s_b = sl._plan_side(s_pl["plan"])
+    s_in = {d for d, ks in sl._days(s_ks, sl.week_end, s_a, s_b).items() if sl.find(s_mv[1]["add"]) in ks}
     assert not any(s_mv[0]["day"] <= x < s_mv[1]["day"] for x in s_in)
     del sl.WAIVE
     # one day per split of the games (the earliest): two days giving the add the same games and the drop the same games

@@ -2117,7 +2117,10 @@ class League:
         starters = [k for k, s in slot.items() if s not in BENCH and k in self.rosters.get(team, ())]
         if not starters:  # B14: every starting slot empty, so the lineup wasn't set (Yahoo carries yesterday's over) and
             return []     # nothing counts: John Ball, Nov 6 and 7, banked 0 both nights where the fill-in gave him 413 and 212
-        held, bench = set(starters), [k for k in keys if slot.get(k) == "BN"]
+        # Dec 27: one still on the bench in a pull after his game tipped stayed there: a slot left empty on purpose isn't filled
+        at = self.snap.get("pulled") and datetime.fromisoformat(self.snap["pulled"]).astimezone(timezone.utc)
+        sat = {n for g in self.live.values() if at and g["date"] == d and g.get("tip") and datetime.fromisoformat(g["tip"]) <= at for n in g["teams"]}
+        held, bench = set(starters), [k for k in keys if slot.get(k) == "BN" and self.nba.get(k) not in sat]
         empty = [k for k in self._lineup(starters + bench) if k not in held][:max(self.lineup - len(starters), 0)]
         return [k for k in keys if k in held] + empty
 
@@ -5075,9 +5078,9 @@ class League:
             w0 = {punts([c])[0]: x for c, x in (weights or {}).items()}
             out = self.this_week(opp, punt, limit, keep, _on, {c: w0.get(c, 1) if c in goal else 0 for c in self.cats}, choose=choose,
                                  deep=deep, adds=adds, pool=pool)
-            if out.get("lineups") is not None and set(goal) != set(self.cats):  # Start / sit's Play for: the lineups for those categories, on the plan's roster
+            if out.get("lineups") is not None and set(goal) != set(self.cats):  # Start / sit's Play for: the lineups for those categories
                 lg = self._leaning(weights, {self.find(n) for n in keep})
-                out["lineups"] = lg.start_sit(out["opponent"], punt, goal, side=lg._plan_side(out["plan"], punt))
+                out["lineups"] = lg.start_sit(out["opponent"], punt, goal)
             return {**out, "goal": goal}
         never = {self.find(n) for n in keep}
         # B19: the list rules who's cut for a player back too (_il_cut), and Q34: category weights steer every pick,
@@ -5411,7 +5414,9 @@ class League:
                 **({"yahoo_games": {"you": m["games"][me], "them": m["games"][opp]}}  # Yahoo's played / left, as set
                    if m.get("opponent") == opp and all(t in m.get("games", {}) for t in (me, opp)) else {}),
                 "win": round(100 * win, 1), "score": [round(float(p.sum()), 1), round(len(self.cats) - float(p.sum()), 1)],
-                "lineups": self.start_sit(opp, punt, side=self._plan_side(plan, punt)),  # on the plan's roster
+                # Dec 27 (Martin: "why does it keep telling me to sit jaxson hayes when i dont have him"): your roster, never
+                # the suggested adds'; one counts here once it's made (on Yahoo, or picked with Use this on a move)
+                "lineups": self.start_sit(opp, punt),
                 **({"games": {t: sum(self.starts(*wk[x]).values()) for t, x in (("you", me), ("them", opp))}}
                    if self.sched else {}),
                 "cats": {c: {"you": [total(so_far[me], c), total(so_far[me] + left[me], c)],
@@ -5530,7 +5535,7 @@ class League:
         them = self._rest(opp, punt)  # their open spot streamed (M20), their lineup habit (Y5)
         return so_far, them, lambda v: cat_probs(v, them, self.cats, so_far[me], so_far[opp])
 
-    def _week_plan(self, opp=None, punt=(), span=None, cats=(), bench=True, side=None):
+    def _week_plan(self, opp=None, punt=(), span=None, cats=(), bench=True):
         """Who starts each day this week vs opp for the most category wins (Q18). From per-game value's lineups, every
         one-game change (sit a starter, start a bench player who fits, swap the two) is scored on the week's odds
         (_matchup: real odds, a punted category counts like any) and the best one made while one helps, so a close
@@ -5548,7 +5553,9 @@ class League:
         slots, count only the part of the game left here (their stats so far are in the score; _left(), Dec 6), no change moves them and nobody fills in
         for them.
         Today, once its Yahoo lineup is in (slot_day), starts from that lineup (yahoo: {today: its starters with a game},
-        empty slots filled best first), and a change has to gain SIT_MIN (Dec 23: it sat Podziemski for Collins for 0.0).
+        as set), and sitting or swapping someone in it has to gain SIT_MIN (Dec 23: it sat Podziemski for Collins for 0.0).
+        An empty slot is filled when that helps at all, never by default (Dec 27, Martin: "shouldnt i be only focused on
+        fg rn": it started Ball and Suggs in two empty slots, FG% 80.2 -> 77.0 with every other category decided).
         ponytail: a fill-in is counted whenever a starter sits, though one ruled out after the bench's game tipped off
         can't be replaced; one change at a time finds a local best, not every lineup's."""
         if self.mode == "points" or not self.sched:
@@ -5563,8 +5570,8 @@ class League:
         else:
             if not (opp := self._opponent(opp)):
                 return None
-            # players back from IL slots in, who's cut out then (M21, B17); side: the plan's roster day by day (_plan_side)
-            mine, st, until = side or self._week_side(self.me, punt)
+            # players back from IL slots in, who's cut out then (M21, B17)
+            mine, st, until = self._week_side(self.me, punt)
             rate, line, days = None, self.p_week, lambda ks: self._days(ks, self.week_end, st, until)
         zero = np.zeros(len(RAW))
         if span:
@@ -5607,9 +5614,9 @@ class League:
         base = {d: self._lineup(ks) for d, ks in day.items()}
         plan, yahoo, t = dict(base), {}, self.today
         if not span and self.slot_day == t and t in day and (sl := self.slotted.get(self.me)):
-            yahoo = {t: [k for k in day[t] if (t, k) in lock or sl.get(k, "BN") not in BENCH]}
-            on = set(self._lineup(yahoo[t] + [k for k in day[t] if k not in yahoo[t]]))
-            plan[t] = [k for k in day[t] if k in on]
+            if set_ := [k for k in day[t] if (t, k) in lock or sl.get(k, "BN") not in BENCH]:  # nobody: not set yet (B14)
+                yahoo, on = {t: set_}, set(self._lineup(set_))
+                plan[t] = [k for k in day[t] if k in on]
         v0 = sum((dv(d, on) for d, on in base.items()), zero)
         v = sum((dv(d, on) for d, on in plan.items()), zero) if yahoo else v0
         now = float(goal(odds(v)))
@@ -5619,10 +5626,10 @@ class League:
                       for j in [None, *plan[d]] if (d, j) not in lock and fits([x for x in plan[d] if x != j] + [k])]
             D = np.array([dv(d, new(d, j, k)) - dv(d, plan[d]) for d, j, k in moves]).reshape(-1, len(RAW))
             g = goal(odds(v + D)) if moves else np.zeros(0)
-            least = np.array([SIT_MIN if d in yahoo else 1e-6 for d, _, _ in moves])
+            least = np.array([SIT_MIN if d in yahoo and j else 1e-6 for d, j, _ in moves])
             if not moves or not (ok := g > now + least).any():
                 break
-            d, j, k = moves[i := int(np.where(ok, g, -np.inf).argmax())]
+            d, j, k = moves[i := int(np.where(ok, g - least, -np.inf).argmax())]  # - least: a plain start before a swap barely better
             plan[d] = new(d, j, k)
             v, now = v + D[i], float(g[i])
         return {"opp": opp, "day": day, "base": base, "plan": plan, "one": one, "dv": dv, "bump": bump, "rate": rate, "fits": fits,
@@ -5633,8 +5640,8 @@ class League:
         order: each add from his day (from his claim's), each drop until the day before (_handoff: one cut anyway for a
         player back hands the add his last day, and so on down the spot's chain of streams), an add with `end` cut then.
         None with no moves. B20: a move without `end` (the held late-news add) in that spot was played past the cut,
-        14 active on Sunday; a claim dated before it clears played those days. Start / sit runs on it (Martin, Nov 17:
-        Saturday's lineup had Huerter and not Gafford, the plan's add that day).
+        14 active on Sunday; a claim dated before it clears played those days. The plan's own odds run on it; Start / sit
+        doesn't (Dec 27: your roster only, never a suggested add).
         An open-spot fill (no drop) starts from the roster with it on (_fills()' copy): the player back from an IL slot
         whose spot it takes is then parked or in later for a cut, as the plan scored it (Dec 14, AI GM note: Rollins
         into LaMelo's spot had LaMelo back today here, 14 active for 13 spots in Start / sit)."""
@@ -5738,20 +5745,20 @@ class League:
                 "blocked": sorted(x for x in span(d0, end) if x in block), "by": by and clock(by), "drops": self.names(drops),
                 "adds": self.adds(), "cats": list(self.cats), "rows": rows}
 
-    def start_sit(self, opp=None, punt=(), cats=(), weights=None, side=None):
+    def start_sit(self, opp=None, punt=(), cats=(), weights=None):
         """This week's lineups (Q18): each day left with a game for you, who starts for the most category wins vs opp
         (_week_plan; cats: playing for those categories only) and who sits. in / out = who starts or sits only on this
         plan, against starting the best per-game values (yahoo: against the lineup set on Yahoo, today); bench = sits with a slot open he fits; why = the category odds
         that day's changes move; slots = [slot, starter]; options = each player with a game, the chance he plays (plays,
         %), what he gets from teammates out that day (lift: MIN, PTS, out: who, back when, term), and what changing his call does (flip:
-        points of the goal, with = who he'd swap with), locked: his game today has tipped off (M18: he keeps his slot,
+        points of the goal, with = who he'd swap with, cats = a benched one's: {category: points of its odds} if he starts), locked: his game today has tipped off (M18: he keeps his slot,
         his stats are in the score so far). gain: win-% points over those lineups;
         cats: {category: [odds on per-game value's lineups, on these]} that move; goal / goal_gain: the categories
         played for and theirs. benched: [{name, why}] for each one sitting that day: no slot left (and which are open),
         or sat on purpose with one open. None with no opponent or schedule."""
         if (lg := self._leaning(weights)) is not self:  # Q34: lineups on the weighted share
-            return lg.start_sit(opp, punt, cats, side=side)
-        if not (r := self._week_plan(opp, punt, cats=cats, side=side)):
+            return lg.start_sit(opp, punt, cats)
+        if not (r := self._week_plan(opp, punt, cats=cats)):
             return None
         odds, dv, fits, plan, base = r["odds"], r["dv"], r["fits"], r["plan"], r["base"]
         v0 = r["v0"] + sum(dv(d, on) - dv(d, base[d]) for d, on in r["yahoo"].items())
@@ -5764,11 +5771,16 @@ class League:
             t = sum((m for _, m in x), np.zeros(len(RAW) + 1))[[0, 1 + RAW.index("PTS")]]
             out = [{"name": name(j), "return": self.inj[j]["return"], **self._term(j)} for j, _ in x]
             return {"lift": {"MIN": round(float(t[0]), 1), "PTS": round(float(t[1]), 1), "out": out}} if t.max() >= 0.5 else {}
+        def moved(d, k, j):  # the categories starting a benched k (over j) moves by half a point or more, biggest first
+            on = [x for x in r["day"][d] if x == k or x != j and x in plan[d]]
+            x = 100 * (odds(r["v"] - dv(d, plan[d]) + dv(d, on)) - p)
+            return {c: round(float(v), 1) for v, c in sorted(zip(x, self.cats), key=lambda a: -abs(a[0])) if abs(v) >= 0.5}
         flip = {}  # (date, player): the best change of his call, (its goal, who it swaps him with)
         for (d, j, k), x in zip(r["moves"], r["g"]):
             for a, b in ((j, k), (k, j)):
                 if a and x > flip.get((d, a), (-1,))[0]:
                     flip[d, a] = (float(x), b)
+        flip.update({(d, k): (float(x), None) for (d, j, k), x in zip(r["moves"], r["g"]) if not j})  # a slot is open: no swap needed
         days = []
         for d, ks in sorted(r["day"].items()):
             on, was = plan[d], base[d]
@@ -5791,13 +5803,111 @@ class League:
                          "options": [{"name": name(k), "start": k in on, "plays": round(100 * self._plays(k, d, r["rate"])),
                                       **({"locked": True} if (d, k) in r["lock"] else {}),
                                       **lift(d, k), **({"flip": round(100 * (flip[d, k][0] - r["now"]), 1),
-                                          "with": flip[d, k][1] and name(flip[d, k][1])} if (d, k) in flip else {})}
+                                          "with": flip[d, k][1] and name(flip[d, k][1]),
+                                          **({} if k in on else {"cats": moved(d, k, flip[d, k][1])})} if (d, k) in flip else {})}
                                      for k in ks]})
         goal = [c for c in cats if c in self.cats and c not in punt]
         return {"opponent": r["opp"], "gain": round(100 * float(self._wscore(p) - self._wscore(p0)), 1), "days": days,
                 "cats": {c: [round(100 * float(a), 1), round(100 * float(b), 1)] for c, a, b in zip(self.cats, p0, p)
                          if abs(b - a) >= 0.005},
                 **({"goal": goal, "goal_gain": round(100 * (r["now"] - float(r["goal"](p0))), 1)} if goal else {})}
+
+    def try_lineup(self, day=None, key=None, on=None, tap=None, adds=(), use=None, opp=None, punt=(), cats=(), weights=None, claims=True):
+        """Start / sit's picker (Dec 27, Martin: "the start sit should actually have options to choose what to do to win"):
+        one day's lineups side by side, each with the week's odds if you start it, every other day as Start / sit has it.
+        options: yours (as set on Yahoo, today), best (Start / sit's), full (every slot filled, best per-game values), and
+        "add:<name>" for up to 3 of `adds` ([(add, drop or None)]) with a game that day that beat your own best: him in
+        and the drop out from that day on, then the best lineup. One that starts the same players as an earlier one is
+        left out. use: whose add your own `on` counts. pick: the one on screen, `key` (none: best) or your own `on` (names) with `tap`
+        flipped: a starter sits; a benched one starts, in place of whoever costs least when no slot is left (`out`).
+        Each: {key, add, drop, start, sit, slots, cats: {category: odds}, win, score, top: the highest}; pick also change (against
+        Yahoo's lineup, today) and players: [{name, start, plays, locked, tap: what flipping him does: {cats, gain, with}}].
+        None with no opponent, schedule or game left."""
+        if not claims and (nc := self._no_claims()):
+            return nc.try_lineup(day, key, on, tap, adds, use, opp, punt, cats, weights)
+        if claims and (wc := self._claimed) is not self:
+            return wc.try_lineup(day, key, on, tap, adds, use, opp, punt, cats, weights)
+        lg = self._leaning(weights)
+        if not (r := lg._week_plan(opp, punt, cats=cats)) or not r["day"]:
+            return None
+        d = day if day in r["day"] else min(r["day"])
+        name = lambda k: self.p.at[k, "PLAYER_NAME"]
+        # the rest of the week around day d: with an add, your roster before it and his from it
+        rest = lambda q: sum((s["dv"](e, s["plan"][e]) for s, on in ((r, lambda e: e < d), (q, lambda e: e > d)) for e in s["day"] if on(e)), np.zeros(len(RAW)))
+        base = rest(r)
+
+        def odds(q, ks):
+            return q["odds"](q.get("rest", base) + q["dv"](d, [k for k in q["day"][d] if k in ks]))
+
+        def row(L, r, key, ks):
+            on, p = [k for k in r["day"][d] if k in ks], odds(r, ks)
+            return {"key": key, **{t: r[t] and name(r[t]) for t in ("add", "drop") if t in r}, "start": [name(k) for k in on], "sit": [name(k) for k in r["day"][d] if k not in ks],
+                    "slots": [[sl, k and name(k)] for sl, k in L._seat(self.me, on)],
+                    "cats": {c: round(100 * float(v), 1) for c, v in zip(self.cats, p)}, "goal": float(r["goal"](p)),
+                    "score": [round(float(p.sum()), 1), round(len(self.cats) - float(p.sum()), 1)],
+                    "win": round(100 * float(match_prob(p, self.cats, WEEK_LOAD)), 1)}
+        opts = [("yours", lg, r, r["yahoo"].get(d)), ("best", lg, r, r["plan"][d]), ("full", lg, r, r["base"][d])]
+        top = max(float(r["goal"](odds(r, ks))) for _, _, _, ks in opts if ks is not None)
+        for a, x in adds:
+            a, x = self.find(a), x and self.find(x)
+            if len(opts) > 5:
+                break
+            if (a not in lg.fa or x and x not in lg.rosters[self.me] or d == self.today and any(map(self._locked, filter(None, (a, x))))
+                    or self._clears(a).get(a, "") > d or d not in self.sched.get(self.nba.get(a), ())):
+                continue
+            L2 = lg._copy({self.me: [k for k in lg.rosters[self.me] if k != x] + [a]}, [k for k in lg.fa if k != a])
+            r2 = L2._week_plan(opp, punt, cats=cats)
+            r2.update(add=a, drop=x, rest=rest(r2))
+            if a in r2["day"].get(d, ()) and float(r2["goal"](odds(r2, r2["plan"][d]))) > top + 1e-6:
+                opts.append((f"add:{name(a)}", L2, r2, r2["plan"][d]))
+        seen, rows, by = set(), [], {}
+        for k, L, q, ks in opts:
+            if ks is not None:
+                by[k] = (L, q, frozenset(ks))
+                if frozenset(ks) not in seen:
+                    seen.add(frozenset(ks))
+                    rows.append(row(L, q, k, ks))
+        same = lambda ks: next((o["key"] for o in rows if by[o["key"]][2] == ks), "custom")
+        L, q, cur = by.get(key) or by["best"]
+        if on is not None:
+            cur = {self.find(n) for n in on}
+            L, q = by[u][:2] if (u := f"add:{use}") in by else (lg, r)
+        ks, lock = q["day"][d], {k for t, k in q["lock"] if t == d}
+        cur = frozenset(k for k in ks if k in cur or k in lock)
+        if not q["fits"](list(cur)):
+            raise KeyError("Those players don't fit your starting slots together")
+
+        def flip(k):  # -> (starters after flipping his call, who makes room), None when his game has started or nobody can
+            if k in lock:
+                return None
+            if k in cur:
+                return cur - {k}, None
+            if q["fits"]([*cur, k]):
+                return cur | {k}, None
+            swaps = [(float(q["goal"](odds(q, new))), j, new) for j in cur - lock if q["fits"](list(new := cur - {j} | {k}))]
+            return (lambda b: (b[2], b[1]))(max(swaps)) if swaps else None
+        out = None
+        if tap:
+            if (k := self.find(tap)) not in ks or not (f := flip(k)):
+                raise KeyError(f"{name(k)} can't be moved: " + ("his game has started" if k in lock else "no open slot fits him"))
+            cur, out = f
+        p0, g0, players = odds(q, cur), None, []
+        g0 = float(q["goal"](p0))
+        for k in ks:
+            t = {}
+            if f := flip(k):
+                p = odds(q, f[0])
+                t = {"tap": {"gain": round(100 * (float(q["goal"](p)) - g0), 1), "with": f[1] and name(f[1]),
+                             "cats": {c: round(100 * float(v), 1) for c, v in zip(self.cats, p - p0) if abs(v) >= 0.005}}}
+            players.append({"name": name(k), "start": k in cur, "plays": round(100 * self._plays(k, d, q["rate"])),
+                            **({"locked": True} if k in lock else {}), **({"add": True} if k == q.get("add") else {}), **t})
+        pick = {**row(L, q, same(cur), cur), "players": players, "out": out and name(out)}
+        if (ya := q["yahoo"].get(d)) is not None:
+            pick["change"] = {"start": [name(k) for k in ks if k in cur and k not in ya], "sit": [name(k) for k in ya if k not in cur]}
+        best = max(o["goal"] for o in rows)
+        for o in rows + [pick]:
+            o["top"] = o.pop("goal") > best - 1e-9
+        return {"date": d, "options": rows, "pick": pick}
 
     def game_night(self, opp=None, punt=(), keep=(), weights=None, week=None):
         """Game day (Q31): tonight in one place, all of it read off This week (no new maths, only cut by day).
@@ -5806,13 +5916,13 @@ class League:
         lock: the first tip (`at`) and the next one still to come; you / them: each side's players with a game today,
         starters in slot order then the bench (yours: Start / sit's lineup for today; theirs: _counted(), the lineup
         the score so far counts them on), each with slot, NBA team, vs, tip, status, plays (%), locked, and once his game
-        tips his live box-score line (`line`, RAW + played); empty: your starting slots nobody with a game can fill;
+        tips his live box-score line (`line`, RAW + played); empty: your starting slots left empty, sat: who fits one but is better sat;
         change: on the snapshot's own day, who its lineup starts or benches against the plan (set before tip);
         decide: your players listed probable / questionable / doubtful (M16) or day-to-day with a game today;
         moves: the plan's moves for today, adds: adds left; night (once a game tips): each side's live totals so far
         against the night's expected (every starter tonight at his chance to play), by category;
         days: each day left, games each side starts that day (`players`: [yours, theirs], who has a game, starters
-        first, `add` a free agent their open spot is streamed with, M20; `mine`: yours with the add plan made, in slot order), the expected running totals, score and win chance if the
+        first, `add` a free agent their open spot is streamed with, M20; `mine`: yours in Start / sit's lineup, in slot order), the expected running totals, score and win chance if the
         week ended after it, so the last row is This week's headline. week: this_week()'s output for the same opp,
         punt, keep and weights when the caller has it (the page's /api/week), else computed. None in a points league
         or without a schedule.
@@ -5850,6 +5960,7 @@ class League:
                "lock": games and {"at": games[0]["at"], "tip": games[0]["tip"],
                                   "next": next(({"at": g["at"], "tip": g["tip"]} for g in games if g["status"] == 1), None)},
                "you": you, "empty": [sl for sl, n in day["slots"] if not n] if day else [],
+               "sat": day["bench"] if day else [],  # who fits one of those but costs more than he adds
                "moves": [m for m in (w.get("plan") or {}).get("moves", ()) if m["day"] == d0], "adds": w.get("adds")}
         if self.slot_day == d0 and (sl := self.slotted.get(me)) and day:  # is the lineup on Yahoo right (B8)?
             yahoo = {k for k, s in sl.items() if s not in BENCH and not self._locked(k)}
@@ -5890,7 +6001,7 @@ class League:
                     for k in sorted(ks, key=lambda k: k not in on)]
         plan = {x["date"]: x for x in (w.get("lineups") or {}).get("days", [])}
 
-        def mine(d):  # your side on the add plan's roster, in Start / sit's lineup for that day (None: no lineup for it)
+        def mine(d):  # your side in Start / sit's lineup for that day (None: no lineup for it)
             if not (x := plan.get(d)):
                 return None
             plays = {o["name"]: o["plays"] for o in x["options"]}
@@ -6580,7 +6691,7 @@ class League:
         an IL slot is free (_parkable(): Yahoo's O, or ESPN's since the snapshot), which frees a spot with no drop;
         open: an open active spot (yours holds nothing, vec(), so every day it's open costs games; its fix is scored
         with the park made, as This week counts it); lineup: on the snapshot's own day (B8, slot_day), a starter who's out
-        or an empty starting slot a benched player with a game today fits. notes (B17): nothing to fix now, each
+        or an empty starting slot Start / sit fills with a benched player. notes (B17): nothing to fix now, each
         {kind: "back", players, text, fix}: one of yours due back from an IL slot this week, and whether This week leaves
         him parked or activates him, on which day and for whom (_week_mine(); the cut depends on the build, so punt).
         data (A9a): a load check failed (checks(): a number may be off, not your roster); checks: all of them."""
@@ -6627,6 +6738,8 @@ class League:
             pos = [self._pos(k) for k in on]
             fill = [k for k in act if sl.get(k) == "BN" and plays(k) and self.meta[k].get("status") not in OUT
                     and len(lineup(self.slots, pos + [self._pos(k)])) > len(on)] if len(on) < len(self.slots) else []
+            if fill and (r := self._week_plan(punt=punt)) and self.today in r["plan"]:  # Dec 27: only one Start / sit would start
+                fill = [k for k in fill if k in r["plan"][self.today]]
             if off or fill:
                 out.append({"kind": "lineup", "players": self.names(off + fill[:1]),
                             "text": (f"{said(off)} {many(off, 'is', 'are')} in your lineup today but out. " if off else "")

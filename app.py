@@ -368,7 +368,7 @@ def api(path, q, body):
         remember(me=body["team"], matchup=model.switched(lg.snap, body["team"]))  # the week stays, not the opponent (B1)
         lg = load()
         return state(lg, punt, aim)
-    if path in ("/api/week", "/api/today", "/api/board") and (wl := lg.next_week()) is not lg:  # Dec 20: the week's over, so This week
+    if path in ("/api/week", "/api/today", "/api/board", "/api/lineup") and (wl := lg.next_week()) is not lg:  # Dec 20: the week's over, so This week
         fl = wl.healthy_fa() if fl is not lg else wl  # plans the next one (the schedule's opponent); every other view stays
         body = {k: v for k, v in body.items() if k != "opponent"}
     if path == "/api/week" and (ifs := {n: v for n, v in (body.get("ifs") or {}).items() if v in ("in", "out")}):
@@ -398,6 +398,14 @@ def api(path, q, body):
                          claims=not body.get("ignore_claims"))  # Q38: the week as if your pending claims were withdrawn
         keep = w.get("keep", keep) if w.get("picked") else keep  # your pick keeps everyone else, Today's moves too
         return {**w, "night": fl.game_night(punt=punt, keep=keep, weights=wts, week=w)} if w.get("opponent") else w  # Q31: the Today panel
+    if path == "/api/lineup":  # Dec 27: Start / sit's picker, one day's lineups with the week's odds on each (~0.1 s; nothing is saved)
+        ifs = {n: v for n, v in (body.get("ifs") or {}).items() if v in ("in", "out")}
+        b = (with_news(ifs, fl is not lg) if ifs else fl).without(body.get("skip") or ())
+        b = b.no_streams() if body.get("no_streams") else b
+        on = [n for n in body["on"] if isinstance(n, str)] if isinstance(body.get("on"), list) else None
+        return b.try_lineup(body.get("date"), body.get("key"), on, body.get("tap"), [x for x in body.get("adds") or () if isinstance(x, list) and len(x) == 2][:12],
+                            body.get("use"), None, punt,
+                            body.get("cats") or (), body.get("weights") or None, not body.get("ignore_claims")) or {}
     if path == "/api/recap":  # Q33: last week (or ?week=N) and the season so far, from data/history.jsonl
         return lg.recap(int(q.get("week", ["-1"])[0]))
     if path == "/api/today":  # Q31: game day, tonight's games, lineups, live lines and the week day by day
@@ -469,7 +477,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 API = {"/api/state", "/api/team", "/api/trade", "/api/ideas", "/api/search", "/api/strategy", "/api/player", "/api/compare", "/api/move", "/api/schedule", "/api/news",
-       "/api/players", "/api/me", "/api/week", "/api/refresh", "/api/stamp", "/api/ahead", "/api/what", "/api/moved", "/api/check", "/api/drops", "/api/waivers", "/api/watch", "/api/today", "/api/tonight", "/api/board", "/api/recap", "/api/chat", "/api/chats", "/api/offers", "/api/playoffs"}
+       "/api/players", "/api/me", "/api/week", "/api/refresh", "/api/stamp", "/api/ahead", "/api/what", "/api/moved", "/api/check", "/api/drops", "/api/waivers", "/api/watch", "/api/today", "/api/tonight", "/api/board", "/api/lineup", "/api/recap", "/api/chat", "/api/chats", "/api/offers", "/api/playoffs"}
 
 def live():
     """Every LIVE_MIN minutes, ESPN's injury feed again (and any other cache past its window: news, box scores...),
