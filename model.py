@@ -5401,10 +5401,7 @@ class League:
                 nm["cats"] = cats(prev, odds(self.week_vec(*self._plan_side({"moves": [*ms, nm], **act}, punt))))
         if _on:
             return {"plan": plan, "paths": paths}
-        # Martin, Dec 14: "chase" lit 7 of 9; now only the 2 in-between categories nearest 50% (the most movable), the rest "close"
-        band = sorted((abs(float(x) - 0.5), c) for c, x in zip(self.cats, p) if c not in punt and WEAK < x < 1 - WEAK)
-        top = {c for _, c in band[:2]}
-        call = lambda c, x: "punt" if c in punt else "safe" if x >= 1 - WEAK else "lost" if x <= WEAK else "chase" if c in top else "close"
+        call = self._calls(p, punt)
         stuck, pairs = self._stuck(), {}  # who each one stuck in an IL slot is counted in for (Q29)
         if stuck:
             self._week_roster(me, punt, pairs)
@@ -5421,7 +5418,7 @@ class League:
                    if self.sched else {}),
                 "cats": {c: {"you": [total(so_far[me], c), total(so_far[me] + left[me], c)],
                              "them": [total(so_far[opp], c), total(so_far[opp] + left[opp], c)],
-                             "odds": round(100 * float(x), 1), "call": call(c, x)} for c, x in zip(self.cats, p)},
+                             "odds": round(100 * float(x), 1), "call": call[c]} for c, x in zip(self.cats, p)},
                 "today": max(self.today, m.get("from", "")), "adds": cap, "streams": streams, "plan": plan, "paths": paths,
                 # Y5: their lineup habit, on their rest of the week: the share of their best lineups' starts they bank
                 **({"habit": {"factor": round(h["f"], 3), "banked": round(100 * h["eff"], 1), "league": round(100 * h["league"], 1),
@@ -5812,41 +5809,67 @@ class League:
                          if abs(b - a) >= 0.005},
                 **({"goal": goal, "goal_gain": round(100 * (r["now"] - float(r["goal"](p0))), 1)} if goal else {})}
 
-    def try_lineup(self, day=None, key=None, on=None, tap=None, adds=(), use=None, opp=None, punt=(), cats=(), weights=None, claims=True):
+    def _calls(self, p, punt=()):
+        """{category: safe / chase / close / lost / punt} from the week's odds. Martin, Dec 14: "chase" lit 7 of 9; now only
+        the 2 in-between categories nearest 50% (the most movable), the rest "close"."""
+        band = sorted((abs(float(x) - 0.5), c) for c, x in zip(self.cats, p) if c not in punt and WEAK < x < 1 - WEAK)
+        top = {c for _, c in band[:2]}
+        return {c: "punt" if c in punt else "safe" if x >= 1 - WEAK else "lost" if x <= WEAK else "chase" if c in top else "close"
+                for c, x in zip(self.cats, p)}
+
+    def try_lineup(self, day=None, key=None, on=None, tap=None, adds=(), use=None, opp=None, punt=(), cats=(), weights=None, claims=True, held=None):
         """Start / sit's picker (Dec 27, Martin: "the start sit should actually have options to choose what to do to win"):
-        one day's lineups side by side, each with the week's odds if you start it, every other day as Start / sit has it.
+        one day's lineups side by side, each with the week's odds and projected totals if you start it, every other day as
+        Start / sit has it, or as you picked it (held: {day: names, "yours" or "full"}; one that no longer fits is let go).
         options: yours (as set on Yahoo, today), best (Start / sit's), full (every slot filled, best per-game values), and
         "add:<name>" for up to 3 of `adds` ([(add, drop or None)]) with a game that day that beat your own best: him in
         and the drop out from that day on, then the best lineup. One that starts the same players as an earlier one is
-        left out. use: whose add your own `on` counts. pick: the one on screen, `key` (none: best) or your own `on` (names) with `tap`
+        left out. use: whose add your own `on` counts. pick: the one on screen, `key` (none: yours, else best) or your own `on` (names) with `tap`
         flipped: a starter sits; a benched one starts, in place of whoever costs least when no slot is left (`out`).
-        Each: {key, add, drop, start, sit, slots, cats: {category: odds}, win, score, top: the highest}; pick also change (against
+        Each: {key, add, drop, start, sit, slots, cats: {category: odds}, proj: {category: your projected final}, calls, win,
+        score, top: the highest}; pick also change (against
         Yahoo's lineup, today) and players: [{name, start, plays, locked, tap: what flipping him does: {cats, gain, with}}].
         None with no opponent, schedule or game left."""
         if not claims and (nc := self._no_claims()):
-            return nc.try_lineup(day, key, on, tap, adds, use, opp, punt, cats, weights)
+            return nc.try_lineup(day, key, on, tap, adds, use, opp, punt, cats, weights, held=held)
         if claims and (wc := self._claimed) is not self:
-            return wc.try_lineup(day, key, on, tap, adds, use, opp, punt, cats, weights)
+            return wc.try_lineup(day, key, on, tap, adds, use, opp, punt, cats, weights, held=held)
         lg = self._leaning(weights)
         if not (r := lg._week_plan(opp, punt, cats=cats)) or not r["day"]:
             return None
         d = day if day in r["day"] else min(r["day"])
         name = lambda k: self.p.at[k, "PLAYER_NAME"]
+        so_far = lg._their_week(r["opp"], punt)[0][self.me]
+
+        def on_day(s, e):  # who starts another day: your own pick for it while it fits, else Start / sit's
+            h = (held or {}).get(e)
+            if h in (None, "yours", "full"):
+                ks = s["yahoo"].get(e) if h == "yours" else s["base"][e] if h else None
+            else:
+                hs = {self.find(n, strict=False) for n in h}
+                ks = [k for k in s["day"][e] if k in hs or (e, k) in s["lock"]]
+                ks = ks if ks or not h else None  # none of them are yours any more (another team picked)
+            return ks if ks is not None and s["fits"](ks) else s["plan"][e]
         # the rest of the week around day d: with an add, your roster before it and his from it
-        rest = lambda q: sum((s["dv"](e, s["plan"][e]) for s, on in ((r, lambda e: e < d), (q, lambda e: e > d)) for e in s["day"] if on(e)), np.zeros(len(RAW)))
+        rest = lambda q: sum((s["dv"](e, on_day(s, e)) for s, on in ((r, lambda e: e < d), (q, lambda e: e > d)) for e in s["day"] if on(e)), np.zeros(len(RAW)))
         base = rest(r)
 
+        def ahead(q, ks):
+            return q.get("rest", base) + q["dv"](d, [k for k in q["day"][d] if k in ks])
+
         def odds(q, ks):
-            return q["odds"](q.get("rest", base) + q["dv"](d, [k for k in q["day"][d] if k in ks]))
+            return q["odds"](ahead(q, ks))
 
         def row(L, r, key, ks):
-            on, p = [k for k in r["day"][d] if k in ks], odds(r, ks)
+            on, p, v = [k for k in r["day"][d] if k in ks], odds(r, ks), so_far + ahead(r, ks)
             return {"key": key, **{t: r[t] and name(r[t]) for t in ("add", "drop") if t in r}, "start": [name(k) for k in on], "sit": [name(k) for k in r["day"][d] if k not in ks],
                     "slots": [[sl, k and name(k)] for sl, k in L._seat(self.me, on)],
                     "cats": {c: round(100 * float(v), 1) for c, v in zip(self.cats, p)}, "goal": float(r["goal"](p)),
+                    "proj": {c: total(v, c) for c in self.cats}, "calls": self._calls(p, punt),
                     "score": [round(float(p.sum()), 1), round(len(self.cats) - float(p.sum()), 1)],
                     "win": round(100 * float(match_prob(p, self.cats, WEEK_LOAD)), 1)}
-        opts = [("yours", lg, r, r["yahoo"].get(d)), ("best", lg, r, r["plan"][d]), ("full", lg, r, r["base"][d])]
+        ya = r["yahoo"].get(d)
+        opts = [("yours", lg, r, ya if ya and r["fits"](ya) else None), ("best", lg, r, r["plan"][d]), ("full", lg, r, r["base"][d])]
         top = max(float(r["goal"](odds(r, ks))) for _, _, _, ks in opts if ks is not None)
         for a, x in adds:
             a, x = self.find(a), x and self.find(x)
@@ -5868,7 +5891,7 @@ class League:
                     seen.add(frozenset(ks))
                     rows.append(row(L, q, k, ks))
         same = lambda ks: next((o["key"] for o in rows if by[o["key"]][2] == ks), "custom")
-        L, q, cur = by.get(key) or by["best"]
+        L, q, cur = by.get(key) or by.get("yours") or by["best"]
         if on is not None:
             cur = {self.find(n) for n in on}
             L, q = by[u][:2] if (u := f"add:{use}") in by else (lg, r)

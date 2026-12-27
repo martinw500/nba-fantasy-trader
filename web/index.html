@@ -498,6 +498,9 @@ b.mu-c { color: var(--warn-ink); }
 .sit tr.bn .pc .rowbtn { color: var(--muted); }
 .sit .pname .small { font-weight: 400; }
 .so .tag { margin-left: 6px; color: var(--pos-ink); }
+.sit-do p { margin: 0; }
+.sit-do .chg { margin-right: 6px; white-space: nowrap; }
+.lu-b { min-width: 62px; justify-content: center; }
 .so .g { font-variant-numeric: tabular-nums; }
 .so .g .chg { display: inline-block; margin-right: 8px; font-size: 16px; font-weight: 600; color: inherit; white-space: nowrap; }
 .so .mu-day .g .chg .pos { color: var(--pos-ink); font-weight: 650; }
@@ -506,8 +509,9 @@ b.mu-c { color: var(--warn-ink); }
 @media (max-width: 760px) {  /* a phone: the reason goes under the name, so the button is always on screen */
   .sit .eff { display: none; }
   .sit .eff-ph { display: block; }
-  .sit th, .sit td { padding-inline: 8px; }
-  #start-sit .so { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .sit :is(th, td), .sit :is(th, td):is(:first-child, :last-child) { padding-inline: 5px; }
+  .sit :is(th, td):first-child { padding-left: 14px; }
+  .mu-days.so { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .so .mu-day:last-child:nth-child(odd) { grid-column: 1 / -1; }
 }
 @media (max-width: 760px) {
@@ -675,6 +679,8 @@ td.pl .tag { white-space: nowrap; }
 .sb td b { font-weight: 550; font-size: 15px; color: var(--muted); }
 .sb td.lead b { font-weight: 700; color: var(--text); }
 .sb td small { display: block; color: var(--muted); font-size: 11.5px; line-height: 1.3; }
+.sb td small.pos { color: var(--pos-ink); }
+.sb td small.neg { color: var(--neg-ink); }
 .sb-t { font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
 .sb tbody tr:hover { background: none; }
 .sb-o td > span { display: grid; justify-items: center; gap: 4px; }
@@ -705,8 +711,8 @@ td.pl .tag { white-space: nowrap; }
 .lu-n { flex: 1; min-width: 0; font-weight: 550; }
 .lu small { display: block; font-size: 12px; font-weight: 400; color: var(--muted); }
 .lu-l { text-align: right; font-size: 13px; }
-.lu li.sits { opacity: .62; }
-@container (max-width: 400px) { .lu li { flex-wrap: wrap; row-gap: 0; } .lu-l { flex-basis: 100%; padding-left: 88px; text-align: left; } }
+.lu li.sits > :not(.lu-b, .lu-l), .lu li.sits .lu-l > span { opacity: .62; }
+@container (max-width: 400px) { .lu li { flex-wrap: wrap; row-gap: 0; } .lu-l { order: 1; flex-basis: 100%; padding-left: 88px; text-align: left; } }
 .lu-t { border-top: 1px solid var(--line-soft); }
 .mu-set { padding: 4px 20px 16px; font-size: 13px; }
 .ov-side .panel-h { padding: 14px 18px 8px; }
@@ -883,6 +889,7 @@ const S = {
   aim: AIM ?? (store.get("aim", "season") === "title" ? "title" : "season"),  // M30: Aim for (Season / Title), kept in this browser
   healthyFa: store.get("healthyFa", false),  // Waivers' Healthy only: injured free agents off waivers, trades' free moves too
   state: null, error: null,
+  sit: null, picks: {},  // the lineup on screen and each day's pick (askSit())
   league: { team: null, data: null, period: "", ahead: {} },  // period: "" rest of season, else "week:n" (weeks from this one : how many); ahead: {period: /api/ahead's answer}
   tab: {},  // the open tab in each room (TABS)
   busy: 0,  // what-ifs and picks being saved: the 20 s check waits for them
@@ -1539,12 +1546,14 @@ function viewWeek() {
   if (w.error) return head("") + `<div class="panel err">Couldn't load this week: ${esc(w.error)}. <button class="btn" data-act="week-retry">Try again</button></div>`;
   const end = new Date(w.week_end + "T12:00").toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" });
   if (!w.opponent) return head(`Week ends ${end}.`) + `<div class="panel"><div class="empty"><b>Who are you playing this week?</b>Pick your opponent above. It's saved until ${end}, when the week rolls over. ${st.api ? "Yahoo's next sync fills it in, with the live score." : "A snapshot with this week's matchup fills it in, with the live score."}</div></div>`;
-  const cats = Object.entries(w.cats), by = k => cats.filter(([, d]) => d.call === k).map(([c]) => lab(c));
-  const verdict = w.win >= 60 ? ["accept", "Favoured"] : w.win <= 40 ? ["decline", "Underdog"] : ["toss-up", "Toss-up"];
+  sitAsk(w);
+  const C = lineupCards(w), x = withPick(w);  // the score is the lineup you pick (it opens on the one set on Yahoo)
+  const cats = Object.entries(x.cats), by = k => cats.filter(([, d]) => d.call === k).map(([c]) => lab(c));
+  const verdict = x.win >= 60 ? ["accept", "Favoured"] : x.win <= 40 ? ["decline", "Underdog"] : ["toss-up", "Toss-up"];
   const tot = c => v => v == null ? "—" : c.endsWith("%") ? v.toFixed(1) + "%" : v.toFixed(0);
   const side = (c, [now, fin]) => w.live ? ba([now, fin], tot(c)) : tot(c)(fin);
   const yg = w.yahoo_games, fact = (h, t, v) => `<div><dt>${tip(h, t)}</dt><dd>${v}</dd></div>`, vs = (a, b) => `${a} <span class="muted small">vs ${b}</span>`;
-  const facts = [fact("Expected score", `Categories you'd expect to win and lose${oneWin() ? "" : ". Each one counts in the standings"}`, `${w.score[0].toFixed(1)}–${w.score[1].toFixed(1)}`),
+  const facts = [fact("Expected score", `Categories you'd expect to win and lose${oneWin() ? "" : ". Each one counts in the standings"}`, `${x.score[0].toFixed(1)}–${x.score[1].toFixed(1)}`),
     w.games && fact("Games left", "Player-games left this week if your best 10 with a game start each day, players in IL slots from their return", vs(w.games.you, w.games.them)),
     yg && fact("Yahoo games left", "Yahoo's count, from the lineups as they're set now: a starter counts whenever his team plays, even if he sits. Lower than ours when bench players could fill in on light days", vs(yg.you.left, yg.them.left)),
     yg && (yg.you.played || yg.them.played) && fact("Played", "Games each side's lineup has played so far this week (Yahoo's count)", vs(yg.you.played, yg.them.played))].filter(Boolean).join("");
@@ -1563,29 +1572,37 @@ function viewWeek() {
   const hb = w.habit && Math.abs(w.habit.factor - 1) >= 0.005 ? `${esc(w.opponent)} usually banks ${w.habit.banked}% of its best lineup's games (league ${w.habit.league}%), so its rest of the week counts ${w.habit.factor > 1 ? "a little more" : "a little less"}.` : "";
   const foot = [il.length && `Back from IL slots: ${il.join("; ")}.`, hb].filter(Boolean).join(" ");
   const callCls = k => k === "safe" ? "safe" : k === "lost" ? "out" : k;
-  // Dec 21: the scoreboard, a category per column like Yahoo's: your line, theirs, your odds. A category's header is its
-  // Play for switch (focusRow below says what that does)
-  const cs = focusCats(), num = (c, [now, fin]) => `<b>${tot(c)(fin)}</b>${w.live ? `<small>${now == null ? "–" : tot(c)(now)} so far</small>` : ""}`;
-  const col = (c, d, x) => `<td class="${punted(c) ? "punted-col " : ""}${cs.includes(c) ? "on" : ""}">${x}</td>`;
-  const wins = side => ([c, d]) => { const [a, b] = [d.you[1], d.them[1]]; return a == null || b == null || a === b ? "" : (c === "TOV" ? a < b : a > b) === (side === "you") ? "lead" : ""; };
-  const line = side => cats.map(([c, d]) => `<td class="${[punted(c) && "punted-col", cs.includes(c) && "on", wins(side)([c, d])].filter(Boolean).join(" ")}">${num(c, d[side])}</td>`).join("");
   const scorePanel = `<div class="panel" id="score"><div class="mu-score">
-      <div class="mu-win"><b style="color:${oddsInk(w.win / 100)}">${chance(w.win / 100)}</b><span>${tip("to win", "Chance you win more categories than you lose, from the score so far and the games left")}</span><span class="pill mu-pill ${verdict[0]}">${verdict[1]}</span></div>
+      <div class="mu-win"><b style="color:${oddsInk(x.win / 100)}">${chance(x.win / 100)}</b><span>${tip("to win", "Chance you win more categories than you lose, from the score so far and the games left")}</span><span class="pill mu-pill ${verdict[0]}">${verdict[1]}</span></div>
       <dl class="side-by">${facts}</dl>
       ${w.teams && !w.after ? `<label class="field">vs <select id="week-opp" aria-label="Opponent">${w.teams.map(t => opt(t, t, w.opponent)).join("")}</select> <span>ends ${esc(dayName(w.week_end))}</span></label>` : ""}</div>
-    <div class="tw"><table class="sb"><thead><tr><th>${tip(w.live ? "Projected final" : "Projected", youTip)}</th>${cats.map(([c]) => `<th class="${punted(c) ? "punted-col " : ""}${cs.includes(c) ? "on" : ""}"><button class="thb" data-act="focus" data-cat="${c}" aria-pressed="${cs.includes(c)}"${punted(c) ? " disabled" : ""} title="${punted(c) ? `You're punting ${lab(c)}` : cs.includes(c) ? `Stop playing for ${lab(c)}` : `Play for ${lab(c)}: lineups and streams then favour it`}">${lab(c)}</button></th>`).join("")}</tr></thead><tbody>
-      <tr><td class="sb-t">${esc(st.me)}</td>${line("you")}</tr>
-      <tr><td class="sb-t">${esc(w.opponent)}</td>${line("them")}</tr>
-      <tr class="sb-o"><td class="sb-t muted">Your odds</td>${cats.map(([c, d]) => col(c, d, `<span title="${CALL_TIP[d.call]}"><b style="color:${oddsInk(d.odds / 100)}">${chance(d.odds / 100)}</b><span class="mu-bar"><i style="width:${Math.max(d.odds, 2)}%;background:${oddsFill(d.odds / 100)}"></i></span>${d.call === "chase" ? `<span class="tag chase">Chase</span>` : ""}</span>`)).join("")}</tr></tbody></table></div>
+    ${C ? `${C.cards}<div class="panel-b sit-do">${C.todo}</div>` : ""}
+    ${board(x, C?.base, youTip)}
     ${focusRow(w)}
     ${foot ? `<p class="mu-foot">${foot}</p>` : ""}</div>`;
   return (w.after ? `<div class="notice">Your last matchup ended ${esc(dayName(w.after))} with every game played, so this is next week against ${esc(w.opponent)}, from ${esc(dayName(w.week_start))}: no score yet, adds reset. Yahoo switches over overnight.</div>` : "")
     + marked() + scorePanel + `<div id="ov"><div class="ov-main">${daysPanel(w)}</div><div class="ov-side">${doNow(w)}${addsCard(w)}${tonightPanel(w)}</div></div>` + combosPanel(w) + boardPanel(w) + lineupPanel(w) + lastWeek() + countsPanel(w);
 }
+// Dec 21: the scoreboard, a category per column like Yahoo's: your line, theirs, your odds. A category's header is its Play
+// for switch (focusRow says what that does). Dec 27: the lineup picked (withPick()); base: the first option, what a pick is
+// compared with, so each category says how far the pick moved it
+function board(w, base, youTip) {
+  const st = S.state, cats = Object.entries(w.cats), cs = focusCats();
+  const tot = c => v => v == null ? "—" : c.endsWith("%") ? v.toFixed(1) + "%" : v.toFixed(0);
+  const num = (c, [now, fin]) => `<b>${tot(c)(fin)}</b>${w.live ? `<small>${now == null ? "–" : tot(c)(now)} so far</small>` : ""}`;
+  const cls = (c, more = "") => [punted(c) && "punted-col", cs.includes(c) && "on", more].filter(Boolean).join(" ");
+  const wins = (side, c, d) => { const [a, b] = [d.you[1], d.them[1]]; return a == null || b == null || a === b ? "" : (c === "TOV" ? a < b : a > b) === (side === "you") ? "lead" : ""; };
+  const line = side => cats.map(([c, d]) => `<td class="${cls(c, wins(side, c, d))}">${num(c, d[side])}</td>`).join("");
+  const moved = (c, d) => { const v = base ? d.odds - base.cats[c] : 0; return Math.abs(v) < 0.5 ? "" : `<small class="${tone(v)}">${sign1(v)}%</small>`; };
+  return `<div class="tw"><table class="sb"><thead><tr><th>${tip(w.live ? "Projected final" : "Projected", youTip)}</th>${cats.map(([c]) => `<th class="${cls(c)}"><button class="thb" data-act="focus" data-cat="${c}" aria-pressed="${cs.includes(c)}"${punted(c) ? " disabled" : ""} title="${punted(c) ? `You're punting ${lab(c)}` : cs.includes(c) ? `Stop playing for ${lab(c)}` : `Play for ${lab(c)}: lineups and streams then favour it`}">${lab(c)}</button></th>`).join("")}</tr></thead><tbody>
+      <tr><td class="sb-t">${esc(st.me)}</td>${line("you")}</tr>
+      <tr><td class="sb-t">${esc(w.opponent)}</td>${line("them")}</tr>
+      <tr class="sb-o"><td class="sb-t muted">Your odds</td>${cats.map(([c, d]) => `<td class="${cls(c)}"><span title="${CALL_TIP[d.call]}"><b style="color:${oddsInk(d.odds / 100)}">${chance(d.odds / 100)}</b><span class="mu-bar"><i style="width:${Math.max(d.odds, 2)}%;background:${oddsFill(d.odds / 100)}"></i></span>${moved(c, d)}${d.call === "chase" ? `<span class="tag chase">Chase</span>` : ""}</span></td>`).join("")}</tr></tbody></table></div>`;
+}
 // the plan in the overview's side column: how many adds are left, who and when, what it's worth, and the way in
 function addsCard(w) {
   const A = w.adds, m = w.plan?.moves || [], p = (w.paths || []).find(x => x.pick), day = d => d === w.today ? "Today" : esc(dayName(d).replace(",", ""));
-  return `<div class="panel" id="adds-card"><div class="panel-h"><div><h2>Streams this week</h2><p>${A ? A.left ? `${A.left} of ${A.max} adds left this week` : `No adds left, they reset ${esc(dayName(A.resets))}` : "No weekly add limit"}</p></div>${p && m.length ? `<b class="ac-w">${!oneWin() && p.win - w.win < 0.1 ? `<span class="${tone(w.plan.gain)}" title="On this week's categories: your chance to win the week barely moves">${delta(w.plan.gain, "win%")}</span>` : `${w.win.toFixed(1)}% → <span class="${tone(p.win - w.win)}">${p.win.toFixed(1)}%</span>`}</b>` : ""}</div>
+  return `<div class="panel" id="adds-card"><div class="panel-h"><div><h2>Streams this week</h2><p>${A ? A.left ? `${A.left} of ${A.max} adds left this week` : `No adds left, they reset ${esc(dayName(A.resets))}` : "No weekly add limit"}</p></div>${p && m.length ? `<b class="ac-w">${!oneWin() && p.win - w.win < 0.1 ? `<span class="${tone(w.plan.gain)}" title="On this week's categories: your chance to win the week barely moves">${delta(w.plan.gain, "win%")}</span>` : `<span class="${tone(p.win - w.win)}">${sign1(p.win - w.win)}%</span> to win`}</b>` : ""}</div>
     ${m.length ? `<ul class="ac">${w.plan.activate && !w.plan.activate.parked ? (a => `<li>${face(a.name)}<div><b>${nameBtn(a.name)}</b><small>activate from IL, drop ${nameBtn(a.for)}</small></div><span class="muted small">${day(a.day)}</span></li>`)(w.plan.activate) : ""}${m.map(x => `<li>${face(x.add)}<div><b>${nameBtn(x.add)}</b>${claimTag(w, x)}<small>${x.drop ? `drop ${nameBtn(x.drop)}` : freed(w)}</small></div><span class="muted small">${day(x.day)}</span></li>`).join("")}</ul>` : `<p class="panel-b small muted">${A && !A.left ? "Your lineups are set by who you have." : "No add raises your odds right now."}</p>`}
     <div class="ac-f"><button class="btn" data-go="matchup/add-plan">All combos and streams</button></div></div>`;
 }
@@ -1716,8 +1733,11 @@ function boardPanel(w) {
 // starts and the chance to win if the week ended that night; the picked day (S.mDay, else today) shows both lineups.
 // Today's are Yahoo's slots with live box-score lines and tonight's totals. Every number from model.py's game_night()
 function daysPanel(w) {
-  const N = w.night, D = N?.days || [];
+  const N = w.night, P = pickOf(w);
   if (!N) return "";
+  // the day picked counts who you start; the week's last day is the whole week, on the lineup picked, as the score above
+  const D = N.days.map((x, i) => !P ? x : { ...x, ...(S.sit.date === x.date ? { games: [P.start.length, x.games[1]] } : {}),
+    ...(i === N.days.length - 1 ? { win: P.win, score: P.score, cats: Object.fromEntries(Object.entries(x.cats).map(([c, v]) => [c, [P.proj[c], v[1], P.cats[c]]])) } : {}) });
   const gs = N.games, on = gs.filter(g => g.status === 2).length, fin = gs.filter(g => g.status === 3).length, left = gs.length - on - fin;
   const tn = w.tonight, clock = iso => new Date(iso).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }), at = tn?.fetched ? ` Scores from ${clock(tn.fetched).replace(/\.$/, "")}.` : "";
   const status = !gs.length ? "No NBA games today."
@@ -1735,33 +1755,45 @@ function daysPanel(w) {
       `<span class="${punted(c) ? "punted-col" : ""}" style="white-space:nowrap" title="You ${f(c, a)}, ${esc(w.opponent)} ${f(c, b)}">${lab(c)} <span style="color:${oddsInk(o / 100)}">${chance(o / 100)}</span></span>`).join(" · ")}</details>` : "";
   const body = !d ? `<div class="empty"><b>No games left this week</b>Neither side has a game left before the week ends.</div>`
     : d.date === w.today && (N.you.length || N.them?.length) ? todayLineups(w, N) : dayLineups(d, w);
-  return `<div class="panel" id="days"><div class="panel-h"><div><h2>Day by day</h2><p>${status}${D.length ? " Pick a day to see who plays for both sides." : ""}</p></div></div>
+  const say = P && S.sit.date === d?.date ? " Tap Start or Bench and the score above moves." : D.length ? " Pick a day to see who plays for both sides." : "";
+  return `<div class="panel" id="days"><div class="panel-h"><div><h2>Day by day</h2><p>${status}${say}</p></div></div>
     ${strip}${body}${after}</div>`;
 }
 // a day's players for both sides (Martin, Nov 28): starters, then who sits; an expected add (M20) tagged
+// Dec 27: your side is the lineup picked for that day (S.sit), each player with the button that starts or benches him
+function yourRows(w, date, rows) {
+  const P = S.sit?.date === date && pickOf(w); if (!P) return rows;
+  const was = Object.fromEntries(rows.map(r => [r.name, r])), pl = Object.fromEntries(P.players.map(p => [p.name, p]));
+  const row = (n, slot) => ({ ...was[n], ...pl[n], name: n, slot, start: slot !== "BN", mine: !!pl[n]?.add, add: false });
+  return [...(P.slots.length ? P.slots : P.start.map(n => ["", n])).map(([s, n]) => n ? row(n, s) : { slot: s, start: true }), ...P.sit.map(n => row(n, "BN")), ...rows.filter(r => !pl[r.name]).map(r => ({ ...r, slot: "BN", start: false }))];
+}
+const luEmpty = r => `<li class="sits"><span class="sl">${esc(r.slot)}</span><span class="small muted">Empty</span></li>`;
+const luDoes = (w, r) => r.tap ? `<small title="What your odds do if you ${r.start ? "bench" : "start"} him${r.tap.with ? ` for ${esc(r.tap.with)}` : ""}">${tapDoes(r.tap, lineupCards(w).live, 1)}</small>` : "";
+const luBtn = r => r.tap ? `<button class="btn lu-b" data-act="sit-tap" data-name="${esc(r.name)}" aria-label="${r.start ? "Bench" : "Start"} ${esc(r.name)}">${r.start ? "Bench" : "Start"}</button>` : "";
+const luAdd = r => r.mine ? `<span class="tag plan" title="Not on your roster: this option adds him">add</span>` : "";
 const luRow = (n, { slot, sub, right = "", tags = "", off } = {}) => `<li${off ? ` class="sits"` : ""}>${slot != null ? `<span class="sl">${esc(slot)}</span>` : ""}${face(n)}<div class="lu-n"><div>${nameBtn(n)}${tags}</div><small>${sub}</small></div>${right}</li>`;
 function dayLineups(d, w) {  // yours as Start / sit sets it (d.mine), in slot order
-  const side = (ps, who) => `<div class="lu"><h3>${who}<span>${plural(ps.filter(p => p.start).length, "start")}</span></h3>${ps.length ? `<ul>${ps.map(p => luRow(p.name, { slot: p.slot, off: !p.start, sub: `${esc(p.nba || "")}${p.vs ? ` · plays ${esc(p.vs)}` : ""}${p.start ? "" : " · sits"}`,
-    right: p.plays == null ? "" : `<div class="lu-l ${p.plays < 70 ? "neg" : "muted"}">${p.plays}% to play</div>`,
-    tags: (p.add ? `<span class="tag" title="Not on their roster: a free agent the model expects them to stream into their open spot. Turn it off in Settings">expected add</span>` : "") + (who === "You" ? claimedTag(w, p.name) + rowHealth(p.name) : "") })).join("")}</ul>` : `<p class="small muted">Nobody with a game left.</p>`}</div>`;
-  return `<div class="lus">${side(d.mine || d.players[0], "You")}${side(d.players[1], esc(w.opponent))}</div>`;
+  const side = (ps, who) => `<div class="lu"><h3>${who}<span>${plural(ps.filter(p => p.start && p.name).length, "start")}</span></h3>${ps.length ? `<ul>${ps.map(p => !p.name ? luEmpty(p) : luRow(p.name, { slot: p.slot, off: !p.start, sub: `${esc(p.nba || "")}${p.vs ? ` · plays ${esc(p.vs)}` : ""}${p.start ? "" : " · sits"}`,
+    right: (p.plays == null ? "" : `<div class="lu-l ${p.plays < 70 ? "neg" : "muted"}">${p.plays}% to play${luDoes(w, p)}</div>`) + luBtn(p),
+    tags: luAdd(p) + (p.add ? `<span class="tag" title="Not on their roster: a free agent the model expects them to stream into their open spot. Turn it off in Settings">expected add</span>` : "") + (who === "You" ? claimedTag(w, p.name) + rowHealth(p.name) : "") })).join("")}</ul>` : `<p class="small muted">Nobody with a game left.</p>`}</div>`;
+  return `<div class="lus">${side(yourRows(w, d.date, d.mine || d.players[0]), "You")}${side(d.players[1], esc(w.opponent))}</div>`;
 }
 // today: both lineups in slot order with live lines, then tonight's totals against what was expected
 function todayLineups(w, N) {
-  const gs = N.games, counts = N.empty.reduce((m, sl) => ({ ...m, [sl]: (m[sl] || 0) + 1 }), {});
+  const picked = S.sit?.date === w.today && pickOf(w), gs = N.games, counts = N.empty.reduce((m, sl) => ({ ...m, [sl]: (m[sl] || 0) + 1 }), {});
   const empty = Object.entries(counts).map(([sl, n]) => n > 1 ? `${n} ${esc(sl)}` : esc(sl));
   const line = l => !l.played ? `<span class="muted">Didn't play</span>`
     : `<span><b>${l.PTS}</b> pts <b>${l.REB}</b> reb <b>${l.AST}</b> ast</span><small>${[`${l.FGM}/${l.FGA} FG`, l.FTA && `${l.FTM}/${l.FTA} FT`, ...[["FG3M", "3pm"], ["STL", "stl"], ["BLK", "blk"], ["TOV", "to"]].filter(([k]) => l[k]).map(([k, n]) => `${l[k]} ${n}`)].filter(Boolean).join(" · ")}</small>`;
   const st = r => r.line || r.locked ? gs.find(g => g.tip === r.tip && g.teams.includes(r.nba))?.status === 3 ? "final" : `<b class="live">live</b>`   : esc(r.at || "today");
-  const side = (rows, who) => `<div class="lu"><h3>${who}<span>${plural(rows.filter(r => r.slot !== "BN").length, "player")} tonight</span></h3>${!rows.length ? `<p class="small muted">Nobody plays today.</p>` : `<ul>${rows.map(r => luRow(r.name, { slot: r.slot, off: r.slot === "BN", sub: r.vs ? `${esc(r.vs)} · ${st(r)}` : "no game",
-      tags: (r.status ? `<span class="tag ${["O", "INJ", "SUSP"].includes(r.status) ? "out" : ""}">${esc(r.status)}</span>` : "") + (who === "You" ? claimedTag(w, r.name) + (r.locked ? "" : rowHealth(r.name)) : ""),
-      right: `<div class="lu-l">${r.line ? line(r.line) : r.locked ? `<span class="muted">–</span>` : `<span class="${r.plays < 70 ? "neg" : "muted"}">${r.plays}% to play</span>`}</div>` })).join("")}
-      ${who === "You" && empty.length ? `<li class="sits"><span class="sl">Empty</span><span class="small">${and(empty)}: ${N.sat?.length ? `starting ${and(N.sat.map(esc))} would hurt your odds` : "nobody else of yours with a game fits"}</span></li>` : ""}</ul>`}</div>`;
+  const side = (rows, who) => `<div class="lu"><h3>${who}<span>${plural(rows.filter(r => r.slot !== "BN" && r.name).length, "player")} tonight</span></h3>${!rows.length ? `<p class="small muted">Nobody plays today.</p>` : `<ul>${rows.map(r => !r.name ? luEmpty(r) : luRow(r.name, { slot: r.slot, off: r.slot === "BN", sub: r.vs ? `${esc(r.vs)} · ${st(r)}` : "no game",
+      tags: luAdd(r) + (r.status ? `<span class="tag ${["O", "INJ", "SUSP"].includes(r.status) ? "out" : ""}">${esc(r.status)}</span>` : "") + (who === "You" ? claimedTag(w, r.name) + (r.locked ? "" : rowHealth(r.name)) : ""),
+      right: `<div class="lu-l">${r.line ? line(r.line) : r.locked ? `<span class="muted">–</span>` : `<span class="${r.plays < 70 ? "neg" : "muted"}">${r.plays}% to play</span>${who === "You" ? luDoes(w, r) : ""}`}</div>${who === "You" ? luBtn(r) : ""}` })).join("")}
+      ${who === "You" && !picked && empty.length ? `<li class="sits"><span class="sl">Empty</span><span class="small">${and(empty)}: ${N.sat?.length ? `starting ${and(N.sat.map(esc))} would hurt your odds` : "nobody else of yours with a game fits"}</span></li>` : ""}</ul>`}</div>`;
   const night = N.night && `<div class="tw lu-t"><table><thead><tr><th>${tip("Tonight", "Your starters' and theirs in games that have tipped off, live from nba.com, against every starter tonight at his chance to play: so far / expected")}</th>
     ${Object.keys(N.night).map(c => `<th class="n ${punted(c) ? "punted-col" : ""}">${lab(c)}</th>`).join("")}</tr></thead><tbody>
     ${[["you", "You"], ["them", w.opponent]].map(([k, n]) => `<tr><td class="pname">${esc(n)}</td>${Object.entries(N.night).map(([c, d]) => { const [a, b] = d[k], f = v => v == null ? "—" : c.endsWith("%") ? v.toFixed(1) : Math.round(v);
       return `<td class="n ${punted(c) ? "punted-col" : ""}">${f(a)} <span class="muted small">/ ${f(b)}</span></td>`; }).join("")}</tr>`).join("")}</tbody></table></div>`;
-  return `<div class="lus">${side(N.you, "You")}${N.them ? side(N.them, esc(w.opponent)) : ""}</div>${night || ""}`;
+  return `<div class="lus">${side(yourRows(w, w.today, N.you), "You")}${N.them ? side(N.them, esc(w.opponent)) : ""}</div>${night || ""}`;
 }
 // Q39d: the add plan, compact: the plan's adds by day (the same plan as Pickups' streams), Use this on the next best
 // other paths, Undo on your pick. The whole streams panel (adds to use, who streams may drop, every stream) is on Pickups
@@ -1890,60 +1922,80 @@ function assumed(w) {
 }
 // Start / sit (Dec 27, Martin: "should actually have options to choose what to do to win"): a day's lineups side by side
 // with this week's odds on each (/api/lineup, model.try_lineup()), and one tap starts or benches anyone and scores it again.
-// S.sit = {w, date, key: the option picked ("custom": on, your own starters), data}; nothing is saved or sent to Yahoo
+// S.sit = {w, date, key: the option picked ("custom": on, your own starters), data}; S.picks keeps each day's pick, and the
+// other days' count in every score (held). Overview and Start / sit share both; nothing is saved or sent to Yahoo
 function askSit(w, date, more = {}) {
-  const was = S.sit?.date === date ? S.sit : {}, T = S.sit = { date, key: was.key, on: was.on, use: was.use, data: was.data, q: was.q, ...more.set, w };
+  const was = S.sit?.date === date ? S.sit : { ...S.picks[date], q: S.sit?.q }, T = S.sit = { date, key: was.key, on: was.on, use: was.use, data: was.data, q: was.q, ...more.set, w };
   // who could be added for that day: the combo's own move first, then the best streams
   const adds = w.adds?.left === 0 ? [] : [...new Map([...(w.plan?.moves || []).filter(m => m.day === date && !m.back), ...(w.streams || [])].map(m => [m.add || m.name, m.drop || null]).reverse()).entries()].reverse().slice(0, 12);
   T.q = Promise.resolve(was.q).then(async () => {  // one at a time, so quick taps each count
     if (S.sit !== T && !more.tap) return;
-    const cur = S.sit.date === date ? S.sit : T;
+    const cur = S.sit?.date === date ? S.sit : T;
+    const held = Object.fromEntries(Object.entries({ [w.today]: { key: "yours" }, ...S.picks }).filter(([d, p]) => d !== date && (p.on || ["yours", "full"].includes(p.key))).map(([d, p]) => [d, p.on || p.key]));
     let r;
-    try { r = await api("/api/lineup", { ...weekBody(), date, key: cur.key || null, on: cur.on || null, tap: more.tap || null, adds, use: cur.use || null }); } catch (e) { r = { error: e.message }; }
-    if (S.sit.date !== date) return;
-    // your own lineup stops fitting when the roster changes under it: back to the best one
+    try { r = await api("/api/lineup", { ...weekBody(), date, key: cur.key || null, on: cur.on || null, tap: more.tap || null, adds, use: cur.use || null, held }); } catch (e) { r = { error: e.message }; }
+    if (S.sit?.date !== date) return;
+    // your own lineup stops fitting when the roster changes under it: back to the one it opens on
     if (r.error && cur.on && !more.tap) { cur.on = null; cur.key = null; return askSit(cur.w, date); }
-    cur.error = r.error; if (!r.error) { cur.data = r; cur.key = r.pick?.key; cur.on = r.pick?.key === "custom" ? r.pick.start : null; cur.use = r.pick?.add || null; }
-    if (inRoom("week")) render();
+    cur.error = r.error; if (!r.error) { cur.data = r; cur.key = r.pick?.key; cur.on = r.pick?.key === "custom" ? r.pick.start : null; cur.use = r.pick?.add || null; S.picks[date] = { key: cur.key, on: cur.on, use: cur.use }; }
+    if (inRoom("week")) render(); else pulse();
   });
+}
+// the day on screen, one for Overview and Start / sit, and its lineups asked for when the week or the day changed
+function sitAsk(w) {
+  const W = S.week, days = w.lineups?.days || [];
+  if (!days.length) return;
+  if (!days.some(x => x.date === W.day)) W.day = (days.find(x => x.date === S.mDay) || days[0]).date;
+  if (!W.streamBusy && (S.sit?.w !== w || S.sit.date !== W.day)) askSit(w, W.day);
+}
+const pickOf = w => w.lineups?.days.length && S.sit?.date === S.week.day && S.sit.data?.pick || null;
+// the week on the lineup picked: your projected finals, odds and calls are its own
+function withPick(w) {
+  const P = pickOf(w);
+  return !P ? w : { ...w, win: P.win, score: P.score, cats: Object.fromEntries(Object.entries(w.cats).map(([c, d]) => [c, { ...d, you: [d.you[0], P.proj[c]], odds: P.cats[c], call: P.calls[c] }])) };
+}
+// the day's lineups as buttons, and what the one picked asks of you: {cards, todo, base: the first, live: categories in play}
+function lineupCards(w) {
+  const P = pickOf(w); if (!P) return null;
+  const D = S.sit.data, err = S.sit.error, opts = P.key === "custom" ? [...D.options, P] : D.options, base = opts[0], day = d => d === w.today ? "Today" : esc(dayName(d));
+  // what the options are compared on: the one or two categories still in play, else the chance to win (the score when that's settled)
+  const live = Object.keys(w.cats).filter(c => !punted(c) && opts.some(o => o.cats[c] > 3 && o.cats[c] < 97)), few = live.length && live.length < 3;
+  const flat = new Set(opts.map(o => chance(o.win / 100))).size < 2;  // they'd all read the same
+  const vs = (o, b) => Object.keys(o.cats).map(c => [c, o.cats[c] - b.cats[c]]).filter(([c, v]) => !punted(c) && Math.abs(v) >= 0.5).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])).slice(0, 2);
+  const chg = xs => xs.map(([c, v]) => `<span class="chg">${lab(c)} <span class="${tone(v)}">${sign1(v)}%</span></span>`).join("");
+  const big = o => few ? live.map(c => `${lab(c)} ${chance(o.cats[c] / 100)}`).join(" · ") : flat && o !== base ? chg(vs(o, base)) || `<span class="chg">About the same</span>` : flat ? `${o.score[0].toFixed(1)}–${o.score[1].toFixed(1)}` : chance(o.win / 100);
+  const NAME = { yours: "Your Yahoo lineup", best: "Best lineup", full: "Fill every slot", custom: "Your pick" };
+  const sub = o => o.add && o.key !== "custom" ? `${o.drop ? `drops ${esc(o.drop)}` : "open spot"}, uses 1 add` : o.sit.length ? `sits ${o.sit.length > 2 ? plural(o.sit.length, "player") : and(o.sit.map(n => esc(n.split(" ").slice(1).join(" ") || n)))}` : "everyone starts";
+  const cards = opts.length < 2 ? "" : `<div class="mu-days so" role="group" aria-label="Lineups">${opts.map(o => `<button class="mu-day" data-act="sit-pick" data-key="${esc(o.key)}" aria-pressed="${o.key === P.key}"><span class="d">${NAME[o.key] || `Add ${esc(o.add)}`}${o.top && opts.length > 1 ? `<span class="tag safe">best</span>` : ""}</span><span class="g">${big(o)}</span><span class="w">${!few && flat && o === base ? "expected score, " : ""}${sub(o)}</span></button>`).join("")}</div>`;
+  const ch = P.change, date = D.date, now = date === w.today;
+  const inn = (ch?.start || []).filter(n => n !== P.add), up = P.start.includes(P.add);
+  const steps = [P.add && `${P.drop ? `drop ${esc(P.drop)}, ` : ""}add ${up ? "and start " : ""}${esc(P.add)}`, inn.length && `start ${and(inn.map(esc))}`, ch?.sit.length && `bench ${and(ch.sit.map(esc))}`].filter(Boolean);
+  const todo = steps.length && (ch || P.add) ? `To do on Yahoo: ${and(steps)}.` : ch ? "This is your Yahoo lineup: nothing to change." : now ? "Today's Yahoo lineup isn't in yet: start these players." : "set this on Yahoo.";
+  const top = opts.find(o => o.top), up2 = P.top || !top ? "" : chg(vs(top, P)), B = !up2 ? "" : ` The best lineup does better: ${up2}`;
+  return { cards, live, few, base: P === base || P.key === base.key ? null : base,
+    todo: `<p><b>${now ? "" : `${day(date)}: `}${todo}</b>${P.out ? ` ${esc(P.out)} made room.` : ""}${B}${err ? ` <span class="neg">${esc(err)}.</span>` : ""}</p>` };
 }
 function lineupPanel(w) {
   const W = S.week, X = w.lineups;
   if (!X) return "";
-  const head = `<div class="panel-h"><div><h2>${tip("Start / sit", "Every lineup is scored on this week's real odds: a close category counts, one that's safe or lost doesn't, so an empty slot can beat a bad shooter when FG% is close. Later days count as Start / sit has them. Nothing here is sent to Yahoo.")}</h2><p>Pick a lineup, or start and bench anyone to see your odds move.</p></div></div>`;
+  const head = `<div class="panel-h"><div><h2>${tip("Start / sit", "Every lineup is scored on this week's real odds: a close category counts, one that's safe or lost doesn't, so an empty slot can beat a bad shooter when FG% is close. Other days count as you picked them, or as Start / sit has them. Nothing here is sent to Yahoo.")}</h2><p>Pick a lineup, or start and bench anyone to see your odds move.</p></div></div>`;
   if (!X.days.length) return `<div class="panel" id="start-sit">${head}<div class="empty"><b>No games left</b>None of your active players has a game left this week.</div></div>`;
-  if (!X.days.some(x => x.date === W.day)) W.day = X.days[0].date;
-  if (!W.streamBusy && (S.sit?.w !== w || S.sit.date !== W.day)) askSit(w, W.day);
-  const D = S.sit?.date === W.day ? S.sit.data : null, err = S.sit?.error, day = d => d === w.today ? "Today" : esc(dayName(d));
-  const strip = X.days.length < 2 ? "" : `<div class="mu-days" role="group" aria-label="Day">${X.days.map(x => `<button class="mu-day" data-act="sit-day" data-date="${x.date}" aria-pressed="${x.date === W.day}"><span class="d">${day(x.date)}</span><span class="w">${x.start.length} start${x.sit.length ? `, ${x.sit.length} sit` : ""}</span></button>`).join("")}</div>`;
-  const wrap = x => `<div class="panel" id="start-sit">${head}${strip}${x}</div>`;
-  if (!D?.pick) return wrap(`<div class="panel-b small muted">${err ? `Couldn't score the lineups: ${esc(err)}. <button class="btn" data-act="sit-retry">Try again</button>` : "Scoring your lineups…"}</div>`);
-  const P = D.pick, opts = P.key === "custom" ? [...D.options, P] : D.options;
-  // what the options are compared on: the one or two categories still in play, else the chance to win (the score when that's settled)
-  const live = Object.keys(w.cats).filter(c => !punted(c) && opts.some(o => o.cats[c] > 3 && o.cats[c] < 97)), few = live.length && live.length < 3;
-  const flat = Math.max(...opts.map(o => o.win)) - Math.min(...opts.map(o => o.win)) < 0.15;
-  const vs = o => Object.keys(o.cats).map(c => [c, o.cats[c] - opts[0].cats[c]]).filter(([c, v]) => !punted(c) && Math.abs(v) >= 0.5).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])).slice(0, 2);
-  const big = o => few ? live.map(c => `${lab(c)} ${chance(o.cats[c] / 100)}`).join(" · ") : flat && o !== opts[0] ? vs(o).map(([c, v]) => `<span class="chg">${lab(c)} <span class="${tone(v)}">${sign1(v)}%</span></span>`).join("") || `<span class="chg">About the same</span>` : flat ? `${o.score[0].toFixed(1)}–${o.score[1].toFixed(1)}` : chance(o.win / 100);
-  const NAME = { yours: "Your Yahoo lineup", best: "Best lineup", full: "Fill every slot", custom: "Your pick" };
-  const sub = o => o.add && o.key !== "custom" ? `${o.drop ? `drops ${esc(o.drop)}` : "open spot"}, uses 1 add` : o.sit.length ? `sits ${o.sit.length > 2 ? plural(o.sit.length, "player") : and(o.sit.map(n => esc(n.split(" ").slice(1).join(" ") || n)))}` : "everyone starts";
-  const cards = `<div class="mu-days so" role="group" aria-label="Lineups">${opts.map(o => `<button class="mu-day" data-act="sit-pick" data-key="${esc(o.key)}" aria-pressed="${o.key === P.key}"><span class="d">${NAME[o.key] || `Add ${esc(o.add)}`}${o.top && opts.length > 1 ? `<span class="tag safe">best</span>` : ""}</span><span class="g">${big(o)}</span><span class="w">${!few && flat && o === opts[0] ? "expected score, " : ""}${sub(o)}</span></button>`).join("")}</div>`;
-  const ch = P.change, now = W.day === w.today;
-  const inn = (ch?.start || []).filter(n => n !== P.add), up = P.start.includes(P.add);
-  const steps = [P.add && `${P.drop ? `drop ${esc(P.drop)}, ` : ""}add ${up ? "and start " : ""}${esc(P.add)}`, inn.length && `start ${and(inn.map(esc))}`, ch?.sit.length && `bench ${and(ch.sit.map(esc))}`].filter(Boolean);
-  const todo = steps.length && (ch || P.add) ? `To do on Yahoo: ${and(steps)}.` : ch ? "This is your Yahoo lineup: nothing to change." : now ? "Today's Yahoo lineup isn't in yet: start these players." : `Set this on Yahoo for ${day(W.day)}.`;
-  const got = Object.keys(w.cats).filter(c => !punted(c) && !live.includes(c)), won = got.filter(c => P.cats[c] >= 97).map(lab), lost = got.filter(c => P.cats[c] <= 3).map(lab);
-  const why = few ? `All ${Object.keys(w.cats).length} categories count. ${[won.length && `${and(won)} ${won.length > 1 ? "are" : "is"} as good as won`, lost.length && `${and(lost)} ${lost.length > 1 ? "are" : "is"} as good as lost`].filter(Boolean).join(", ")}, so the options show ${and(live.map(lab))}. ` : "", win = few ? `You win the week ${chance(P.win / 100)} of the time with this lineup.` : "";
-  return wrap(`${cards}<div class="panel-b" aria-live="polite"><p style="margin:0"><b>${todo}</b></p><p class="small muted" style="margin:4px 0 0">${why}${win}${P.out ? ` ${esc(P.out)} made room.` : ""}${err ? ` <span class="neg">${esc(err)}.</span>` : ""}</p></div>${sitRows(w, X, D, live)}`);
+  const err = S.sit?.error, day = d => d === w.today ? "Today" : esc(dayName(d)), own = d => ["custom", "full"].includes(S.picks[d]?.key) || S.picks[d]?.use;
+  const strip = X.days.length < 2 ? "" : `<div class="mu-days" role="group" aria-label="Day">${X.days.map(x => `<button class="mu-day" data-act="sit-day" data-date="${x.date}" aria-pressed="${x.date === W.day}"><span class="d">${day(x.date)}</span><span class="w">${own(x.date) ? "your pick" : `${x.start.length} start${x.sit.length ? `, ${x.sit.length} sit` : ""}`}</span></button>`).join("")}</div>`;
+  const wrap = x => `<div class="panel" id="start-sit">${head}${strip}${x}</div>`, C = lineupCards(w);
+  if (!C) return wrap(`<div class="panel-b small muted">${err ? `Couldn't score the lineups: ${esc(err)}. <button class="btn" data-act="sit-retry">Try again</button>` : "Scoring your lineups…"}</div>`);
+  return wrap(`${C.cards}<div class="panel-b sit-do" aria-live="polite">${C.todo}</div>${board(withPick(w), C.base, "The score so far plus what's left of the week with this lineup, against theirs")}${sitRows(w, X, S.sit.data, C.live)}`);
 }
+// what one tap does to your odds: the categories it moves most, and who makes room
+const tapDoes = (t, live, most = 2) => { const cs = Object.entries(t.cats).filter(([c, v]) => Math.abs(v) >= 0.5 && (live.length > 2 || live.includes(c))).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])).slice(0, most);
+  return `${cs.map(([c, v]) => `<span style="white-space:nowrap">${lab(c)} <span class="${tone(v)}">${sign1(v)}%</span></span>`).join(", ") || `<span class="muted">no real change</span>`}${t.with && most > 1 ? ` <span class="muted">for ${esc(t.with)}</span>` : ""}`; };
 // the lineup on screen in Yahoo's slot order, each with what flipping his call does and the button that does it
 function sitRows(w, X, D, live) {
   const P = D.pick, by = Object.fromEntries(P.players.map(p => [p.name, p])), lift = Object.fromEntries((X.days.find(x => x.date === D.date)?.options || []).map(o => [o.name, o.lift]));
   const rows = [...(P.slots.length ? P.slots : P.start.map(n => ["Start", n])), ...P.sit.map(n => ["BN", n])];
   const boost = l => !l || Math.abs(l.MIN) < 1 ? "" : `<div class="small muted">${sign1(l.MIN)} min with ${and(l.out.map(o => esc(o.name)))} out</div>`;
-  const does = t => { const cs = Object.entries(t.cats).filter(([c, v]) => Math.abs(v) >= 0.5 && (live.length > 2 || live.includes(c))).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])).slice(0, 2);
-    return `${cs.map(([c, v]) => `<span style="white-space:nowrap">${lab(c)} <span class="${tone(v)}">${sign1(v)}%</span></span>`).join(", ") || `<span class="muted">no real change</span>`}${t.with ? ` <span class="muted">for ${esc(t.with)}</span>` : ""}`; };
   return `<div class="tw"><table class="sit"><thead><tr><th>Slot</th><th>Player</th><th class="n" title="Chance he plays this game: how often he suits up, cut by an injury tag">Plays</th><th class="eff" title="What your odds do if you flip his call">If you switch him</th><th></th></tr></thead><tbody>${rows.map(([s, n]) => {
-    const p = by[n], eff = !p ? "" : p.tap ? does(p.tap) : `<span class="muted">${p.locked ? "his game has started" : "no slot fits him"}</span>`;
+    const p = by[n], eff = !p ? "" : p.tap ? tapDoes(p.tap, live) : `<span class="muted">${p.locked ? "his game has started" : "no slot fits him"}</span>`;
     return !n ? `<tr><td class="muted">${esc(s)}</td><td colspan="4" class="muted">Empty</td></tr>` : `<tr${p.start ? "" : ` class="bn"`}><td class="muted">${esc(s)}</td><td class="pname"><span class="pc" style="display:inline-flex;vertical-align:middle">${face(n, "sm")}${nameBtn(n)}</span>${p.add ? `<span class="tag plan" title="Not on your roster: this option adds him">add</span>` : claimedTag(w, n)}${boost(lift[n])}<div class="small eff-ph">${p.start ? "Bench him" : "Start him"}: ${eff}</div></td>
       <td class="n ${p.locked ? "muted" : p.plays < 70 ? "neg" : p.plays < 85 ? "" : "muted"}">${p.locked ? "Locked" : `${p.plays}%`}</td><td class="small eff">${eff}</td>
       <td class="n">${p.tap ? `<button class="btn" data-act="sit-tap" data-name="${esc(n)}" aria-label="${p.start ? "Bench" : "Start"} ${esc(n)}">${p.start ? "Bench" : "Start"}</button>` : ""}</td></tr>`; }).join("")}</tbody></table></div>`;
@@ -2015,7 +2067,7 @@ async function loadWeek(opponent) {
     S.pool = S.pool.filter(n => !r.pool_gone.includes(n)); if (!S.pool.length) S.pool = null; store.set("pool", S.pool);
   }
   if (r.error && W.data && !W.data.error) { toast(`Couldn't update the week (${r.error}). Showing the last numbers.`); r = W.data; }
-  W.data = r; W.loading = W.streamBusy = W.swap = false; if (S.week === W) pulse();
+  W.data = r; W.loading = W.streamBusy = W.swap = false; if (S.week === W) { sitAsk(r); pulse(); }
   if (S.week === W && (inRoom("week") || S.view === "pickups")) render();  // Q39e: Pickups' streams side
 }
 
@@ -3104,8 +3156,9 @@ function renderShell() {
 function pulse() {
   const el = $("#pulse"), w = S.week.data; if (!el) return;
   if (!w?.opponent || w.error) { el.innerHTML = ""; return; }
+  const P = pickOf(w), win = !P ? w.win : inRoom("week") ? P.win : S.sit.data.options[0].win, C = inRoom("week") && lineupCards(w);
   const tn = w.tonight, nx = w.night?.lock?.next?.tip && w.night.lock.next, A = w.adds;
-  el.innerHTML = `<button data-go="matchup" title="Open Matchup">vs ${esc(w.opponent)} <b style="color:${oddsInk(w.win / 100)}">${chance(w.win / 100)}</b></button>${A ? `<button data-go="matchup/add-plan" title="Open Streams">${A.left ? plural(A.left, "add") : "No adds"} left</button>` : ""}${tn?.on ? `<span><b class="live">live</b> ${plural(tn.on, "game")}</span>` : ""}${nx ? `<span>Next tip ${esc(nx.at)}</span>` : ""}${(t => t ? `<span class="p-sync" title="When Yahoo was last read">Yahoo ${esc(ago(t))}</span>` : "")(S.state.sources?.find(x => x.key === "yahoo")?.fetched || S.state.pulled)}`;
+  el.innerHTML = `<button data-go="matchup" title="Open Matchup">vs ${esc(w.opponent)} <b style="color:${oddsInk(win / 100)}">${chance(win / 100)}</b>${C?.few ? C.live.map(c => ` · ${lab(c)} <b style="color:${oddsInk(P.cats[c] / 100)}">${chance(P.cats[c] / 100)}</b>`).join("") : ""}</button>${A ? `<button data-go="matchup/add-plan" title="Open Streams">${A.left ? plural(A.left, "add") : "No adds"} left</button>` : ""}${tn?.on ? `<span><b class="live">live</b> ${plural(tn.on, "game")}</span>` : ""}${nx ? `<span>Next tip ${esc(nx.at)}</span>` : ""}${(t => t ? `<span class="p-sync" title="When Yahoo was last read">Yahoo ${esc(ago(t))}</span>` : "")(S.state.sources?.find(x => x.key === "yahoo")?.fetched || S.state.pulled)}`;
 }
 // once your league is in, every other room's data loads one request at a time, so a tab opens with it there
 async function preload() {
@@ -3382,7 +3435,7 @@ document.addEventListener("click", async e => {
   if (act === "tn-clear") { store.set("tnPick", {}); S.week.streamBusy = true; render(); return loadWeek(); }
   if (act === "tn-retry") { S.tonight = { names: [], pick: {} }; return render(); }
   if (act === "week-retry") { S.week = {}; return render(); }
-  if (act === "sit-day") { S.week.day = t.dataset.date; return render(); }
+  if (act === "sit-day") { S.week.day = S.mDay = t.dataset.date; return render(); }
   if (act === "sit-pick") { if (t.dataset.key !== "custom") askSit(S.sit.w, S.sit.date, { set: { key: t.dataset.key, on: null } }); return; }
   if (act === "sit-tap") { if (!S.sit.on) S.sit.on = S.sit.data.pick.start; return askSit(S.sit.w, S.sit.date, { tap: t.dataset.name }); }
   if (act === "sit-retry") { S.sit = null; return render(); }
@@ -3390,8 +3443,9 @@ document.addEventListener("click", async e => {
   if (act === "fold") { store.set("open." + t.dataset.key, !isOpen(t.dataset.key)); return render(); }
   if (act === "recap-toggle") { S.recapOpen = t.getAttribute("aria-expanded") !== "true"; store.set("recapOpen", S.recapOpen); return render(); }
   // Q39d: Day by day's day (kept across reloads of the week), Do now's Today's lineup, What this counts' Stop punting
-  if (act === "day-pick") { S.mDay = t.dataset.date; return render(); }
-  if (act === "day-go") { S.mDay = t.dataset.date; render(); return jumpTo("days"); }
+  const dayTo = d => { S.mDay = d; if (S.week.data?.lineups?.days.some(x => x.date === d)) S.week.day = d; };
+  if (act === "day-pick") { dayTo(t.dataset.date); return render(); }
+  if (act === "day-go") { dayTo(t.dataset.date); render(); return jumpTo("days"); }
   if (act === "punt-clear") return setPunt([]);
   if (act === "sched-retry") { S.sched = {}; return render(); }
   if (act === "sched-day") { S.plan.day = t.dataset.date; return render(); }
@@ -3500,7 +3554,7 @@ document.addEventListener("change", async e => {
   if (t.id === "me-team") {  // switch which team is yours: everything team-specific starts over
     t.disabled = true;
     try {
-      fresh(await api("/api/me", { team: t.value })); S.week = {}; S.sched = {}; S.drops = {}; S.recap = {}; S.news = {}; S.strategy = {}; S.card = {}; Object.assign(S.find, { list: null, ask: null, old: false }); S.league.team = S.league.data = null;
+      fresh(await api("/api/me", { team: t.value })); S.week = {}; S.sit = null; S.picks = {}; S.sched = {}; S.drops = {}; S.recap = {}; S.news = {}; S.strategy = {}; S.card = {}; Object.assign(S.find, { list: null, ask: null, old: false }); S.league.team = S.league.data = null;
       Object.assign(S.trade, { give: new Set(), get: new Set(), team: null, roster: null, result: null, ask: null });
       S.improve = { kind: null, list: null }; S.move = { add: "", drop: "", day: "", result: null, busy: false };
       toast(`You're ${t.value} now`);

@@ -2203,9 +2203,19 @@ def test_all():
         model.SIT_MIN = floor
     # Dec 27: Start / sit's picker. Its best option is Start / sit's own lineup; a tap flips one call and is scored as that
     # tap said it would be, tapping back undoes it; a full lineup makes room; what doesn't fit or has tipped is refused
-    tl = ys.try_lineup(opp="Them")
+    tl = ys.try_lineup(opp="Them", key="best")
     ss0 = ys.start_sit("Them")["days"][0]
     assert tl["pick"]["start"] == ss0["start"] and tl["options"][0]["key"] == "yours" and sum(o["key"] == tl["pick"]["key"] for o in tl["options"]) == 1
+    # it opens on your Yahoo lineup; with every day on per-game value's lineup, its odds and projected final are the headline's
+    assert ys.try_lineup(opp="Them")["pick"]["key"] == "yours"
+    tw, dd = ys.this_week("Them"), [x["date"] for x in ys.start_sit("Them")["days"]]
+    fu = ys.try_lineup(opp="Them", key="full", held=dict.fromkeys(dd, "full"))["pick"]
+    assert all(abs(fu["cats"][c] - x["odds"]) < 0.2 and abs(fu["proj"][c] - x["you"][1]) < 0.2 and fu["calls"][c] == x["call"] for c, x in tw["cats"].items()), (fu, tw["cats"])
+    # another day's pick counts here too, one that can't be played is let go
+    if later := next((x for x in ys.start_sit("Them")["days"][1:] if len(x["start"]) > 1), None):
+        few = ys.try_lineup(opp="Them", key="best", held={later["date"]: later["start"][1:]})["pick"]
+        assert few["proj"]["PTS"] < tl["pick"]["proj"]["PTS"]
+        assert ys.try_lineup(opp="Them", key="best", held={later["date"]: "yours", "2020-01-01": ["nobody at all"]})["pick"]["proj"] == tl["pick"]["proj"]
     pl = next(p for p in tl["pick"]["players"] if p["start"] and p.get("tap"))
     t1 = ys.try_lineup(opp="Them", on=tl["pick"]["start"], tap=pl["name"])["pick"]
     assert pl["name"] in t1["sit"] and t1["change"]["sit"] and all(

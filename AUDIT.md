@@ -695,4 +695,6 @@ Not changed: a player back from a long absence who plays, sits one and returns r
 
 **Picker (same day):** `try_lineup()`'s best option equals Start / sit's lineup on every day of the Dec 23 replay and today; a tap changes the odds by what the row said (test_model). **Guard:** `jumps` had 2 UNEXPLAINED on old and new code alike (LeBron, Shamet Dec 25: due back that day, pulled 11 PM with the game tipped and both still out, so their next game goes 46% to 28%, rightly). Named "missed his return game"; only those 2 needed it. 0 to look at.
 
+**Overview counted a lineup Martin hadn't set (same day, fixed):** its projected final filled all 10 slots while he had 7 starting. Before / after on the 3:47 PM pull: FG% 45.0 / 45.2 (81.7% / 85.7% to win it), 3PM 74 / 67, PTS 708 / 658, REB 261 / 247, AST 196 / 179, TO 106 / 99. `try_lineup()` with every day on "full" equals the old headline to 0.2 on all nine categories (test_model). Untested: whether the actual-lineup odds are better calibrated than the filled-slots ones; no replay of set lineups does that yet.
+
 **Not changed:** the add plan and the headline odds still assume your best per-game lineup, so they show FG% 77% (80% with Hayes) where Start / sit's lineup gives about 80% (83%).

@@ -405,7 +405,9 @@ def api(path, q, body):
         on = [n for n in body["on"] if isinstance(n, str)] if isinstance(body.get("on"), list) else None
         return b.try_lineup(body.get("date"), body.get("key"), on, body.get("tap"), [x for x in body.get("adds") or () if isinstance(x, list) and len(x) == 2][:12],
                             body.get("use"), None, punt,
-                            body.get("cats") or (), body.get("weights") or None, not body.get("ignore_claims")) or {}
+                            body.get("cats") or (), body.get("weights") or None, not body.get("ignore_claims"),
+                            {str(d): v if v in ("yours", "full") else [n for n in v if isinstance(n, str)]
+                             for d, v in (body.get("held") or {}).items() if v in ("yours", "full") or isinstance(v, list)}) or {}
     if path == "/api/recap":  # Q33: last week (or ?week=N) and the season so far, from data/history.jsonl
         return lg.recap(int(q.get("week", ["-1"])[0]))
     if path == "/api/today":  # Q31: game day, tonight's games, lineups, live lines and the week day by day
