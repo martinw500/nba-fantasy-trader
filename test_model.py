@@ -2171,6 +2171,9 @@ def test_all():
     assert lined({"Player 198": "Util"}, 1, **tue)._so_far()["Me"]["PTS"] == 100  # he didn't play: nobody fills in
     assert lined({"Player 198": "Util"}, 2, **tue)._so_far()["Me"]["PTS"] == 130  # an empty slot: the best bench player who played
     assert lined({"Player 198": "Util"}, 2, **tue, pulled="2026-10-26T23:59:00-07:00")._so_far()["Me"]["PTS"] == 100  # still benched after his tip: left empty on purpose
+    tw_ = model.datetime.fromisoformat(next(g["tip"] for g in lined({}, **tue).live.values() if "AAA" in g["teams"]))
+    near = lambda m: lined({"Player 198": "Util"}, 2, **tue, pulled=(tw_ - model.timedelta(minutes=m)).astimezone().isoformat())._so_far()["Me"]["PTS"]
+    assert near(4) == 100 and near(model.SET_MIN + 30) == 130  # benched minutes before his tip: he sat; an hour before, the slot may still be filled
     assert lined({}, 1, **tue)._so_far()["Me"]["PTS"] == 100  # B14: no starter set at all, the lineup wasn't set: nothing counts
     # Dec 23 (Martin: "im not sitting podz??"): today's Start / sit is the lineup set on Yahoo, each in the slot he's in,
     # until a change gains SIT_MIN; what's changed is then measured against it

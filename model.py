@@ -211,6 +211,7 @@ PCT_NOISE = 1.5                                    # FG%/FT% variance vs coin-fl
 # per category, or one on FG%, gained nothing (python backtest.py corr)
 WEEK_LOAD = 0.5
 SIT_MIN = 0.003  # today's Start / sit leaves your Yahoo lineup alone for less than this share of the week (AUDIT.md Dec 21: changes under 0.3 points add nothing)
+SET_MIN = 30  # minutes: a lineup pulled this close to a tip-off is the one that played (_counted; the app pulls every 15)
 GH = (lambda x, w: (x, w / w.sum()))(*np.polynomial.hermite_e.hermegauss(5))  # N(0, 1) nodes, weights (3 give the same)
 WEAK = 0.35                                        # a "weak spot" / punt hint: winning a category under 35% of
                                                    # weeks (about the bottom 10% of team-categories once odds are calibrated)
@@ -2117,9 +2118,11 @@ class League:
         starters = [k for k, s in slot.items() if s not in BENCH and k in self.rosters.get(team, ())]
         if not starters:  # B14: every starting slot empty, so the lineup wasn't set (Yahoo carries yesterday's over) and
             return []     # nothing counts: John Ball, Nov 6 and 7, banked 0 both nights where the fill-in gave him 413 and 212
-        # Dec 27: one still on the bench in a pull after his game tipped stayed there: a slot left empty on purpose isn't filled
+        # Dec 27: one still on the bench in a pull after his game tipped, or in the last SET_MIN minutes before it (the app
+        # pulls every 15), stayed there: a slot left empty on purpose isn't filled. Suggs and Black, benched at 3:56 for a
+        # 4:00 tip, counted as started until the next pull
         at = self.snap.get("pulled") and datetime.fromisoformat(self.snap["pulled"]).astimezone(timezone.utc)
-        sat = {n for g in self.live.values() if at and g["date"] == d and g.get("tip") and datetime.fromisoformat(g["tip"]) <= at for n in g["teams"]}
+        sat = {n for g in self.live.values() if at and g["date"] == d and g.get("tip") and datetime.fromisoformat(g["tip"]) <= at + timedelta(minutes=SET_MIN) for n in g["teams"]}
         held, bench = set(starters), [k for k in keys if slot.get(k) == "BN" and self.nba.get(k) not in sat]
         empty = [k for k in self._lineup(starters + bench) if k not in held][:max(self.lineup - len(starters), 0)]
         return [k for k in keys if k in held] + empty

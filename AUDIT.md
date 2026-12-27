@@ -697,4 +697,6 @@ Not changed: a player back from a long absence who plays, sits one and returns r
 
 **Overview counted a lineup Martin hadn't set (same day, fixed):** its projected final filled all 10 slots while he had 7 starting. Before / after on the 3:47 PM pull: FG% 45.0 / 45.2 (81.7% / 85.7% to win it), 3PM 74 / 67, PTS 708 / 658, REB 261 / 247, AST 196 / 179, TO 106 / 99. `try_lineup()` with every day on "full" equals the old headline to 0.2 on all nine categories (test_model). Untested: whether the actual-lineup odds are better calibrated than the filled-slots ones; no replay of set lineups does that yet.
 
+**Benched at 3:56, counted as started at 4:00 (same day, fixed):** the empty-slot rule (AUDIT's `lineups` replays, all on pulls hours before tip) put Suggs and Black in Martin's 3 empty slots the minute they tipped, until the next pull. A pull within `SET_MIN` (30) minutes of a tip now stands. The 30 is two pulls of 15, picked by hand, not fitted.
+
 **Not changed:** the add plan and the headline odds still assume your best per-game lineup, so they show FG% 77% (80% with Hayes) where Start / sit's lineup gives about 80% (83%).
