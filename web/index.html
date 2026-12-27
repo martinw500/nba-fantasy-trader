@@ -1931,7 +1931,8 @@ function lineupPanel(w) {
   const inn = (ch?.start || []).filter(n => n !== P.add), up = P.start.includes(P.add);
   const steps = [P.add && `${P.drop ? `drop ${esc(P.drop)}, ` : ""}add ${up ? "and start " : ""}${esc(P.add)}`, inn.length && `start ${and(inn.map(esc))}`, ch?.sit.length && `bench ${and(ch.sit.map(esc))}`].filter(Boolean);
   const todo = steps.length && (ch || P.add) ? `To do on Yahoo: ${and(steps)}.` : ch ? "This is your Yahoo lineup: nothing to change." : now ? "Today's Yahoo lineup isn't in yet: start these players." : `Set this on Yahoo for ${day(W.day)}.`;
-  const why = few ? `Only ${and(live.map(lab))} ${live.length > 1 ? "are" : "is"} still in play. ` : "", win = few ? `You win the week ${chance(P.win / 100)} of the time with this lineup.` : "";
+  const got = Object.keys(w.cats).filter(c => !punted(c) && !live.includes(c)), won = got.filter(c => P.cats[c] >= 97).map(lab), lost = got.filter(c => P.cats[c] <= 3).map(lab);
+  const why = few ? `All ${Object.keys(w.cats).length} categories count. ${[won.length && `${and(won)} ${won.length > 1 ? "are" : "is"} as good as won`, lost.length && `${and(lost)} ${lost.length > 1 ? "are" : "is"} as good as lost`].filter(Boolean).join(", ")}, so the options show ${and(live.map(lab))}. ` : "", win = few ? `You win the week ${chance(P.win / 100)} of the time with this lineup.` : "";
   return wrap(`${cards}<div class="panel-b" aria-live="polite"><p style="margin:0"><b>${todo}</b></p><p class="small muted" style="margin:4px 0 0">${why}${win}${P.out ? ` ${esc(P.out)} made room.` : ""}${err ? ` <span class="neg">${esc(err)}.</span>` : ""}</p></div>${sitRows(w, X, D, live)}`);
 }
 // the lineup on screen in Yahoo's slot order, each with what flipping his call does and the button that does it
