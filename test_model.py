@@ -1885,6 +1885,21 @@ def test_all():
     assert ow["paths"][1]["win"] == o_f[0]["win"] == om.add_drop(o_top)["week"]["win"][1] and ow["plan"]["gain"] >= o_mv["gain"]
     assert all(p["moves"][0] == ow["paths"][1]["moves"][0] and p["adds"] == len(p["moves"]) for p in ow["paths"][1:])
     assert sum(1 for p in ow["paths"] if p.get("pick")) == 1
+    # Dec 28 (Martin: "why does it only let me check between 0 adn 1 adds??"): an open-spot week's paths can be picked too,
+    # by key (a deep one replayed) or by number of adds, and the pick is the plan
+    for x_ in [*ow["paths"], *om.this_week(deep=True)["paths"]]:
+        o_c = om.this_week(choose=x_["key"])
+        o_p = next(p for p in o_c["paths"] if p.get("pick"))
+        assert o_c["chosen"] and (o_p["key"], o_p["win"], o_p["moves"]) == (x_["key"], x_["win"], x_["moves"])
+        assert [m["add"] for m in (o_c["plan"] or {"moves": []})["moves"]] == [m["add"] for m in x_["moves"]]
+    for n_ in {p["adds"] for p in ow["paths"]}:
+        o_c = om.this_week(adds=n_)
+        assert o_c["chosen"] and next(p["adds"] for p in o_c["paths"] if p.get("pick")) == n_
+    # ... and a player stuck in an IL slot takes the open spot first: no add without a drop
+    o_s = mk({**osn, "teams": {**osn["teams"], "Me": [{**x, "status": "GTD", "il": False} if x["name"] == "Twin C" else x for x in osn["teams"]["Me"]]}}, {})
+    o_sw = o_s.this_week()
+    assert o_s._stuck() == ["twin c"] and o_s._room("Me") == 1 and o_s._fills(o_s._their_week("Them")[2]) == []
+    assert all(m["drop"] for p in o_sw["paths"] for m in p["moves"]) and all(s["drop"] for s in o_sw["streams"])
     # Dec 14 (AI GM note): Start / sit's roster for the fill is the fill's own (Twin C as it has him), not today's
     # with Twin C back on top of the add (14 active for 13)
     o_ps, o_fs = om._plan_side({"moves": [{"day": o_f[0]["day"], "add": o_top, "drop": None}]}), o_f[0]["side"]

@@ -410,6 +410,7 @@ b.mu-c { color: var(--warn-ink); }
 .mu-day .w b { font-weight: 650; }
 .cb-count { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; padding: 14px 20px 4px; }
 .cb-count .seg button { display: grid; justify-items: center; min-width: 64px; padding: 6px 12px; line-height: 1.25; }
+@media (max-width: 700px) { .cb-count .seg { width: 100%; } .cb-count .seg button { flex: 1 1 auto; min-width: 0; padding: 6px 4px; } }  /* all of 0 to 4 in view */
 .cb-count .seg b { font-size: 16px; font-weight: 650; color: var(--text); }
 .cb-count .seg small { font-size: 12px; font-weight: 500; }
 .cb-count .seg button[aria-pressed="true"] b { color: var(--accent-ink); }
@@ -1617,18 +1618,27 @@ const marked = () => { const m = Object.entries(marks()); return m.length ? `<di
 // Streams is open; the quick combos show until it's back
 async function loadDeep(key) {
   S.deep.stop?.abort();  // a changed mind frees the connection
-  const stop = new AbortController(), body = { ...weekBody(), choose: "" }, D = S.deep = { key, loading: true, stop };
+  const stop = new AbortController(), body = { ...weekBody(), choose: "" };
+  // new scores or news: the last search's combos stay up until the new ones are in, unless the week they're for changed
+  const w = S.week.data, base = JSON.stringify([S.state.me, w.opponent, w.today, w.adds?.left, S.state.what, S.state.moves, S.punt, S.healthyFa, body]);
+  const D = { key, base, loading: true, stop, old: S.deep.base === base ? S.deep.paths || S.deep.old : null }; S.deep = D;
   await new Promise(f => setTimeout(f, 1500));  // you may still be changing things: only the last one is searched
   if (S.deep !== D) return;
-  try { const r = await api("/api/week", { ...body, deep: true }, stop.signal); D.paths = r.paths; if (r.stale) throw new Error("another search took over"); } catch (e) { D.error = e.message; setTimeout(() => { if (S.deep === D) S.deep = {}; }, 60e3); }  // tried again on a later redraw
+  try { const r = await api("/api/week", { ...body, deep: true }, stop.signal); D.paths = r.paths; if (r.stale) throw new Error("another search took over"); } catch (e) { D.error = e.message; setTimeout(() => { if (S.deep === D) { S.deep = { base: D.base, old: D.old }; if (inRoom("week") || S.view === "pickups") render(); } }, 10e3); }  // a laptop that slept, another search: tried again
   D.loading = false;
+  if (S.deep === D && S.wantAdds != null && !D.error) {  // a number of adds tapped before its combo was found
+    const n = S.wantAdds, x = D.paths.filter(p => p.adds === n && p.key).sort((a, b) => b.win - a.win)[0];
+    S.wantAdds = null;
+    if (x) { store.set("weekPick", x.key); S.week = { data: S.week.data, day: S.week.day, streamBusy: true }; loadWeek(); }
+    else toast(`Found no combo with ${plural(n, "add")} this week.`);
+  }
   if (S.deep === D && (inRoom("week") || S.view === "pickups")) render();
 }
 function allPaths(w) {
   const D = S.deep, key = JSON.stringify([S.state.me, w.opponent, w.score, S.state.fetched, S.state.what, S.state.moves, S.punt, S.healthyFa, w.week_end, { ...weekBody(), choose: "" }]);
   const open = /^Streams/.test(S.tab[S.view] || "");
   if (D.key !== key && open && !S.week.streamBusy && !S.tonight.loading && (!w.adds || w.adds.left)) loadDeep(key);
-  const mine = w.paths || [], pick = mine.find(x => x.pick), more = S.deep.key === key && S.deep.paths || [];
+  const mine = w.paths || [], pick = mine.find(x => x.pick), more = S.deep.key === key && (S.deep.paths || S.deep.old) || [];
   return [...new Map([...more, ...mine].map(x => [x.key || x.adds + x.win, { ...x, pick: !!pick && x.key === pick.key }])).values()];
 }
 function combosPanel(w) {
@@ -1658,14 +1668,19 @@ function combosPanel(w) {
   ps.forEach(x => { if (!(x.adds in best) || x.win > best[x.adds].win) best[x.adds] = x; });
   const cur = w.chosen ? pick?.adds ?? null : null;
   const btn = (k, h, sub, t) => `<button data-act="path-use" data-key="${k == null ? "" : esc(best[k].key || "")}" aria-pressed="${cur === k}" title="${esc(t)}"><b>${h}</b><small>${sub}</small></button>`;
-  const count = ps.length < 2 ? "" : `<div class="cb-count"><span class="field">How many adds?</span><span class="seg" role="group" aria-label="How many adds to use">${btn(null, "Best", "our pick", "Our pick: the most categories won this week, with an add kept for late news when that's worth more")}${Object.keys(best).map(Number).sort((a, b) => a - b).map(k =>
-    btn(k, k, worth(best[k]), `Best way found to use ${k === 1 ? "1 add" : `${k} adds`}: ${best[k].win.toFixed(1)}% to win the week, ${best[k].score[0].toFixed(1)}–${best[k].score[1].toFixed(1)} in categories`)).join("")}</span></div>`;
+  // every number of adds you have left, found yet or not: one tapped while it's searched for is picked once it's in
+  const counts = [...new Set([...Object.keys(best).map(Number), ...Array(A ? A.left + 1 : 0).keys()])].sort((a, b) => a - b), looking = !S.deep.paths;
+  const soon = k => `<button data-act="adds-want" data-n="${k}" aria-pressed="${S.wantAdds === k}"${looking ? "" : " disabled"} title="${looking ? `Still searching for the best way to use ${plural(k, "add")}. Tap to pick it as soon as it's found` : `No combo found with ${plural(k, "add")}`}"><b>${k}</b><small>${looking ? S.wantAdds === k ? "picking…" : "finding…" : "none found"}</small></button>`;
+  const count = counts.length < 2 ? "" : `<div class="cb-count"><span class="field">How many adds?</span><span class="seg" role="group" aria-label="How many adds to use">${btn(null, "Best", "our pick", "Our pick: the most categories won this week, with an add kept for late news when that's worth more")}${counts.map(k =>
+    !best[k] ? soon(k) : btn(k, k, worth(best[k]), `Best way found to use ${k === 1 ? "1 add" : `${k} adds`}: ${best[k].win.toFixed(1)}% to win the week, ${best[k].score[0].toFixed(1)}–${best[k].score[1].toFixed(1)} in categories`)).join("")}</span></div>`;
   // the combo picked: each move a step, in day order
   const step = x => `<li>${face(x.add, "lg")}<div><span class="cb-day">${day(x.day)}</span><b>${nameBtn(x.add)}</b>${claimTag(w, x)}<span class="muted small">${x.drop ? `drop ${nameBtn(x.drop)}` : freed(w)}</span>
     <span class="small muted">${x.games != null ? plural(x.games, "start") : ""}${x.end ? `, until ${esc(dayName(x.end))}` : ""}</span></div>${x.back ? "" : skipBtn(x.add)}</li>`;
   const act = P?.activate && !P.activate.parked ? { day: P.activate.day, html: `<li>${face(P.activate.name, "lg")}<div><span class="cb-day">${day(P.activate.day)}</span><b>${nameBtn(P.activate.name)}</b><span class="muted small">activate from IL, drop ${nameBtn(P.activate.for)}</span></div></li>` } : null;
   const steps = m.map(x => ({ day: x.day, html: step(x) })); if (act) steps.splice(steps.filter(x => x.day < act.day).length, 0, act);
-  const chain = m.length ? `<ol class="cb-chain">${steps.map(x => x.html).join("")}</ol>` : `<p class="cb-none"><b>Make no adds.</b> No combo raises your odds this week.</p>`;
+  // the long search's own pick, net of what its drops cost the season
+  const far = !w.chosen && (S.deep.paths || []).find(x => x.pick && x.adds), lent = far ? far.moves.filter(v => v.back).map(v => esc(v.add)) : [];
+  const chain = m.length ? `<ol class="cb-chain">${steps.map(x => x.html).join("")}</ol>` : `<p class="cb-none"><b>Make no adds.</b> ${w.chosen ? "Your pick." : far ? `Or try ${plural(far.adds, "add")} (${worth(far)}), the best one after counting what its drops cost your season.${lent.length ? ` It drops ${and(lent)} and claims ${lent.length > 1 ? "them" : "him"} back later, so another team could take ${lent.length > 1 ? "them" : "him"} first.` : ""}` : top > (pick?.win ?? w.win) + 0.04 && S.deep.paths ? "The combos that raise this week's odds cost your season more than they're worth." : S.deep.paths ? "No combo raises your odds this week." : "Still searching the longer combos."}</p>`;
   const sum = !m.length ? "" : `<p class="cb-sum">${tied ? `<b class="cb-big ${tone(P.gain)}">${delta(P.gain, "win%")}</b> on this week's categories. You win the week ${chance(w.win / 100)} of the time either way.` : `${pick ? `<b class="cb-big">${w.win.toFixed(1)}% → <span class="${tone(pick.win - w.win)}">${pick.win.toFixed(1)}%</span></b> to win the week, ` : ""}${delta(P.gain, "win%")} ${wkGain()}.`}${P.cats ? `<br>${gives(P.cats)}.` : ""}${w.chosen ? ` <button class="btn" data-act="path-use" data-key="">Back to our pick</button>` : ""}</p>`;
   const say = [hold, keep, ...m.filter(x => x.then?.length).slice(0, 1).map(x => thenBack(x.then) + ".")].join(" ").trim();
   // our pick isn't always the highest: said on the page, not in a tooltip
@@ -3464,8 +3479,9 @@ document.addEventListener("click", async e => {
     const done = loadWeek(); render(); return done;  // render after loadWeek marks the panels busy
   }
   if (act === "claims-toggle") { store.set("weekNoClaim", !store.get("weekNoClaim", false)); store.set("weekPick", ""); return loadWeek(); }  // Q38
+  if (act === "adds-want") { S.wantAdds = S.wantAdds === +t.dataset.n ? null : +t.dataset.n; return render(); }
   if (act === "path-use") {  // Every path: this one is the plan (none: back to the model's pick), then the week again
-    store.set("weekPick", t.dataset.key);
+    store.set("weekPick", t.dataset.key); S.wantAdds = null;
     const { day } = S.week; S.week = { data: S.week.data, day, streamBusy: true }; render();
     return loadWeek();
   }

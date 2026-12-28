@@ -4732,7 +4732,9 @@ class League:
         ponytail: the cut for the player back is today's il_plan() on lc, decided before any later stream"""
         me, gone = self.me, self._dropped()
         fas = [k for k in self.fa if self.meta.get(k, {}).get("status", "") not in OUT and k not in gone]
-        if not self._room(me) or not fas:
+        # Dec 28: players stuck in IL slots take the open spots first (_drop_pick's count): with Ingram and Collins due out
+        # of theirs and one spot open, "Stirtz, no drop" was a 14th active player, and each try reran Who to drop (19 s)
+        if self._room(me) + len(self._parkable(len(st := self._stuck()))) * bool(st) <= len(st) or not fas:
             return []
         mine, st0, ends = self._week_side(me, punt)
         st0, name = {**st0, **(on or {})}, lambda k: self.p.at[k, "PLAYER_NAME"]
@@ -5048,7 +5050,8 @@ class League:
         `win` and each row's and the plan's `cats` ({category: [odds now, after]}) stay real, so the cost shows.
         Every healthy free agent is timed; the plan picks from the best TIMED of them (2x with a lean or a goal).
         choose (Martin, Nov 17: pick how many adds to use): a path's `key` ("none" = no move): that path is the plan
-        (`chosen` true, no late-news check: you picked it), else the model's pick; an open-spot week's paths have no key.
+        (`chosen` true, no late-news check: you picked it), else the model's pick. In an open-spot week a key starts with
+        the fill, "<day> <name>>".
         adds (B20, Martin, Nov 23: "selecting how many adds I can use"): the best path with that many adds is the plan
         (the most there are, if fewer; 0 = no move), as choosing its key. deep (B20): the deep search (_deep(), ~15-20 s
         on the real league) builds the paths and the plan, from each way to activate your player back from an IL slot
@@ -5161,6 +5164,9 @@ class League:
             # each with its games, expected score and chance to win the matchup
             fill = fills[0] if fills and fills[0]["gain"] >= 0.1 else None
             n_left = 0 if fill else limit if cap is None else cap["left"]  # B18: with a fill the plan is built below
+            ask = (choose, adds)
+            if fill:
+                choose = adds = None
             # every plan weighed, by key (base, {(add, drop, day)}): (base, its moves in day order, start, until).
             # Base 0 is the week as counted; the deep search's others activate a player back from an IL slot another
             # way (B20, _bases)
@@ -5338,7 +5344,7 @@ class League:
                     sb = float(self._wscore(odds(self.week_vec(*bases[pb][:3]))))
                     plan["activate"] = {**act_name(bases[pb][4]), "gain": round(100 * (sb - s0), 1)}
                     plan["gain"] = round(plan["gain"] + plan["activate"]["gain"], 1)
-            if found:
+            if not fill:
                 picked = top_key if moves else (0, frozenset())
                 rows = [by_n[k] for k in sorted(by_n)]
                 rows += [key for key in dict.fromkeys(k for _, k in sorted(full, key=lambda x: -found[x[1]]["share"])) if key not in rows][:3]
@@ -5369,9 +5375,18 @@ class League:
                 if cap is not None and cap["left"] == 1:
                     r = self._reserve(mine, cands, drops, odds, st0, dict(ends), ends, block, pen)
                     news = {"worth": round(r, 1), "kept": fill["gain"] < r, "move": {**fm, "gain": round(fill["gain"], 1)}}
-                kept = bool(news and news["kept"])
+                # Dec 28 (Martin: "why does it only let me check between 0 adn 1 adds??"): these paths had no key, so no
+                # number of adds could be picked in an open-spot week: the fill's key, then the rest's on the league after it
+                (choose, adds), fk = ask, f"{d} {name(a)}>"
+                if adds is not None and (choose or adds < 1):
+                    choose, adds = choose or "none", None
+                rest = None if choose in (None, "none") else "none" if choose == fk else choose[len(fk) + 2:] if choose.startswith(fk + "; ") else None
+                if choose == "none" or rest or adds:  # your pick: no late-news check
+                    news = None
+                kept = choose == "none" or bool(news and news["kept"])
                 sub = {"plan": None, "paths": []} if kept else lc.this_week(
-                    opp, punt, limit, keep, _on=({**(_on[0] if _on else {}), a: d}, (_on[1] if _on else 0) + 1), deep=deep, pool=pool)
+                    opp, punt, limit, keep, _on=({**(_on[0] if _on else {}), a: d}, (_on[1] if _on else 0) + 1), deep=deep, pool=pool,
+                    choose=rest, adds=adds and adds - 1)
                 sp, pp = sub["plan"] or {"moves": [], "gain": 0, "keep": [], "season": 0, "news": None}, sub["paths"]
                 later = [{**x, "order": x["order"] + 1} for x in sp["moves"]]
                 out = next((x for x in later if x["drop"] == name(a)), None)  # a later stream takes his place
@@ -5381,13 +5396,16 @@ class League:
                 plan = {"moves": [] if kept else sorted([first, *later], key=lambda x: x["day"]),
                         "gain": 0.0 if kept else round(fill["gain"] + sp["gain"], 1),
                         "keep": [] if kept else [name(a)] * (not out and a not in side[2]) + sp["keep"],
-                        "season": 0.0 if kept else round(season([], [a]) + sp["season"], 1), "news": news or sp["news"]}
+                        "season": 0.0 if kept else round(season([], [a]) + sp["season"], 1), "news": news or sp["news"],
+                        **({"activate": sp["activate"]} if sp.get("activate") else {})}
                 zero = odds(self.week_vec(*wk[me]))
-                paths = [at(self, zero, wk[me], adds=0, gain=0.0, moves=[], **({"pick": True} if kept else {})),
-                         at(lc, odds(lc.week_vec(*side)), side, adds=1, gain=round(fill["gain"], 1), moves=[fm],
+                paths = [at(self, zero, wk[me], adds=0, gain=0.0, moves=[], key="none", **({"pick": True} if kept else {})),
+                         at(lc, odds(lc.week_vec(*side)), side, adds=1, gain=round(fill["gain"], 1), moves=[fm], key=fk,
                             **({"pick": True} if not kept and not later else {})),
-                         *({**x, "adds": x["adds"] + 1, "gain": round(x["gain"] + fill["gain"], 1),
+                         *({**x, "adds": x["adds"] + 1, "gain": round(x["gain"] + fill["gain"], 1), "key": f"{fk}; {x['key']}",
                             "moves": sorted([fm, *x["moves"]], key=lambda m: m["day"])} for x in pp[1:])]
+                if adds:
+                    choose = next((x["key"] for x in paths if x.get("pick")), None)
         if plan and (pk := next((x for x in paths if x.get("pick")), None)):  # Q32: what the plan gives, by category
             plan["cats"] = {c: [round(100 * float(x), 1), y] for c, x, y in zip(self.cats, p, pk["odds"])}
         if plan and not _on:  # Nov 23 (Martin: "where does it even say how he improves my team?"): each move's odds by

@@ -700,3 +700,11 @@ Not changed: a player back from a long absence who plays, sits one and returns r
 **Benched at 3:56, counted as started at 4:00 (same day, fixed):** the empty-slot rule (AUDIT's `lineups` replays, all on pulls hours before tip) put Suggs and Black in Martin's 3 empty slots the minute they tipped, until the next pull. A pull within `SET_MIN` (30) minutes of a tip now stands. The 30 is two pulls of 15, picked by hand, not fitted.
 
 **Not changed:** the add plan and the headline odds still assume your best per-game lineup, so they show FG% 77% (80% with Hayes) where Start / sit's lineup gives about 80% (83%).
+
+## Dec 28: Streams offered 0 or 1 add of 4 (fixed)
+
+**Martin:** "why does it only let me check between 0 adn 1 adds??" With Ingram and Collins healthy in IL slots and 12 active of 13, `_fills()` saw an open spot that was really theirs. So Best add combos opened with a no-drop add Yahoo would refuse, its paths had no key (no count could be picked), counts 2 to 4 only came with the deep search, and `/api/week` took 19 s (333 season simulations for Who to drop). `_fills()` now counts stuck players first, open-spot paths have keys, and the page shows every count.
+
+**Measured** on the real league: This week 19.7 -> 1.7 s, the deep search 5 to 9 s, a pick 0.7 s in the browser. Every path the deep search returned on the 1:01 PM pull was the plan once picked, at the same win % (0 to 4 adds: 81.9, 83.7, 84.4, 86.2, 86.7%). `test_model.py`: every open-spot path, quick and deep, by key and by count; a stuck player leaves no fill.
+
+**Not changed:** "our pick" is still the quick search's (no adds that day) where the deep search preferred 3; the page now names that one beside it. The 0.3 chance of losing a dropped player you mean to claim back is 6 of 20 past claims, a small sample.
