@@ -740,26 +740,23 @@ def build(got, me=None, text=None, write=True):
         print(f"The season schedule in {path} has a team twice in a week (or a team not in the league), so "
               + ("the last import's is kept." if snap["schedule"] else "it's left out (no playoff odds)."))
     if mine and got.get("week"):
-        snap["matchup"] = week_of(got, snap.get("schedule", ()), me, old)
+        snap["matchup"] = week_of(got, snap.get("schedule", ()), me)
     elif old.get("matchup") and old.get("me") == me:  # the opponent picked in the app survives a re-import
         snap["matchup"] = old["matchup"]
     return save(snap) if write else snap
 
 
-def week_of(got, schedule, me, old):
+def week_of(got, schedule, me):
     """This week's matchup for team `me` from a pull or snapshot's matchups. The season schedule's dates for the week
     number win: weeks 7 and 17 run 14 days as one matchup (4 adds in all), so a header showing only its second 7 days
-    would reset the adds count mid-matchup. An opponent picked in the app (old league.json: same team, same week)
-    stays, with his own score so far from his own matchup (Nov 23: API pulls every 15 minutes reset it)."""
+    would reset the adds count mid-matchup. The opponent is always Yahoo's (Dec 28: one picked in the app used to stay all
+    week through every pull, so a look at next week's opponent left This week scored against the wrong team)."""
     mine = next(x for x in got["matchups"] if me in x["teams"])
     wk = next((w for w in schedule if w["week"] == got["week"]["week"]), got["week"])
-    opp, o = next(t for t in mine["teams"] if t != me), old.get("matchup") or {}
-    if old.get("me") == me and o.get("week_end") == wk["end"] and o.get("opponent") in got["teams"] and o["opponent"] != me:
-        opp = o["opponent"]
-    theirs = next((x for x in got["matchups"] if opp in x["teams"]), mine)
-    games = {me: mine.get("games", {}).get(me), opp: theirs.get("games", {}).get(opp)}
+    opp = next(t for t in mine["teams"] if t != me)
+    games = {t: mine.get("games", {}).get(t) for t in (me, opp)}
     return {"opponent": opp, "week_start": wk["start"], "week_end": wk["end"],
-            "totals": {me: mine["totals"].get(me, {}), opp: theirs["totals"].get(opp, {})},
+            "totals": {me: mine["totals"].get(me, {}), opp: mine["totals"].get(opp, {})},
             **({"games": games} if None not in games.values() else {}), **({"from": got["from"]} if got.get("from") else {}),
             **({"held": got["held"]} if got.get("held") else {})}
 

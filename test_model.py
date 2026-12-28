@@ -2540,6 +2540,7 @@ def test_all():
     assert [t["rank"] for t in a1["teams"]] == list(range(1, len(al.rosters) + 1)) and a1["teams"][0]["win"] >= a1["teams"][-1]["win"]
     y = a1["you"][0]
     assert y["opponent"] == "Them" and a1["weeks"][0]["matchups"] == [{"a": "Me", "b": "Them", "score": y["score"], "win": y["win"]}]
+    assert al.state()["weeks"][1]["opponent"] == "Them" and {v["call"] for v in y["cats"].values()} <= {"safe", "chase", "close", "lost"}
     assert np.isclose(sum(y["score"]), 9) and set(y["cats"]) == set(al.cats) and y["win"] < 50  # Them is the stronger roster
     assert np.isclose(next(t for t in a4["teams"] if t["team"] == "Me")["cats"][0], sum(x["score"][0] for x in a4["you"]), atol=0.21)
     best = max(al.rosters["Me"], key=lambda k: al.value([k]).iloc[0])
@@ -3376,26 +3377,22 @@ def test_yahoo_api():
                              {"add": "Sam Hauser", "drop": None, "clears": "2026-11-25"}], got["claims"]
     # a close spelling keeps its first letter: Dane Goodwin isn't Jordan Goodwin (Nov 23), Jaylen still finds Jalen
     assert model.match("Dane Goodwin", ["jordan goodwin"]) is None and model.match("Jaylen Brunson", ["jalen brunson"]) == "jalen brunson"  # a pick with no player (not made yet) is left out
-    # this week's matchup (week_of): the real opponent; one picked in the app stays all week with his own score, and a
-    # new week or another team (the dropdown) goes back to the real one
+    # this week's matchup (week_of): always Yahoo's opponent (Dec 28: one picked in the app stayed all week)
     pair = lambda a, b, x, y: {"teams": [a, b], "totals": {a: {"PTS": x}, b: {"PTS": y}}, "games": {a: {"played": 1, "left": 2}, b: {"played": 3, "left": 4}}}
     g = {"teams": {"Me": [], "Rival": [], "C": [], "D": []}, "week": {"week": 2, "start": "2026-11-30", "end": "2026-12-06"},
          "matchups": [pair("Me", "Rival", 10, 20), pair("C", "D", 30, 40)], "from": "2026-12-01"}
     sched = [{"week": 2, "start": "2026-11-30", "end": "2026-12-13", "matchups": []}]  # a 14-day week
-    w = yahoo.week_of(g, sched, "Me", {})
+    w = yahoo.week_of(g, sched, "Me")
     assert w == {"opponent": "Rival", "week_start": "2026-11-30", "week_end": "2026-12-13", "from": "2026-12-01",
                  "totals": {"Me": {"PTS": 10}, "Rival": {"PTS": 20}},
                  "games": {"Me": {"played": 1, "left": 2}, "Rival": {"played": 3, "left": 4}}}, w
-    picked = {"me": "Me", "matchup": {**w, "opponent": "D"}}
-    w = yahoo.week_of(g, sched, "Me", picked)
-    assert w["opponent"] == "D" and w["totals"] == {"Me": {"PTS": 10}, "D": {"PTS": 40}} and w["games"]["D"]["played"] == 3
-    assert yahoo.week_of(g, sched, "C", picked)["opponent"] == "D" and yahoo.week_of(g, [], "Me", picked)["opponent"] == "Rival"
+    assert yahoo.week_of(g, sched, "C")["opponent"] == "D"
     # the history reads an API pull's day file (Nov 23: it read text snapshots only, so the record stopped): its week
     # from the matchup's dates on the season schedule, `from` from the matchup
     with tempfile.TemporaryDirectory() as d:
         f = model.Path(d) / "yahoo-2026-12-01.json"
         f.write_text(model.json.dumps({"pulled": "2026-12-01T09:00", "teams": {}, "schedule": sched,
-                                 "matchup": {**yahoo.week_of(g, sched, "Me", {})}}))
+                                 "matchup": {**yahoo.week_of(g, sched, "Me")}}))
         s = model.read_snap(f)
         assert s["week"] == {"week": 2, "start": "2026-11-30", "end": "2026-12-13"} and s["from"] == "2026-12-01" and s["results"] == []
     # app.live()'s 15-minute pulls rebuild only on news: roster % and rank move all day and aren't news, a slot is

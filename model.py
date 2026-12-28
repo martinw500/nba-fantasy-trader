@@ -3481,13 +3481,14 @@ class League:
                     Tm, Pm, gm, sm = (T, P, g, st) if moved else one(w, False)
                     opp = next((t for pr in w.get("matchups") or () if me in pr for t in pr if t != me), None)
                     p = Pm[ix[me], ix[opp]] if opp else None
+                    call = self._calls(p) if opp else {}
                     rows.append({"week": w.get("week"), "start": w["start"], "end": w["end"], "opponent": opp,
                                  **({"games": gm[ix[me]], "starts": int(sm[ix[me]])} if gm else {}),
                                  "all": round(100 * float((Pm[ix[me]].mean(-1) * off[ix[me]]).sum() / max(len(teams) - 1, 1)), 1),
                                  **({"score": [round(float(p.sum()), 1), round(len(self.cats) - float(p.sum()), 1)],
                                      "win": round(100 * float(match_prob(p, self.cats, WEEK_LOAD)), 1),
                                      "cats": {c: {"you": total(Tm[ix[me]], c), "them": total(Tm[ix[opp]], c),
-                                                  "odds": round(100 * float(x), 1)} for c, x in zip(self.cats, p)}} if opp else {})})
+                                                  "odds": round(100 * float(x), 1), "call": call[c]} for c, x in zip(self.cats, p)}} if opp else {})})
         order = np.argsort(-share)
         return {"from": pick[0]["start"], "to": pick[-1]["end"], "weeks": weeks,
                 "teams": [{"team": teams[i], "rank": r + 1, "win": round(100 * float(share[i]) / len(pick), 1),
@@ -6489,7 +6490,8 @@ class League:
                 "what": self.whats(),  # Q27: the what-ifs every number here is on
                 "moves": self.moves,  # Q30: plan picks (not made on Yahoo yet), already on these rosters
                 # the season schedule's weeks from this one, for League's period picker (weeks_ahead())
-                "weeks": [{"week": w.get("week"), "start": w["start"], "end": w["end"]}
+                "weeks": [{"week": w.get("week"), "start": w["start"], "end": w["end"],
+                           "opponent": next((t for pr in w.get("matchups") or () if self.me in pr for t in pr if t != self.me), None)}
                           for w in self.snap.get("schedule") or () if w["end"] >= self.week_end] if self.mode != "points" else [],
                 "matchup_days": [max(self.today, self.matchup.get("from", "")), self.week_end],  # days a move can still count
                 "sources": self.sources(),  # when stats, box scores, schedule, injuries, projections, news were fetched

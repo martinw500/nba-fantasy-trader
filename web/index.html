@@ -905,6 +905,7 @@ const S = {
   healthyFa: store.get("healthyFa", false),  // Waivers' Healthy only: injured free agents off waivers, trades' free moves too
   state: null, error: null,
   sit: null, picks: {},  // the lineup on screen and each day's pick (askSit())
+  wk: 0,  // Overview's week: weeks from this one
   league: { team: null, data: null, period: "", ahead: {} },  // period: "" rest of season, else "week:n" (weeks from this one : how many); ahead: {period: /api/ahead's answer}
   tab: {},  // the open tab in each room (TABS)
   busy: 0,  // what-ifs and picks being saved: the 20 s check waits for them
@@ -1587,16 +1588,37 @@ function viewWeek() {
   const hb = w.habit && Math.abs(w.habit.factor - 1) >= 0.005 ? `${esc(w.opponent)} usually banks ${w.habit.banked}% of its best lineup's games (league ${w.habit.league}%), so its rest of the week counts ${w.habit.factor > 1 ? "a little more" : "a little less"}.` : "";
   const foot = [il.length && `Back from IL slots: ${il.join("; ")}.`, hb].filter(Boolean).join(" ");
   const callCls = k => k === "safe" ? "safe" : k === "lost" ? "out" : k;
-  const scorePanel = `<div class="panel" id="score"><div class="mu-score">
+  const wk = weekPick(w);
+  const scorePanel = S.wk && wk ? aheadPanel(wk) : `<div class="panel" id="score"><div class="mu-score">
       <div class="mu-win"><b style="color:${oddsInk(x.win / 100)}">${chance(x.win / 100)}</b><span>${tip("to win", "Chance you win more categories than you lose, from the score so far and the games left")}</span><span class="pill mu-pill ${verdict[0]}">${verdict[1]}</span></div>
       <dl class="side-by">${facts}</dl>
-      ${w.teams && !w.after ? `<label class="field">vs <select id="week-opp" aria-label="Opponent">${w.teams.map(t => opt(t, t, w.opponent)).join("")}</select> <span>ends ${esc(dayName(w.week_end))}</span></label>` : ""}</div>
+      ${wk || (w.teams && !w.after ? `<label class="field">vs <select id="week-opp" aria-label="Opponent">${w.teams.map(t => opt(t, t, w.opponent)).join("")}</select> <span>ends ${esc(dayName(w.week_end))}</span></label>` : "")}</div>
     ${C ? `${C.cards}<div class="panel-b sit-do">${C.todo}</div>` : ""}
     ${board(x, C?.base, youTip)}
     ${focusRow(w)}
     ${foot ? `<p class="mu-foot">${foot}</p>` : ""}</div>`;
   return (w.after ? `<div class="notice">Your last matchup ended ${esc(dayName(w.after))} with every game played, so this is next week against ${esc(w.opponent)}, from ${esc(dayName(w.week_start))}: no score yet, adds reset. Yahoo switches over overnight.</div>` : "")
-    + marked() + scorePanel + `<div id="ov"><div class="ov-main">${daysPanel(w)}</div><div class="ov-side">${doNow(w)}${addsCard(w)}${tonightPanel(w)}</div></div>` + combosPanel(w) + boardPanel(w) + lineupPanel(w) + lastWeek() + countsPanel(w);
+    + (S.wk && wk ? scorePanel : marked() + scorePanel + `<div id="ov"><div class="ov-main">${daysPanel(w)}</div><div class="ov-side">${doNow(w)}${addsCard(w)}${tonightPanel(w)}</div></div>`) + combosPanel(w) + boardPanel(w) + lineupPanel(w) + lastWeek() + countsPanel(w);
+}
+// Dec 28 (Martin: "shouldnt it show for the week i actually face them? or like pick by week??"): a week of your real schedule
+// and who you play in it. The opponent menu put any team into this week's score. "" without a season schedule (the menu stays)
+function weekPick(w) {
+  const ws = (S.state.weeks || []).map((x, i) => [x, i]).filter(([x]) => x.opponent);
+  if (w.after || !ws.length) return "";
+  if (!ws.some(([, i]) => i === S.wk)) S.wk = 0;
+  return `<label class="field wk">Week <select id="mu-week">${ws.map(([x, i]) => opt(String(i), `${i ? i === 1 ? "Next week" : span(x.start, x.end) : "This week"} vs ${i ? x.opponent : w.opponent}`, String(S.wk))).join("")}</select></label>`;
+}
+// a later week's score (/api/ahead, the numbers League's Period shows): the day-by-day, lineups and adds are this week's only
+function aheadPanel(wk) {
+  const P = S.wk + ":1", x = S.league.ahead[P]?.you?.[0], q = S.state.weeks[S.wk], bad = S.league.error && S.league.loading !== P && !x;
+  if (!x && S.league.loading !== P && !bad) loadAhead(P);
+  const fact = (h, t, v) => `<div><dt>${tip(h, t)}</dt><dd>${v}</dd></div>`;
+  return `<div class="panel" id="score"><div class="mu-score">${x ? `<div class="mu-win"><b style="color:${oddsInk(x.win / 100)}">${chance(x.win / 100)}</b><span>to win</span></div>
+      <dl class="side-by">${fact("Expected score", "Categories you'd expect to win and lose", `${x.score[0].toFixed(1)}–${x.score[1].toFixed(1)}`)}${x.starts != null ? fact("Your games", "Games your lineup has room for that week", x.starts) : ""}</dl>` : `<div class="mu-win"><span>${bad ? `Couldn't load that week: ${esc(S.league.error)}` : "Loading…"}</span></div>`}
+      ${wk}</div>
+    ${x ? board({ ...x, live: false, later: true, cats: Object.fromEntries(Object.entries(x.cats).map(([c, d]) => [c, { ...d, you: [null, d.you], them: [null, d.them] }])) }, null, "Both teams as they are today, on that week's NBA schedule, with injured players back on their expected dates.")
+      : bad ? "" : `<div class="panel-b">${SKEL}</div>`}
+    <p class="mu-foot">${span(q.start, q.end)}, with both teams as they are today. <button class="btn" data-act="wk-now">Back to this week</button></p></div>`;
 }
 // Dec 21: the scoreboard, a category per column like Yahoo's: your line, theirs, your odds. A category's header is its Play
 // for switch (focusRow says what that does). Dec 27: the lineup picked (withPick()); base: the first option, what a pick is
@@ -1609,7 +1631,7 @@ function board(w, base, youTip) {
   const wins = (side, c, d) => { const [a, b] = [d.you[1], d.them[1]]; return a == null || b == null || a === b ? "" : (c === "TOV" ? a < b : a > b) === (side === "you") ? "lead" : ""; };
   const line = side => cats.map(([c, d]) => `<td class="${cls(c, wins(side, c, d))}">${num(c, d[side])}</td>`).join("");
   const moved = (c, d) => { const v = base ? d.odds - base.cats[c] : 0; return Math.abs(v) < 0.5 ? "" : `<small class="${tone(v)}">${sign1(v)}%</small>`; };
-  return `<div class="tw"><table class="sb"><thead><tr><th>${tip(w.live ? "Projected final" : "Projected", youTip)}</th>${cats.map(([c]) => `<th class="${cls(c)}"><button class="thb" data-act="focus" data-cat="${c}" aria-pressed="${cs.includes(c)}"${punted(c) ? " disabled" : ""} title="${punted(c) ? `You're punting ${lab(c)}` : cs.includes(c) ? `Stop playing for ${lab(c)}` : `Play for ${lab(c)}: lineups and streams then favour it`}">${lab(c)}</button></th>`).join("")}</tr></thead><tbody>
+  return `<div class="tw"><table class="sb"><thead><tr><th>${tip(w.live ? "Projected final" : "Projected", youTip)}</th>${cats.map(([c]) => `<th class="${cls(c)}">${w.later ? lab(c) : `<button class="thb" data-act="focus" data-cat="${c}" aria-pressed="${cs.includes(c)}"${punted(c) ? " disabled" : ""} title="${punted(c) ? `You're punting ${lab(c)}` : cs.includes(c) ? `Stop playing for ${lab(c)}` : `Play for ${lab(c)}: lineups and streams then favour it`}">${lab(c)}</button>`}</th>`).join("")}</tr></thead><tbody>
       <tr><td class="sb-t">${esc(st.me)}</td>${line("you")}</tr>
       <tr><td class="sb-t">${esc(w.opponent)}</td>${line("them")}</tr>
       <tr class="sb-o"><td class="sb-t muted">Your odds</td>${cats.map(([c, d]) => `<td class="${cls(c)}"><span title="${CALL_TIP[d.call]}"><b style="color:${oddsInk(d.odds / 100)}">${chance(d.odds / 100)}</b><span class="mu-bar"><i style="width:${Math.max(d.odds, 2)}%;background:${oddsFill(d.odds / 100)}"></i></span>${moved(c, d)}${d.call === "chase" ? `<span class="tag chase">Chase</span>` : ""}</span></td>`).join("")}</tr></tbody></table></div>`;
@@ -2287,7 +2309,7 @@ async function loadAhead(P) {
   try { S.league.ahead[P] = await api(P === "po" ? "/api/playoffs" : `/api/ahead?week=${week}&n=${n}` + (S.healthyFa ? "&healthy_fa=1" : "")); }
   catch (e) { S.league.error = e.message; }
   if (S.league.loading === P) S.league.loading = null;
-  if (inRoom("league") && S.league.period === P) render();
+  if (inRoom("league") && S.league.period === P || inRoom("week") && S.wk + ":1" === P) render();
 }
 async function openTeam(team) {
   S.league.team = team; S.league.loading = team; S.league.old = false;
@@ -3530,6 +3552,7 @@ document.addEventListener("click", async e => {
     const { day } = S.week; S.week = { data: S.week.data, day, streamBusy: true }; render();
     return loadWeek();
   }
+  if (act === "wk-now") { S.wk = 0; return render(); }
   if (act === "drops-go") return setView("pickups/drops");
   if (act === "drop-try") { S.move = { add: "", drop: t.dataset.drop, day: "", result: null, busy: false }; setView("pickups/move"); return evalMove(); }
   if (act === "mv-clear") { S.move = { add: "", drop: "", day: "", result: null, busy: false }; history.replaceState(null, "", "#pickups/move"); return render(); }
@@ -3601,6 +3624,7 @@ document.addEventListener("change", async e => {
   if (t.id === "f-away") { S.trade.give = new Set(t.value ? [t.value] : []); S.trade.result = S.trade.ask = null; S.find.list = S.find.ask = null; return render(); }
   if (t.id === "f-pos") { S.find.pos = t.value; return render(); }
   if (t.id === "tn-add" && t.value) { S.tonight = { ...S.tonight, names: [...(S.tonight.names || []), t.value] }; return render(); }
+  if (t.id === "mu-week") { S.wk = +t.value; S.league.error = null; return render(); }
   if (t.id === "week-opp") { S.week = { data: S.week.data, streamBusy: true, swap: true }; loadWeek(t.value); return render(); }
   if (t.id.startsWith("gm-")) { S.gmSet[t.id.slice(3)] = t.type === "checkbox" ? t.checked : t.value; store.set("gmSet", S.gmSet); return render(); }
   if (t.id === "me-team") {  // switch which team is yours: everything team-specific starts over
