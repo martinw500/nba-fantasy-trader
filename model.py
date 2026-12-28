@@ -4813,6 +4813,7 @@ class League:
                 keys.append(a)
         return keys, start, until
 
+    quit = staticmethod(lambda: False)  # the app's: True once a newer search or a changed roster makes this one's answer useless
     DEEP = 1000  # B20: the deep search's beam, plans kept at each number of adds (the oracle's best per count was the
                  # same at 1000 and 2000 on Nov 23)
 
@@ -4995,6 +4996,8 @@ class League:
         for k in range(1, n + 1):
             got, thr = {}, -np.inf  # {(base, moves): (share, parent, move)}: a plan reached from two parents is one
             for i, st in enumerate(level):
+                if self.quit():
+                    raise InterruptedError("a newer search took over")
                 V, M = kids(st)
                 if not M:
                     continue

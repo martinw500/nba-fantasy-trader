@@ -414,19 +414,33 @@ b.mu-c { color: var(--warn-ink); }
 .cb-count .seg b { font-size: 16px; font-weight: 650; color: var(--text); }
 .cb-count .seg small { font-size: 12px; font-weight: 500; }
 .cb-count .seg button[aria-pressed="true"] b { color: var(--accent-ink); }
-.cb-top { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 0 24px; align-items: end; }
+.cb-top { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 0 24px; align-items: start; }
 .cb-chain { list-style: none; margin: 0; padding: 10px 20px 12px; display: grid; }
 .cb-chain li { display: flex; align-items: center; gap: 14px; padding: 8px 0; position: relative; }
 .cb-chain li + li::before { content: ""; position: absolute; left: 23px; top: -10px; height: 20px; border-left: 2px solid var(--line-strong); }  /* one move leads to the next */
 .cb-chain li > .face { z-index: 1; }
-.cb-chain li > div { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; }
+.cb-chain li > div { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; }
 .cb-chain li b { font-size: 15px; }
 .cb-chain .tag { margin: 0; }
 .cb-chain .cb-day { flex: 0 0 82px; }
-.cb-worth { align-self: center; }
-.cb-big { display: block; font-size: 22px; letter-spacing: -0.01em; }
+.cb-worth { padding-top: 4px; }
+.cb-big { display: block; font-size: 28px; font-weight: 650; letter-spacing: -0.01em; }
 .cb-day { font-size: 12.5px; font-weight: 600; color: var(--accent-ink); }
-.cb-none, .cb-sum { margin: 0; padding: 10px 20px; max-width: 80ch; }
+.cb-sum { margin: 0; padding: 10px 20px; max-width: 80ch; }
+div.cb-sum { display: grid; gap: 12px; justify-items: start; }
+.cb-sum p { margin: 0; }
+.cb-cats { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.cb-cats li { padding: 4px 10px; border-radius: 6px; background: var(--panel-2); font-size: 13px; font-variant-numeric: tabular-nums; }
+.cb-out { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
+.cb-first { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 40px; padding: 16px 20px; background: var(--warn-soft); }
+.cb-first h3 { margin: 0; font-size: 16px; font-weight: 650; color: var(--text); }
+.cb-first p { margin: 2px 0 0; font-size: 13px; color: var(--warn-ink); }
+.cb-swap { display: flex; flex-wrap: wrap; gap: 12px 32px; }
+.cb-p { display: flex; align-items: center; gap: 12px; font-size: 15px; }
+.cb-p > span { display: grid; gap: 2px; justify-items: start; }
+.cb-p small { font-size: 13px; font-weight: 600; color: var(--warn-ink); }
+.cb-p small.neg { color: var(--neg-ink); }
+.cb-p select { font: inherit; font-weight: 600; padding: 4px 8px; margin-left: -1px; cursor: pointer; }
 .cb-h { margin: 8px 0 0; padding: 12px 20px 4px; font-size: 13px; font-weight: 650; border-top: 1px solid var(--line-soft); }
 .cb-h .muted { float: right; font-weight: 500; }
 .cb-alts { list-style: none; margin: 0; padding: 0; }
@@ -786,7 +800,7 @@ tr.sel td.z { background: var(--panel); }
   .sb th { position: static; }
   .sb :is(th, td):first-child { font-size: 12px; font-weight: 600; color: var(--muted); white-space: normal; text-align: center; }
   .sb th:first-child { font-size: 0; width: auto; }
-  .cb-chain, .cb-count, .cb-sum, .cb-pool, .cb-foot, .cb-h, .cb-alts li, .panel > .toolbar, .mu-foot, .legend, details.legend, .tfoot { padding-inline: 14px !important; }
+  .cb-first, .cb-chain, .cb-count, .cb-sum, .cb-pool, .cb-foot, .cb-h, .cb-alts li, .panel > .toolbar, .mu-foot, .legend, details.legend, .tfoot { padding-inline: 14px !important; }
   .panel-h, .panel-b, .mu-score, .lu li, .lu h3 { padding-inline: 14px; }
   .toast { bottom: 70px; }
   .toast:has(.btn) ~ .toast { bottom: 120px; }
@@ -1624,7 +1638,7 @@ async function loadDeep(key) {
   const D = { key, base, loading: true, stop, old: S.deep.base === base ? S.deep.paths || S.deep.old : null }; S.deep = D;
   await new Promise(f => setTimeout(f, 1500));  // you may still be changing things: only the last one is searched
   if (S.deep !== D) return;
-  try { const r = await api("/api/week", { ...body, deep: true }, stop.signal); D.paths = r.paths; if (r.stale) throw new Error("another search took over"); } catch (e) { D.error = e.message; setTimeout(() => { if (S.deep === D) { S.deep = { base: D.base, old: D.old }; if (inRoom("week") || S.view === "pickups") render(); } }, 10e3); }  // a laptop that slept, another search: tried again
+  try { const r = await api("/api/week", { ...body, deep: true }, stop.signal); if (r.stale) throw new Error("another search took over"); D.paths = r.paths; } catch (e) { D.error = e.message; setTimeout(() => { if (S.deep === D) { S.deep = { base: D.base, old: D.old }; if (inRoom("week") || S.view === "pickups") render(); } }, 10e3); }  // a laptop that slept, another search: tried again
   D.loading = false;
   if (S.deep === D && S.wantAdds != null && !D.error) {  // a number of adds tapped before its combo was found
     const n = S.wantAdds, x = D.paths.filter(p => p.adds === n && p.key).sort((a, b) => b.win - a.win)[0];
@@ -1640,6 +1654,19 @@ function allPaths(w) {
   if (D.key !== key && open && !S.week.streamBusy && !S.tonight.loading && (!w.adds || w.adds.left)) loadDeep(key);
   const mine = w.paths || [], pick = mine.find(x => x.pick), more = S.deep.key === key && (S.deep.paths || S.deep.old) || [];
   return [...new Map([...more, ...mine].map(x => [x.key || x.adds + x.win, { ...x, pick: !!pick && x.key === pick.key }])).values()];
+}
+// Dec 28 (Martin: "thsi is so hard to see"): a healthy player stuck in an IL slot, as two faces: him off IL, who goes for him in a
+// menu that rebuilds everything on the one picked. Stays put once picked (the pick's banner is left off this tab)
+const ilMove = () => (S.state.moves || []).find(m => m.activate?.length && m.drop?.length && !m.add?.length);
+function ilFirst(w) {
+  const mv = ilMove(), il = w.assumes || [], inn = mv ? mv.activate : il.map(a => a.in), out = mv ? mv.drop : il.filter(a => a.for).map(a => a.for);
+  if (!inn.length) return "";
+  const opt = (n, x) => `<option${n === x ? " selected" : ""}>${esc(n)}</option>`, free = x => (w.roster || []).filter(n => n !== x && !inn.includes(n) && !out.includes(n));
+  const menu = (x, i) => { const cheap = free(x).filter(n => (w.drops || []).includes(n)), rest = free(x).filter(n => !cheap.includes(n));
+    return `<select data-ildrop="${i}" aria-label="Who to drop for ${esc(and(inn))}">${opt(x, x)}${cheap.length ? `<optgroup label="Cost you least">${cheap.map(n => opt(n)).join("")}</optgroup>` : ""}<optgroup label="Everyone else">${rest.map(n => opt(n)).join("")}</optgroup></select>`; };
+  return `<div class="cb-first"><div><h3>Do this first on Yahoo</h3><p>You can't add anyone until it's done</p></div>
+    <div class="cb-swap" data-in="${esc(JSON.stringify(inn))}" data-out="${esc(JSON.stringify(out))}">${inn.map(n => `<div class="cb-p">${face(n, "lg")}<span><small>Take off IL</small>${nameBtn(n)}</span></div>`).join("")}
+    ${out.map((x, i) => `<div class="cb-p">${face(x, "lg")}<span><small class="neg">Drop</small>${menu(x, i)}</span></div>`).join("")}</div></div>`;
 }
 function combosPanel(w) {
   const A = w.adds, P = w.plan, m = P?.moves || [];
@@ -1674,25 +1701,26 @@ function combosPanel(w) {
   const count = counts.length < 2 ? "" : `<div class="cb-count"><span class="field">How many adds?</span><span class="seg" role="group" aria-label="How many adds to use">${btn(null, "Best", "our pick", "Our pick: the most categories won this week, with an add kept for late news when that's worth more")}${counts.map(k =>
     !best[k] ? soon(k) : btn(k, k, worth(best[k]), `Best way found to use ${k === 1 ? "1 add" : `${k} adds`}: ${best[k].win.toFixed(1)}% to win the week, ${best[k].score[0].toFixed(1)}–${best[k].score[1].toFixed(1)} in categories`)).join("")}</span></div>`;
   // the combo picked: each move a step, in day order
-  const step = x => `<li>${face(x.add, "lg")}<div><span class="cb-day">${day(x.day)}</span><b>${nameBtn(x.add)}</b>${claimTag(w, x)}<span class="muted small">${x.drop ? `drop ${nameBtn(x.drop)}` : freed(w)}</span>
-    <span class="small muted">${x.games != null ? plural(x.games, "start") : ""}${x.end ? `, until ${esc(dayName(x.end))}` : ""}</span></div>${x.back ? "" : skipBtn(x.add)}</li>`;
+  const step = x => `<li>${face(x.add, "lg")}<div><span class="cb-day">${day(x.day)}</span><b>${nameBtn(x.add)}</b>${claimTag(w, x)}${x.drop ? `<span class="cb-out">${face(x.drop, "sm")}<span class="neg">drop</span> ${nameBtn(x.drop)}</span>` : `<span class="muted small">${freed(w)}</span>`}
+    <span class="small muted">${x.games != null ? plural(x.games, "start") : ""}${x.end ? `, until ${esc(dayName(x.end))}` : ""}${x.back ? ", if no team claims him first" : ""}</span></div>${x.back ? "" : skipBtn(x.add)}</li>`;
   const act = P?.activate && !P.activate.parked ? { day: P.activate.day, html: `<li>${face(P.activate.name, "lg")}<div><span class="cb-day">${day(P.activate.day)}</span><b>${nameBtn(P.activate.name)}</b><span class="muted small">activate from IL, drop ${nameBtn(P.activate.for)}</span></div></li>` } : null;
   const steps = m.map(x => ({ day: x.day, html: step(x) })); if (act) steps.splice(steps.filter(x => x.day < act.day).length, 0, act);
   // the long search's own pick, net of what its drops cost the season
-  const far = !w.chosen && (S.deep.paths || []).find(x => x.pick && x.adds), lent = far ? far.moves.filter(v => v.back).map(v => esc(v.add)) : [];
-  const chain = m.length ? `<ol class="cb-chain">${steps.map(x => x.html).join("")}</ol>` : `<p class="cb-none"><b>Make no adds.</b> ${w.chosen ? "Your pick." : far ? `Or try ${plural(far.adds, "add")} (${worth(far)}), the best one after counting what its drops cost your season.${lent.length ? ` It drops ${and(lent)} and claims ${lent.length > 1 ? "them" : "him"} back later, so another team could take ${lent.length > 1 ? "them" : "him"} first.` : ""}` : top > (pick?.win ?? w.win) + 0.04 && S.deep.paths ? "The combos that raise this week's odds cost your season more than they're worth." : S.deep.paths ? "No combo raises your odds this week." : "Still searching the longer combos."}</p>`;
-  const sum = !m.length ? "" : `<p class="cb-sum">${tied ? `<b class="cb-big ${tone(P.gain)}">${delta(P.gain, "win%")}</b> on this week's categories. You win the week ${chance(w.win / 100)} of the time either way.` : `${pick ? `<b class="cb-big">${w.win.toFixed(1)}% → <span class="${tone(pick.win - w.win)}">${pick.win.toFixed(1)}%</span></b> to win the week, ` : ""}${delta(P.gain, "win%")} ${wkGain()}.`}${P.cats ? `<br>${gives(P.cats)}.` : ""}${w.chosen ? ` <button class="btn" data-act="path-use" data-key="">Back to our pick</button>` : ""}</p>`;
+  const far = !w.chosen && !m.length && (S.deep.paths || []).find(x => x.pick && x.adds);
+  const chain = m.length ? `<ol class="cb-chain">${steps.map(x => x.html).join("")}</ol>` : "";
+  const cats = Object.entries(P?.cats || {}).map(([c, [a, b]]) => [c, a, b, Math.round(b) - Math.round(a)]).filter(x => x[3]).sort((x, y) => y[3] - x[3]);
+  const sum = `<div class="cb-sum"><p class="cb-ans">${tied && m.length ? `<b class="cb-big ${tone(P.gain)}">${delta(P.gain, "win%")}</b> on this week's categories`
+    : `<b class="cb-big">${m.length && pick ? `<span class="muted">${w.win.toFixed(1)}% →</span> <span class="${tone(pick.win - w.win)}">${pick.win.toFixed(1)}%</span>` : `${w.win.toFixed(1)}%`}</b> to win the week${m.length ? "" : " with no adds"}`}</p>
+    ${cats.length && m.length ? `<ul class="cb-cats" aria-label="Your odds in each category this changes">${cats.map(([c, a, b, d]) => `<li title="${esc(lab(c))}: ${Math.round(a)}% to ${Math.round(b)}% to win it">${esc(lab(c))} <b class="${tone(d)}">${d > 0 ? "+" : "−"}${Math.abs(d)}</b></li>`).join("")}</ul>` : ""}
+    ${far ? `<button class="btn primary" data-act="path-use" data-key="${esc(far.key)}">Show the ${plural(far.adds, "add")} that get you ${worth(far)}</button>`
+      : w.chosen ? `<button class="btn" data-act="path-use" data-key="">Back to our pick</button>` : ""}
+    ${m.length || far ? "" : `<p class="small muted">${looking ? "Still looking for adds that help…" : top > w.win + 0.04 ? "Adds can raise this, but the players you'd drop are worth more to your season." : "No add raises it."}</p>`}</div>`;
   const say = [hold, keep, ...m.filter(x => x.then?.length).slice(0, 1).map(x => thenBack(x.then) + ".")].join(" ").trim();
-  // our pick isn't always the highest: said on the page, not in a tooltip
-  const why = !w.chosen && pick && (tied ? Math.max(...ps.map(x => x.gain)) >= pick.gain + 0.1 : top > pick.win + 0.04) ? `<p class="cb-sum small muted">Another combo reaches ${tied ? delta(Math.max(...ps.map(x => x.gain)), "win%") : top.toFixed(1) + "%"}. Our pick also weighs what each drop costs your season and keeping an add for late news.</p>` : "";
   // every other combo found, most likely to win first
   const others = ps.filter(x => !x.pick).sort((a, b) => b.win - a.win || b.gain - a.gain);
   const alt = x => `<li><span class="cb-n">${x.adds ? plural(x.adds, "add") : "No adds"}</span><span class="cb-mv">${x.moves.length ? x.moves.map(v => `<span class="cb-one">${face(v.add, "sm")}<span><span class="muted small">${day(v.day)}</span> <b>${nameBtn(v.add)}</b>${v.back ? ` <span class="tag plan" title="Yours: dropped earlier in this combo, then claimed back once he clears waivers">back</span>` : ""} <span class="muted small">${into(v, nameBtn)}</span></span></span>`).join(`<span class="cb-arrow" aria-hidden="true">→</span>`) : `<span class="muted">Keep all your adds</span>`}${x.activate ? `<span class="muted small">${x.activate.parked ? `${esc(x.activate.name)} stays in his IL slot` : `activate ${esc(x.activate.name)} ${day(x.activate.day)} for ${esc(x.activate.for)}`}</span>` : ""}</span>
     <span class="n"><b>${worth(x)}</b>${!tied && x.win === top && x.win > (pick?.win ?? 0) ? ` <span class="tag">highest</span>` : ""}</span>${x.key ? `<button class="btn" data-act="path-use" data-key="${esc(x.key)}" title="Make this the plan: your lineups and Today follow it. Nothing is sent to Yahoo">Pick this</button>` : "<span></span>"}</li>`;
-  // Dec 28 (Martin: "does this even account for the fact that i have an extra player in il"): it did, without saying so
-  const il = w.assumes || [], out = il.filter(a => a.for).map(a => esc(a.for));
-  const first = il.length ? `<div class="panel-b small"><b>Do this first on Yahoo:</b> move <b>${and(il.map(a => esc(a.in)))}</b> out of the IL slot${il.length > 1 ? "s" : ""}${out.length ? ` and drop <b>${and(out)}</b>` : ""}. Yahoo blocks every add until then. Every number here already counts it as done.${out.length ? ` <button class="btn" data-act="drops-go">Drop someone else</button>` : ""}</div>` : "";
-  return wrap(`${first}<div class="cb-top"><div>${count}${chain}</div><div class="cb-worth">${sum}${why}${left ? `<p class="cb-sum small">${left}</p>` : ""}</div></div>
+  return wrap(`${ilFirst(w)}<div class="cb-top"><div>${count}${chain}</div><div class="cb-worth">${sum}${left ? `<p class="cb-sum small">${left}</p>` : ""}</div></div>
     ${keepRow(w)}${others.length ? `<h3 class="cb-h">Other combos <span class="muted">${tied ? "on this week's categories" : "chance to win the week"}</span></h3><ul class="cb-alts">${(isOpen("combos") ? others : others.slice(0, 5)).map(alt).join("")}</ul>${others.length > 5 ? `<div class="panel-b">${foldBtn("combos", `Show all ${others.length}`)}</div>` : ""}` : ""}
     <div class="cb-foot">${say ? `<details><summary>What to know about this combo</summary><p class="small">${say}</p></details>` : "<span></span>"}</div>`);
 }
@@ -3194,7 +3222,7 @@ function render() {
   const stale = st.api ? ((ys => ys && freshness(ys) === "stale" ? `<div class="notice">Yahoo hasn't answered since ${when(ys.fetched)}, so the score and moves since then aren't in. Press Refresh to try again; if it still fails, the Terminal running the app says why.</div>` : "")((st.sources || []).find(x => x.key === "yahoo")))
     : st.rolled || age > 1 ? `<div class="notice">Your snapshot ${st.rolled ? "is from last week's matchup" : `is ${Math.floor(age)} day${age >= 2 ? "s" : ""} old`} (pulled ${when(st.pulled)}), so the score and recent moves aren't in. Import a newer one (<code>python yahoo.py import</code>) and press Refresh.</div>` : "";
   const what = st.what?.length ? `<div class="notice"><b>What if:</b> ${st.what.map(x => `${nameBtn(x.name)} ${esc(x.text)}`).join("; ")}. Every number in the app is on ${st.what.length > 1 ? "these" : "this"} until you clear ${st.what.length > 1 ? "them" : "it"}. <button class="btn" data-act="what-clear" style="margin-left:6px;padding-block:1px">Clear ${st.what.length > 1 ? "all what-ifs" : "what-if"}</button></div>` : "";
-  const moved = movesBanner(st.moves || []);
+  const moved = movesBanner((st.moves || []).filter(m => !(m === ilMove() && /^Streams/.test(S.tab[S.view] || ""))));  // there it's ilFirst()
   // a cache that failed to refresh or never loaded, on every view like the snapshot's. Not news (it never moves a number)
   // or live scores (only on game nights: This week says when its scores are from, the sidebar flags them)
   const bad = (st.sources || []).filter(x => !["news", "live"].includes(x.key) && ["failed", "missing"].includes(x.status));
@@ -3543,6 +3571,11 @@ document.addEventListener("change", async e => {
   if (render.on) return;
   const t = e.target;
   if (t.dataset.pick) { const set = S.trade[t.dataset.pick]; t.checked ? set.add(t.value) : set.delete(t.value); S.trade.result = S.trade.ask = null; return S.trade.give.size && S.trade.get.size ? evaluate() : render(); }
+  if (t.dataset.ildrop) {
+    const { in: inn, out } = t.closest(".cb-swap").dataset, drop = JSON.parse(out); drop[+t.dataset.ildrop] = t.value;
+    t.closest(".cb-p").firstElementChild.outerHTML = face(t.value, "lg"); $("#add-plan > div").style.opacity = .55;  // the pick shows at once
+    return setMoved({ drop, activate: JSON.parse(inn).filter(n => !drop.includes(n)) }, `Now dropping ${t.value}`);
+  }
   if (t.id === "w-healthy") {  // changes the waiver suggestions and every trade number (they build on your free moves)
     const re = S.trade.result;
     S.healthyFa = t.checked; store.set("healthyFa", t.checked);

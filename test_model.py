@@ -1895,6 +1895,13 @@ def test_all():
     for n_ in {p["adds"] for p in ow["paths"]}:
         o_c = om.this_week(adds=n_)
         assert o_c["chosen"] and next(p["adds"] for p in o_c["paths"] if p.get("pick")) == n_
+    o_q = om._copy({}, om.fa)
+    o_q.quit = lambda: True  # the app's way to stop a search nobody waits for any more
+    try:
+        o_q.this_week(deep=True)
+        raise AssertionError("a search told to quit should stop")
+    except InterruptedError:
+        pass
     # ... and a player stuck in an IL slot takes the open spot first: no add without a drop
     o_s = mk({**osn, "teams": {**osn["teams"], "Me": [{**x, "status": "GTD", "il": False} if x["name"] == "Twin C" else x for x in osn["teams"]["Me"]]}}, {})
     o_sw = o_s.this_week()

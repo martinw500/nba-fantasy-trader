@@ -177,6 +177,7 @@ Neutral chrome. **Blue** = clickable or selected, nothing else. **Green / red** 
 - **Scoreboard:** a category per column (you, them, your odds); the side that's ahead in bold ink, the other muted. A category's header is its Play for switch. On a phone it turns on its side, a row per category.
 - **Overview:** scoreboard, then both lineups (1fr) beside Do now, Streams this week and If they're in or out (372px).
 - **Player row:** photo (34px; 26 in dense lists, 48 in the combo, 72 on the card), name, one muted line, the number at the right. Every list of players leads with the photo.
+- **A move to make on Yahoo first** (Dec 28, Martin: "thsi is so hard to see"): a full-width `warn-soft` band at the top of the panel (`ilFirst()`): what to do in 16px / 650, then each player as a 48px photo with the action over the name ("Take off IL", "Drop" in neg-ink), and a menu in place of the name where there's a choice. Never a sentence with the names inside it. Best add combos beside it: the win % at 28px, category changes as small tags, one button; the adds picker keeps its place whatever is picked.
 - **Search:** results open under the box as you type, players then pages; Up / Down, Enter, Esc.
 - **Trade verdict:** one line where the instructions were, so ticking players answers without a scroll; the full panel is below.
 - Every tab must answer something when empty; a tab with one short form is merged into its neighbour (Drop or try a move).

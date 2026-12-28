@@ -345,7 +345,8 @@ def api(path, q, body):
             lg = load()
         return state(lg.healthy_fa() if fl is not lg_in else lg, punt, aim)
     if path == "/api/moved":  # Q30: POST a plan pick (Who to drop's Use this: {add, drop, activate, park}) or
-        with refreshing:      # {undo: id | "all"}; every number rebuilt
+        deep_ask = None       # {undo: id | "all"}; every number rebuilt
+        with refreshing:
             if body.get("undo"):
                 model.moves(undo=body["undo"])
             else:
@@ -389,7 +390,10 @@ def api(path, q, body):
                 if deep_ask is not mine:
                     return {"paths": [], "stale": True}
             try:
+                fl.quit = lambda: deep_ask is not mine  # Dec 28: an outdated search stops instead of slowing the next click
                 return fl.this_week(punt=punt, keep=keep, weights=wts, cats=body.get("cats") or (), deep=True, pool=pool, claims=not body.get("ignore_claims"))
+            except InterruptedError:
+                return {"paths": [], "stale": True}
             finally:
                 deep_lock.release()
         w = fl.this_week(punt=punt, keep=keep, weights=wts, cats=body.get("cats") or (), choose=body.get("choose") or None,  # Healthy only: no injured free agent as a stream (audit #15); keep: never dropped
