@@ -1900,6 +1900,10 @@ def test_all():
     o_sw = o_s.this_week()
     assert o_s._stuck() == ["twin c"] and o_s._room("Me") == 1 and o_s._fills(o_s._their_week("Them")[2]) == []
     assert all(m["drop"] for p in o_sw["paths"] for m in p["moves"]) and all(s["drop"] for s in o_sw["streams"])
+    # ... and with no spot open, the one counted out for him is nobody a stream can drop (Hayes for Collins)
+    o_s = mk({**bsn, "teams": {**bsn["teams"], "Me": [{**x, "status": "GTD", "il": False} if x["name"] == "Twin C" else x for x in bsn["teams"]["Me"]]}}, {})
+    o_x, o_sw = o_s.names(o_s._drop_pick()[1]), o_s.this_week()
+    assert o_sw["assumes"][0]["for"] in o_x and not set(o_x) & {*o_sw["drops"], *o_sw["roster"]} and len(o_sw["drops"]) == 3
     # Dec 14 (AI GM note): Start / sit's roster for the fill is the fill's own (Twin C as it has him), not today's
     # with Twin C back on top of the add (14 active for 13)
     o_ps, o_fs = om._plan_side({"moves": [{"day": o_f[0]["day"], "add": o_top, "drop": None}]}), o_f[0]["side"]

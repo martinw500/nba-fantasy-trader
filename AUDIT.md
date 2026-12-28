@@ -708,3 +708,5 @@ Not changed: a player back from a long absence who plays, sits one and returns r
 **Measured** on the real league: This week 19.7 -> 1.7 s, the deep search 5 to 9 s, a pick 0.7 s in the browser. Every path the deep search returned on the 1:01 PM pull was the plan once picked, at the same win % (0 to 4 adds: 81.9, 83.7, 84.4, 86.2, 86.7%). `test_model.py`: every open-spot path, quick and deep, by key and by count; a stuck player leaves no fill.
 
 **Not changed:** "our pick" is still the quick search's (no adds that day) where the deep search preferred 3; the page now names that one beside it. The 0.3 chance of losing a dropped player you mean to claim back is 6 of 20 past claims, a small sample.
+
+**The IL swap was counted but not shown (same day, fixed):** Martin: "does this even account for the fact that i have an extra player in il i needa take off??" The odds had Collins in and Hayes out all along. But Streams didn't say it, and Hayes still filled one of the 3 drop spots though dropping him again gives nothing. With Reed in his place (1:45 PM pull), 0 to 4 adds: 82.6, 84.4, 85.1, 86.9, 86.8%.

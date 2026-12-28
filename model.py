@@ -5115,7 +5115,9 @@ class League:
         # the drop plays until the day before (_timed). Each one is an add,
         # so with none left this week there are none; plan = the best way to spend the adds left (_plan)
         healthy = lambda ks: [k for k in ks if self.meta.get(k, {}).get("status", "") not in OUT]
-        cost = self._contrib(me, [k for k in healthy(play(me)) if k not in never], punt)
+        # Dec 28: one already counted out for a player stuck in an IL slot isn't there to drop again
+        cut0 = set((self._drop_pick(punt) or ((), ()))[1])
+        cost = self._contrib(me, [k for k in healthy(play(me)) if k not in never and k not in cut0], punt)
         gone = self._dropped()  # B20: yours on waivers, never offered back
         # B21: the 3 whose drop costs the season least (then the cheapest to lose); yours when you pick them (pool)
         pen = {k: 0.0 for k in cost} if pool is not None else self._surplus(list(cost), punt)
@@ -5450,7 +5452,7 @@ class League:
                 "drops": self.names(drops), "keep": self.names([k for k in self.rosters[me] if k in never]),
                 # B21: what each drop costs the season (win-% points of one week, the plan's units); pool: you picked them
                 "drop_cost": {self.p.at[k, "PLAYER_NAME"]: round(pen.get(k, 0.0), 1) for k in drops}, **({"picked": True} if pool is not None else {}),
-                "roster": self.names(healthy(play(me))),  # who the page offers to pick from (pool)
+                "roster": self.names([k for k in healthy(play(me)) if k not in cut0]),  # who the page offers to pick from (pool)
                 # today's NBA games (M18): under way (tipped off), final, still to come; when the live scores were fetched
                 **({"tonight": {"on": sum(s == 2 for _, s in self.tonight), "final": sum(s == 3 for _, s in self.tonight),
                                 "to_come": sum(s == 1 for _, s in self.tonight),
