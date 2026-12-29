@@ -2012,6 +2012,14 @@ class League:
         # return (the share `back` of games left) he takes an open active spot, else his team's weakest player's (_return())
         self.il = {t: {k for k in ks if self.meta[k].get("slot") in ("IL", "IL+", "NA")} for t, ks in self.rosters.items()}
         self.il_n = s.get("il", max(map(len, self.il.values()), default=0))  # IL slots per team (yahoo.py reads them)
+        # Dec 29 (DeRozan, off the Nuggets, on Wesburn's bench: 38.3% with him held all season, worse than an empty spot):
+        # one Yahoo lists NA with no return date plays no games, and his manager drops him. On another team he holds no
+        # spot, so it's an open one (_room(), vec()). Yours stays: Who to drop says to cut him.
+        # shortcut: he sits in il as one never back, so _after() counts one IL slot fewer for that team; split it if a full IL meets one
+        for t, ks in self.rosters.items():
+            if t != self.me and (gone := {k for k in ks if self.meta[k].get("status") == "NA" and not self.rate[k]}):
+                self.il[t] |= gone
+                self.back[list(gone)] = 0.0
         # the lineups the snapshot shows (B8): each team's slots on the day it was pulled (its `pulled` date; Yahoo
         # shows today's). Yahoo scores starting slots only and has no auto-subs, so that day counts these, not a guess
         # (_counted). From the next day they're stale. A snapshot with no slots read (a hand-typed list, the demo): none
@@ -3496,6 +3504,57 @@ class League:
                            "cats": [round(float(rec[i, 0]), 1), round(float(rec[i, 1]), 1)]} for r, i in enumerate(order)],
                 "you": you, **({"before": before, "add": [self.p.at[k, "PLAYER_NAME"] for k in inn],
                                 "drop": [self.p.at[k, "PLAYER_NAME"] for k in out]} if out or inn else {})}
+
+    def week_days(self, week=1):
+        """A later week in full, for Matchup's Week menu (Martin, Dec 29: "cant even see their games or any other info"):
+        weeks_ahead()'s row for you, plus them: {games, starts}; days: each date, the games each side's lineup has room
+        for, both sides' players with a game (Yahoo's slots, then the bench; plays: his chance to play, %; il: in an IL
+        slot now, there from his return), and the totals, score and win chance if the week ended that night (the last
+        day is the row's own); players: [yours, theirs], each one's games, expected starts and what those starts add up
+        to. A team's total runs over its players' sum: missed games are part covered by a pickup (_sched_week()), and one
+        back from IL takes the weakest player's spot (_return()). The row alone without an opponent or a schedule."""
+        if week < 1:
+            raise KeyError("This week's days are Matchup's own: --week 1 or later here")
+        r = self.weeks_ahead(week)
+        y, me = r["you"][0], self.me
+        opp, a, b = y["opponent"], y["start"], y["end"]
+        if not opp or not self.sched:
+            return y
+        rate, vs = self.rate * self._late_season(a), lambda k, d: self.opps.get(self.nba.get(k), {}).get(d)
+        by = {t: self._days(self.rosters[t], b, a) for t in (me, opp)}
+        lines = self.p[RAW].to_numpy(float) * self._opp_week(a, b)
+
+        def who(t, d):
+            ks = by[t].get(d, [])
+            on = self._lineup(ks)
+            seats = [(s, k) for s, k in self._seat(t, on) if k] or [("Start", k) for k in on]
+            return [{"name": self.p.at[k, "PLAYER_NAME"], "nba": self.nba.get(k), "vs": vs(k, d), "slot": s, "start": s != "BN",
+                     "plays": round(100 * self._plays(k, d, rate)), **({"il": True} if k in self.il[t] else {})}
+                    for s, k in seats + [("BN", k) for k in ks if k not in on]]
+
+        def players(t):
+            n, g = collections.Counter(), collections.defaultdict(list)
+            for d, ks in by[t].items():
+                for k, x in zip(ks, self._subs(ks, [self._plays(k, d, rate) for k in ks])):
+                    n[k] += x
+                    g[k].append({"date": d, "vs": vs(k, d)})
+            return [{"name": self.p.at[k, "PLAYER_NAME"], "nba": self.nba.get(k), "pos": self.meta.get(k, {}).get("pos", ""),
+                     "status": self.meta.get(k, {}).get("status", ""), **({"il": True} if k in self.il[t] else {}),
+                     "games": sorted(g[k], key=lambda x: x["date"]), "starts": round(float(n[k]), 1),
+                     "line": {c: total(n[k] * lines[self._ix[k]], c) for c in self.cats}}
+                    for k in sorted(self.rosters[t], key=lambda k: (-n[k] > -0.05, -self._value.get(k, -99)))]
+        days, prev = [], (0, 0)
+        for i in range((date.fromisoformat(b) - date.fromisoformat(a)).days + 1):
+            d = (date.fromisoformat(a) + timedelta(i)).isoformat()
+            (v, n), (o, m) = (self._capped(self.rosters[t], t, a, d) for t in (me, opp))
+            p = cat_probs(v, o, self.cats)
+            days.append({"date": d, "games": [n - prev[0], m - prev[1]], "players": [who(me, d), who(opp, d)],
+                         "score": [round(float(p.sum()), 1), round(len(self.cats) - float(p.sum()), 1)],
+                         "win": round(100 * float(match_prob(p, self.cats, WEEK_LOAD)), 1),
+                         "cats": {c: [total(v, c), total(o, c), round(100 * float(x), 1)] for c, x in zip(self.cats, p)}})
+            prev = n, m
+        return {**y, "them": {k: next(t for t in r["teams"] if t["team"] == opp)[k] for k in ("games", "starts")},
+                "days": days, "players": [players(me), players(opp)]}
 
     def _capped(self, keys, team, start, end):
         """A team's totals over a later schedule week under the daily lineup limit (Martin, Nov 13: "why don't they

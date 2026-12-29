@@ -2532,6 +2532,14 @@ def test_all():
           "teams": {**lg.snap["teams"], "Me": [{"name": f"Player {i}"} for i in range(100, 150, 4)]}}
     po = model.League(sn, base, cur, today=model.date(2026, 11, 1)).playoffs
     assert po["seats"] == 1 and po["weeks_left"] == 4
+    # Dec 29 (DeRozan, waived): another team's player tagged NA with no return date holds no spot, so the team rates as if
+    # he were dropped (an open spot at the waiver level), never below it; on your roster he still holds his
+    out = lambda t: {**sn, "teams": {**sn["teams"], t: [{**p, "status": "NA"} if i == 0 else p for i, p in enumerate(sn["teams"][t])]}}
+    na, ok = (model.League(x, base, cur, today=model.date(2026, 11, 1)) for x in (out("Them"), sn))
+    k = na.rosters["Them"][0]
+    assert na._room("Them") == ok._room("Them") + 1 and k in na.rosters["Them"] and na.back[k] == 0
+    assert np.allclose(na.vec(na.rosters["Them"], team="Them"), na.vec(na.rosters["Them"][1:], team="Them"))
+    assert (mine := model.League(out("Me"), base, cur, today=model.date(2026, 11, 1)))._room("Me") == ok._room("Me") and not mine.il["Me"]
     # weeks ahead (Nov 13): a schedule week's all-play ranking, its real matchups and yours by category; four weeks
     # sum each matchup's categories; a drop next week shows before and after; a move this week belongs to add_drop()
     al = model.League(sn, base, cur, today=model.date(2026, 11, 1))
@@ -2546,7 +2554,23 @@ def test_all():
     best = max(al.rosters["Me"], key=lambda k: al.value([k]).iloc[0])
     mv = al.weeks_ahead(1, drop=[al.p.at[best, "PLAYER_NAME"]])
     assert mv["before"][0]["score"] == y["score"] and mv["you"][0]["score"][0] < y["score"][0] and mv["drop"] == [al.p.at[best, "PLAYER_NAME"]]
-    for bad in (lambda: al.weeks_ahead(9), lambda: lg.weeks_ahead(1), lambda: al.weeks_ahead(1, drop=["Player 1"])):
+    # Dec 29: that week in full: the days end on the week's own odds, each day's starters fit the lineup, a player's games
+    # are his team's, nobody plays before his return; a stubbed schedule of games makes it a real one
+    hurt = al.rosters["Me"][0]
+    sc = model.League(sn, base, cur, today=model.date(2026, 11, 1))
+    sc.nba = {k: "ABC"[i % 3] for i, k in enumerate(sc.p.index)}
+    sc.sched = {"A": [day(7), day(9), day(13)], "B": [day(8), day(9)], "C": [day(9), day(12)]}
+    sc.opps, sc._weeks = {"A": {day(7): "B"}}, {}
+    sc.inj = {**sc.inj, hurt: {"return": day(9), "status": "O"}}
+    wd = sc.week_days(1)
+    row = sc.weeks_ahead(1)["you"][0]
+    assert {k: wd[k] for k in row} == row and len(wd["days"]) == 7
+    assert (wd["days"][-1]["win"], wd["days"][-1]["score"]) == (wd["win"], wd["score"])
+    assert [sum(d["games"][i] for d in wd["days"]) for i in (0, 1)] == [wd["starts"], wd["them"]["starts"]]
+    assert all(d["games"][i] == sum(p["start"] for p in d["players"][i]) for d in wd["days"] for i in (0, 1))
+    h = next(p for p in wd["players"][0] if p["name"] == sc.p.at[hurt, "PLAYER_NAME"])
+    assert h["games"] and h["games"][0]["date"] == day(9) and len(wd["players"][0]) == len(sc.rosters["Me"])
+    for bad in (lambda: al.weeks_ahead(9), lambda: al.week_days(0), lambda: lg.weeks_ahead(1), lambda: al.weeks_ahead(1, drop=["Player 1"])):
         try:
             bad()
             assert False

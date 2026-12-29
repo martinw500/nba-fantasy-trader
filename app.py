@@ -336,7 +336,9 @@ def api(path, q, body):
     if path == "/api/playoffs":  # M30: League's Playoffs period (each round vs the likely opponents) and the key dates
         return {**(lg.playoff_view() or {}), "dates": lg.dates()}
     if path == "/api/ahead":  # League's period picker: the league over schedule weeks from `week` (0 = this one)
-        return fl.weeks_ahead(int(q.get("week", ["1"])[0]), int(q.get("n", ["1"])[0]))
+        week, n = int(q.get("week", ["1"])[0]), int(q.get("n", ["1"])[0])
+        r = fl.weeks_ahead(week, n)
+        return {**r, "you": [fl.week_days(week)]} if n == 1 and week else r  # one later week: its days and players too (Overview's Week)
     if path == "/api/what":  # POST {player, line, pct, min, health, until} sets his what-if (none of them: clears it);
         with refreshing:     # {clear: true} alone clears all. Every number is rebuilt on what's saved (Q27)
             name = body.get("player") and lg.p.at[lg.find(body["player"]), "PLAYER_NAME"]
