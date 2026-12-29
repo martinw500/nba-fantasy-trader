@@ -2016,10 +2016,12 @@ class League:
         # one Yahoo lists NA with no return date plays no games, and his manager drops him. On another team he holds no
         # spot, so it's an open one (_room(), vec()). Yours stays: Who to drop says to cut him.
         # shortcut: he sits in il as one never back, so _after() counts one IL slot fewer for that team; split it if a full IL meets one
+        self.gone = set()
         for t, ks in self.rosters.items():
             if t != self.me and (gone := {k for k in ks if self.meta[k].get("status") == "NA" and not self.rate[k]}):
                 self.il[t] |= gone
-                self.back[list(gone)] = 0.0
+                self.back[list(gone)] = self.games_week[list(gone)] = 0.0
+                self.gone |= gone
         # the lineups the snapshot shows (B8): each team's slots on the day it was pulled (its `pulled` date; Yahoo
         # shows today's). Yahoo scores starting slots only and has no auto-subs, so that day counts these, not a guess
         # (_counted). From the next day they're stale. A snapshot with no slots read (a hand-typed list, the demo): none
@@ -2067,10 +2069,14 @@ class League:
                 keys.append(k)
         return keys
 
+    gone = frozenset()  # set in __init__, which asks for game days before it knows
+
     def game_days(self, k, end="9999", start=None):
         """Dates k's NBA team plays from today (or `start`, his return date, or the first day the matchup totals don't
         cover yet, if later) through `end`. A game today that has tipped off isn't one left to play (M18: _held).
         A Back start (S5): his days before the drop and from the day he's back."""
+        if k in self.gone:  # waived, on another team: his old team's games aren't his
+            return []
         if isinstance(start, Back):
             return [*self.game_days(k, min(end, start.off), start.first), *self.game_days(k, end, str(start))]
         start = max(start or self.today, self.today, self.matchup.get("from", ""),

@@ -2537,6 +2537,8 @@ def test_all():
     out = lambda t: {**sn, "teams": {**sn["teams"], t: [{**p, "status": "NA"} if i == 0 else p for i, p in enumerate(sn["teams"][t])]}}
     na, ok = (model.League(x, base, cur, today=model.date(2026, 11, 1)) for x in (out("Them"), sn))
     k = na.rosters["Them"][0]
+    na.nba, na.sched = {k: "A"}, {"A": [day(1)]}
+    assert na.game_days(k) == [] and na.gone == {k}
     assert na._room("Them") == ok._room("Them") + 1 and k in na.rosters["Them"] and na.back[k] == 0
     assert np.allclose(na.vec(na.rosters["Them"], team="Them"), na.vec(na.rosters["Them"][1:], team="Them"))
     assert (mine := model.League(out("Me"), base, cur, today=model.date(2026, 11, 1)))._room("Me") == ok._room("Me") and not mine.il["Me"]
