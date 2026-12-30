@@ -2637,21 +2637,22 @@ def test_all():
     assert title(4, 1) > title(1, 4) + 0.2
     # ... and a player out with an ESPN date counts only from it: back on the week's 2nd day, 2 of AAA's 3 games at his
     # rate, the rest half-covered at the waiver level
-    out = model.League(two, base, cur, today=model.date(2026, 11, 1), sched={"AAA": gd(2, 3), "BBB": gd(2, 3)},
+    out = model.League(two, base, cur, today=model.date(2026, 11, 1), sched={"AAA": gd(2, 3), "BBB": gd(2, 3), "ZZZ": gd(20, 1)},
                        inj={"Player 100": {"status": "O", "note": "", "return": day(15)}})
     wk2, bk2, *_ = out._sched_week(day(14), day(20))
     i = out._ix["player 100"]
     assert np.isclose(bk2[i], 2 / 3) and out._sched_week(day(14), day(20))[1] is bk2  # cached
     assert bk2[out._ix["player 104"]] == 1 and np.allclose(wk2[i], 2 * out.rate["player 100"] * out.p.loc["player 100", model.RAW].to_numpy(float)
                                                           + (3 - 2 * out.rate["player 100"]) * model.FILL * out._fill_line)
-    # A9d #9: a playoff week's games (week 4 here) count at LATE x his rate (teams rest and shut players down late), a
-    # regular week's at his rate; the playoffs' totals (_po_wk) and weeks ahead (_capped) read the same week
+    # A9d #9: a week's games count at LATE x his rate by weeks from the NBA season's end (teams rest and shut players down
+    # late; Dec 29: the NBA's weeks, not the fantasy playoffs', which the league can move), an earlier week's at his rate;
+    # the playoffs' totals (_po_wk) and weeks ahead (_capped) read the same week
     lw = model.League(two, base, cur, today=model.date(2026, 11, 1), sched={t: gd(3, 3) + gd(4, 3) for t in ("AAA", "BBB")})
     j, r = lw._ix["player 104"], lw.rate["player 104"]
     ln = lw.p.loc["player 104", model.RAW].to_numpy(float)
     wk = lambda x: x * r * ln + (3 - x * r) * model.FILL * lw._fill_line
-    assert model.LATE < 1 and lw._late_season(day(21)) == 1 and lw._late_season(day(28)) == model.LATE
-    assert np.allclose(lw._sched_week(day(21), day(27))[0][j], wk(3)) and np.allclose(lw._sched_week(day(28), day(34))[0][j], wk(3 * model.LATE))
+    assert max(model.LATE) < 1 and [lw._late_season(day(7 * i)) for i in (4, 3, 0)] == [*model.LATE[:2], 1]
+    assert np.allclose(lw._sched_week(day(21), day(27))[0][j], wk(3 * model.LATE[1])) and np.allclose(lw._sched_week(day(28), day(34))[0][j], wk(3 * model.LATE[0]))
     assert lw._po_wk(0)[0] is lw._sched_week(day(28), day(34))[0]
     few = lw.rosters["Me"][:5]
     assert np.allclose(lw._capped(few, "Me", day(28), day(34))[0], lw.vec(few, team="Me", wk=lw._sched_week(day(28), day(34))))
@@ -3372,7 +3373,19 @@ def test_yahoo_api():
         assert again["teams"] == got["teams"] and again["schedule"] == got["schedule"]
         calls.clear()
         yahoo.pull("1", get=get, fresh=True)
-        assert ranks() == 20 and f"{L}/scoreboard;week=1" not in calls
+        assert ranks() == 20 and f"{L}/scoreboard;week=1" not in calls and f"{L}/scoreboard;week=2" in calls
+        # Dec 29: the playoffs moved up a week, so week 3's saved pairings go; the day's first pull asks for the weeks
+        # still to play again (a commissioner can redo them), and a new setting or pairing alone is news
+        moved_po = [{**w, "matchups": [["Me", "Rival"]]} for w in got["schedule"]]
+        yahoo.OUT.write_text(model.json.dumps({"schedule": moved_po, "results": got["results"]}))
+        calls.clear()
+        assert yahoo.pull("1", get=get)["schedule"][2]["matchups"] == [] and f"{L}/scoreboard;week=2" not in calls  # same day
+        import os
+        os.utime(yahoo.OUT, (0, 0))
+        calls.clear()
+        assert yahoo.pull("1", get=get)["schedule"] == got["schedule"] and got["schedule"][2]["matchups"] == []
+        assert f"{L}/scoreboard;week=2" in calls and f"{L}/scoreboard;week=1" not in calls
+        assert yahoo.NEWS({**got, "schedule": moved_po}) != yahoo.NEWS(got) != yahoo.NEWS({**got, "settings": {}})
         # Y4: a cache saved before percent_started was asked for is asked again, not read as missing it
         c = model.json.loads(yahoo.RANKS.read_text())
         yahoo.RANKS.write_text(model.json.dumps({**c, "out": "percent_owned,ownership,ranks"}))
@@ -3648,7 +3661,7 @@ def test_covers():
     snap = {**lg.snap, "settings": {**lg.snap["settings"], "il": 2}, "teams": {
         "Me": lg.snap["teams"]["Me"] + [{"name": "Hurt Guy", "pos": "", "status": "O", "slot": "IL"}],
         "Them": lg.snap["teams"]["Them"][:-1] + [{"name": "Sore Guy", "pos": "", "status": "O", "slot": "BN"}]}}
-    sched = {"XXX": ["2026-11-03", "2026-11-05", "2026-11-07"]}
+    sched = {"XXX": ["2026-11-03", "2026-11-05", "2026-11-07"], "ZZZ": ["2027-04-11"]}  # ZZZ: the season runs on, so no week here is a late one (LATE)
     mk = lambda cover: model.League(snap, pd.concat([base, hurt]), pd.concat([cur, hurt.assign(GP=5)]),
                                     today=model.date(2026, 11, 2), sched=sched, cover=cover)
     lg0, half, lg = mk(None), mk({"Me": {"f": model.FILL}, "Them": {"f": model.FILL}}), mk({"Me": {"f": 0.9, "covered": 9, "games": 10}, "Them": {"f": 0.1, "covered": 0, "games": 5}})

@@ -1035,7 +1035,8 @@ def mondays_played(season):
     past season (best, of 82) and each of the last three, games so far (played, of `games`: his team's, as League
     does), how many of his team's games in a row he's sat (out: 0 if he played the last one) and the share of
     his team's games left (y) and this week's (wk) he played; the share of its games in the season's last three weeks
-    (late, of late_n) and his team's record rank that Monday (rec, 1 = best win %) for late() (A9d #9)."""
+    (late, of late_n), in each of its last 4 (late1 = the last, of late1_n) and his team's record rank that Monday
+    (rec, 1 = best win %) for late() (A9d #9)."""
     prev, prev2, prev3 = (f"{int(season[:4]) - n}-{int(season[2:4]) - n + 1:02d}" for n in (1, 2, 3))
     g, last, older, T = logs(season), model.fetch(prev), model.fetch(prev2), "TEAM_ABBREVIATION"
     base, first, rows = model.baseline(last, older), g.sort_values("GAME_DATE").groupby("key")[T].first(), []
@@ -1058,6 +1059,8 @@ def mondays_played(season):
                                   "left": team[on].map(fut.groupby(T).GAME_ID.nunique()), "y": share(fut),
                                   "wk": share(nxt).fillna(0), "wk_n": team[on].map(nxt.groupby(T).GAME_ID.nunique()),
                                   "late": share(late), "late_n": team[on].map(late.groupby(T).GAME_ID.nunique()),
+                                  **{f"late{i}{c}": v.fillna(0) for i in range(1, 5) for x in [g[g.week == g.week.max() + 1 - i]]
+                                     for c, v in (("", share(x)), ("_n", team[on].map(x.groupby(T).GAME_ID.nunique())))},
                                   "rec": team[on].map((res[res.week < w].WL == "W").groupby(res[T]).mean()
                                                       .rank(ascending=False, method="first"))}))
     return pd.concat(rows)
@@ -1114,7 +1117,8 @@ def late(seasons=("2021-22", "2022-23", "2023-24", "2024-25", "2025-26")):
     the factor by season (fits model.LATE), each season held out on the others (squared error by player weighted by
     his team's games then: none, one factor, one by value tier, one by the team's record that Monday: bottom 8 / middle
     / top 8 of 30), from Mondays 1-19 (the trade deadline's side, LATE's fit) and from March (19-20: the record split
-    ROADMAP leaves for March)."""
+    ROADMAP leaves for March). Then each of the last 4 weeks its own factor (LATE, Dec 29), held out against none and
+    the flat 0.89 on the last three it replaced."""
     d = pd.concat(map(mondays_played, seasons), ignore_index=True)
     d = d[(d.out == 0) & (d.late_n > 0)].copy()
     d["p"] = model.availability(d.best, d.played, d.games)
@@ -1139,6 +1143,15 @@ def late(seasons=("2021-22", "2022-23", "2023-24", "2024-25", "2025-26")):
         t.loc["sum"] = t.sum().where(t.columns != "factor")
         print(f"each season held out (fit on the others), squared error x1000:\n"
               f"{t.assign(**{c: t[c] * 1000 for c in t.columns if c != 'factor'}).round(3).to_string()}")
+    x, wks = d[d.week <= 19], range(1, 5)
+    fac = lambda z, i: (z[f"late{i}"] * z[f"late{i}_n"]).sum() / (z.p * z[f"late{i}_n"]).sum()
+    miss = lambda z, i, f: float((z[f"late{i}_n"] * (z.p * f - z[f"late{i}"]) ** 2).sum() / z[f"late{i}_n"].sum()) * 1000
+    print("\n== each week from the season's end, Mondays 1-19: games played / availability() ==")
+    print(pd.DataFrame({**{s: {i: fac(z, i) for i in wks} for s, z in x.groupby("season")},
+                        "all": {i: fac(x, i) for i in wks}, "model": dict(zip(wks, model.LATE))}).round(3).to_string())
+    held = {(i, s): {"none": miss(z, i, 1.0), "flat 0.89": miss(z, i, 0.89 if i < 4 else 1.0),
+                     "by week": miss(z, i, fac(x[x.season != s], i))} for i in wks for s, z in x.groupby("season")}
+    print(f"each season held out, squared error x1000:\n{pd.DataFrame(held).T.round(2).to_string()}")
 
 
 def news(seasons=("2022-23", "2023-24", "2024-25", "2025-26")):
@@ -2451,8 +2464,8 @@ def scheduled(v, spans):
     """M2: each span's expected totals per simulated team from Monday v's view (team_weeks' info): each player's NBA
     games in the span's weeks (from his return date, if he's out) x availability x per-game line, as League.playoffs
     does with the real schedule, times his NBA team's opponents' mean factor in the span (opp_factors() on the box
-    scores before Monday v: League._opp_week(), A9d #5). A playoff span's games count at model.LATE (League._late_season(),
-    A9d #9: the last three weeks). -> [(teams, RAW)] per span."""
+    scores before Monday v: League._opp_week(), A9d #5). A late span's games count at model.LATE (League._late_season(),
+    A9d #9: by weeks from the season's end). -> [(teams, RAW)] per span."""
     week = lambda w: (v["week1"] + pd.Timedelta(weeks=w), v["week1"] + pd.Timedelta(weeks=w + 1))
     cnt = {}
     for t, d in v["days"].items():
@@ -2469,7 +2482,7 @@ def scheduled(v, spans):
         by = {t: np.mean([v["fac"].get(v["vs"].get((t, d)), one) for d in ds[(ds >= span[0]) & (ds < span[1])]] or [one], 0)
               for t, ds in v["days"].items()}
         F = np.array([by.get(t, one) for t in v["team"]])
-        n = n * (model.LATE if ws[0] >= SPANS[REGULAR_WEEKS][0] else 1.0)
+        n = n * dict(enumerate(model.LATE)).get(SPANS[-1][-1] - ws[0], 1.0)
         out.append(v["R"] @ (n[:, None] * v["M"] * F))
     return out
 

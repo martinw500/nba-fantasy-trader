@@ -259,11 +259,13 @@ AVAIL_PAST, AVAIL_K, AVAIL_T = 0.2, 50, 0.7
 # plays fewer of those games than availability() says, which is fit on all the games left. 2021-22 to 2025-26, the 200
 # best each Monday 1-19 who played their team's last game (python backtest.py late): 0.870-0.923 of the guess in the
 # last three weeks a season, 1.01-1.08 before them. Each season held out on the other four: 0.883-0.896, squared error
-# better in all five (-6.3% pooled). The fantasy playoffs are those weeks (Mar 22-Apr 11), so their games count at
-# LATE x rate (_late_season()). Not by value tier (no gain held out). By the team's record it holds only from March (Mondays
+# better in all five (-6.3% pooled). Dec 29 (the league moved its playoffs a week earlier, off the NBA's last week): by
+# week from the NBA season's end, the last one first, whatever weeks the fantasy playoffs are: most of the rest is the
+# last week's. A week's games count at its LATE x rate (_late_season()). Not by value tier (no gain held out). By the
+# team's record it holds only from March (Mondays
 # 19-20: bottom 8 of 30 0.60-0.80, middle 1.01-1.04, top 8 0.95-1.01, -10% held out; from Mondays 1-19 it loses
 # 2022-23): ROADMAP's Waiting on data
-LATE = 0.89
+LATE = (0.79, 0.93, 0.96, 0.96)
 # Late news (M17): a player who played his team's last game is ruled out for the next one at HAZARD x (1 - his
 # availability) a game, and ONE_GAME of those absences last only that game (else he misses the rest of the week).
 # 2022-23 to 2025-26, the 156 best players each Monday (python backtest.py news, Nov 3): 7.2% of games, 5.4% in the
@@ -2816,7 +2818,7 @@ class League:
         (self.sched): his line x games from his return (an ESPN date after today) x his rate, the rest half-covered at
         the waiver level, as `week` does over an average week; parked players' healthy weeks from their return, and the
         share of the week's games that is (_return()'s back); open spots the waiver level's week x days / 7. A player
-        with no NBA team in the schedule keeps his average week x days / 7. A playoff week's rate is x LATE (_late_season(),
+        with no NBA team in the schedule keeps his average week x days / 7. A late week's rate is x LATE (_late_season(),
         A9d #9). Cached per week (copies share it: nothing here reads rosters). -> (week, back share, from-return week,
         and the two weeks' missed games at the waiver line for _arrs(), M31)"""
         if (hit := self._weeks.get((start, end))) is not None:
@@ -2846,11 +2848,15 @@ class League:
         return out
 
     def _late_season(self, start):
-        """A9d #9: LATE for a week in the fantasy playoffs (the NBA's last three weeks, when teams rest and shut players
-        down), else 1. Weeks are whole fantasy weeks, so one starting in the playoffs is all in them.
-        ponytail: keyed on this league's playoffs, which are the NBA's last three weeks; a league whose playoffs start
-        earlier would want the NBA calendar's last three weeks instead"""
-        return LATE if self._po_spans and start >= self._po_spans[0][0] else 1.0
+        """A9d #9: LATE for a week starting in the NBA season's last ones (its schedule's last game; teams rest and shut
+        players down then), else 1. On the NBA's calendar, not the fantasy playoffs': the league can move those."""
+        i = (date.fromisoformat(self._nba_end) - date.fromisoformat(start)).days // 7 if self._nba_end else -1
+        return LATE[i] if 0 <= i < len(LATE) else 1.0
+
+    @functools.cached_property
+    def _nba_end(self):
+        """The NBA regular season's last game day (self.sched), None without a schedule."""
+        return max((ds[-1] for ds in self.sched.values() if ds), default=None)
 
     @functools.cached_property
     def _opp_f(self):
@@ -3574,7 +3580,7 @@ class League:
         ponytail: an IL player back that week is in the lineup next to the player _return() has him replace, so a
         full day reads a start or two tight; another team's open spot (the waiver level's week) isn't capped."""
         W, B, C, MW, MC = self._sched_week(start, end)
-        n, fit, rate = collections.Counter(), 0, self.rate * self._late_season(start)  # a playoff week's rate, as _sched_week's
+        n, fit, rate = collections.Counter(), 0, self.rate * self._late_season(start)  # a late week's rate, as _sched_week's
         for d, ks in self._days(keys, end, start).items():
             fit += len(self._lineup(ks))
             for k, x in zip(ks, self._subs(ks, [self._plays(k, d, rate) for k in ks])):

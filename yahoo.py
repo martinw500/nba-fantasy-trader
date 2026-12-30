@@ -183,7 +183,11 @@ def _pull(league_id, ask, get, fresh):
     first = _n(lg, "start_week") or 1
     prev = _n(lg, "current_week") - 1  # last week: its final scores are fetched once, then kept from the last pull
     kept = [r for r in old.get("results") or () if r["week"] == prev and "totals" in r]
-    had = {w["week"] for w in old.get("schedule") or () if w["matchups"]}
+    # the season's pairings: weeks played are kept for good, the rest until the day's first pull or the Refresh button (a
+    # commissioner can move the playoffs or redo matchups: Dec 29, week 20 kept its old pairings as playoff round 1)
+    today = not fresh and OUT.exists() and date.fromtimestamp(OUT.stat().st_mtime) == date.today()
+    sched = [w for w in old.get("schedule") or () if w["matchups"] and w["week"] < first_po and (today or w["week"] <= prev)]
+    had = {w["week"] for w in sched}
     ranks = _ranks(L, ask, fresh)  # the rank pages first: the most calls
     for path in ("teams/roster", "standings", "scoreboard", "transactions;count=50", "transactions;types=trade",
                  "draftresults/players", *[f"scoreboard;week={w}" for w in range(first, min(end + 1, first_po))
@@ -281,8 +285,8 @@ def _pull(league_id, ask, get, fresh):
         out["results"] = ([{"week": prev, "teams": m["teams"], "score": [m["won"].get(t, 0) for t in m["teams"]],
                                     "totals": m["totals"]} for m in ms] if all(m["status"] == "postevent" for m in ms) else [])
     weeks = {_n(w, "week"): (_x(w, "start"), _x(w, "end")) for w in get(f"game/{gk}/game_weeks").iter("game_week")}
-    keep = {w["week"]: w for w in old.get("schedule") or () if w["matchups"]} if schedule_ok(old.get("schedule"), out["teams"]) else {}
-    for w in range(first, end + 1):  # the season's pairings: fetched once, then kept from the last pull
+    keep = {w["week"]: w for w in sched} if schedule_ok(sched, out["teams"]) else {}
+    for w in range(first, end + 1):
         if w in keep or w >= first_po:
             out["schedule"].append(keep.get(w) or {"week": w, "start": weeks.get(w, ("", ""))[0],
                                                    "end": weeks.get(w, ("", ""))[1], "matchups": []})
@@ -448,16 +452,16 @@ def _last_snapshot():
 
 
 # what a pull can change that matters: who's where (slot, injury tag; not rank or roster %, which move all day), moves,
-# trades and offers, records, adds, waiver order and this week's totals
+# trades and offers, records, adds, waiver order, the league's settings and season schedule, and this week's totals
 NEWS = lambda s: ({t: [(p["name"], p.get("slot"), p.get("status")) for p in ps] for t, ps in s.get("teams", {}).items()},
-                  *(s.get(k) for k in ("transactions", "trades", "records", "adds", "waiver_order")),
+                  *(s.get(k) for k in ("transactions", "trades", "records", "adds", "waiver_order", "settings", "schedule")),
                   (s.get("matchup") or {}).get("totals"))
 
 
 def snapshot(league_id=None, write=True, changed=False, me=None, fresh=False):
     """The league from Yahoo's API into data/league.json, and a copy under snapshots/ (one a day: the season's history,
-    as the text snapshots were). changed: None, with nothing written, when rosters, moves, trades, records, adds and
-    this week's totals are as league.json has them (app.live()'s pulls, so the page only reloads on news); then the
+    as the text snapshots were). changed: None, with nothing written, when rosters, moves, trades, records, adds,
+    settings, the schedule and this week's totals are as league.json has them (app.live()'s pulls, so the page only reloads on news); then the
     file's time is touched, so the sidebar sees Yahoo checked. me: the team the app is on (else the login's).
     fresh: the rank pages from Yahoo too, not the hour's saved ones (pull()).
     A failure is noted in model.FAILED for the sidebar, then raised."""
