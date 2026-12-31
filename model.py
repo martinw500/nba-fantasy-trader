@@ -284,6 +284,16 @@ HAZARD, ONE_GAME = 0.33, 0.56
 # both. So that game's own hazard is HAZARD x B2B[0], any other game's x B2B[1] (the pooled HAZARD holds both kinds);
 # the chain's carry (absences that run on) stays on HAZARD. `python backtest.py ahead` fits and checks it
 B2B = (1.8, 0.88)
+# Dec 30 (Martin's note on Ingram, who sat his first back-to-back since his heel): B2B split by whether he missed one of
+# his team's last BACK_N games. The second night was played 77% after a recent absence, 91% without (the pooled B2B said
+# 85 and 88%); every season alike (K / HAZARD 2.1-3.5 against 1.1-1.5; `python backtest.py ahead`)
+BACK_N, B2B_LATE, B2B_STEADY = 6, (2.8, 0.98), (1.36, 0.85)
+# Tonight's game once the day's injury reports are in (Dec 30, Martin on Jaylen Brown, off the report and shown at 71%):
+# a player nobody lists sits at REPORTED x (1 - his availability), a back-to-back or not. NBA 5 PM reports 2021-22 to
+# 2026-27, 15+ minute players not on them: 97.9% of 86,101 played who had played the last game (K 0.06-0.11 a season;
+# the chain said 86-93%), 97.5% of 1,589 who were listed out for it and had missed 1-2. ESPN's feed this season is as good
+# from REPORT_AT, ET hour (any game, a back-to-back's second night: its reports come the same day, 90% at 1 PM, 97% at 5)
+REPORTED, REPORT_AT = 0.09, (13, 17)
 # Coming back (B11, Nov 6, Martin: "we're not certain they're coming back that day"), This week only. ESPN's return date
 # is a guess, mostly the next game after the one he's ruled out for: a player it lists out until a date (not a rest day,
 # not listed for that game: M16) played his team's 1st game from it 24% of the time, 2nd 39%, 3rd 63%, against
@@ -684,6 +694,16 @@ def injuries(force=False):
     return _cached(DATA / "injuries.json", 3, get, force)
 
 
+def listed_on(day, n=10):
+    """{player name: the last day, of the n up to `day`, ESPN's feed listed him} from injuries()' daily archive."""
+    out = {}
+    for i in range(n, -1, -1):
+        f = DATA / f"injuries_{day - timedelta(i)}.json"
+        if f.exists():
+            out.update(dict.fromkeys(json.loads(f.read_text(encoding="utf-8")), (day - timedelta(i)).isoformat()))
+    return out
+
+
 ESPN_STAT = {"MIN": "40", "FGM": "13", "FGA": "14", "FTM": "15", "FTA": "16", "FG3M": "17", "PTS": "0", "REB": "6",
              "AST": "3", "STL": "2", "BLK": "1", "TOV": "11"}  # ESPN's stat ids (checked Oct 27: PTS = 2 FGM + 3PM + FTM)
 
@@ -1080,14 +1100,16 @@ def trend_cut(games):
     return TREND * np.sqrt(TREND_GP / games)
 
 
-def fresh_plays(rate, j, b2b=False):
+def fresh_plays(rate, j, b2b=False, late=None):
     """This week (M27): the chance a player who played his team's last game plays his j-th game from today (1 = his
     next), at availability `rate`: each game he's newly ruled out at HAZARD x (1 - rate), ONE_GAME of those for that game
     only, the rest for the rest of the week (M17's late news), so (1 - h)(1 - h(1 - ONE_GAME))^(j - 1). b2b (M28): the
     game is the night after another of his team's, when he sits more: that game's own h x B2B[0], else x B2B[1].
-    Arrays work."""
+    late (Dec 30): whether he missed one of his team's last BACK_N games, B2B_LATE or B2B_STEADY in B2B's place (None:
+    not known, B2B). Arrays work."""
     h = HAZARD * (1 - rate)
-    return (1 - h * np.where(b2b, *B2B)) * (1 - h * (1 - ONE_GAME)) ** (j - 1)
+    k = np.where(b2b, *B2B) if late is None else np.where(late, np.where(b2b, *B2B_LATE), np.where(b2b, *B2B_STEADY))
+    return (1 - h * k) * (1 - h * (1 - ONE_GAME)) ** (j - 1)
 
 
 def availability(best, played, games):
@@ -1724,7 +1746,7 @@ class League:
     """A league snapshot (see yahoo.py) joined with NBA stats."""
 
     def __init__(self, snap, base=None, cur=None, sched=None, inj=None, today=None, logs=None, proj=None, news=None,
-                 live=None, now=None, inj_at=None, what=None, habit=None, opps=None, cover=None, fpros=None):
+                 live=None, now=None, inj_at=None, what=None, habit=None, opps=None, cover=None, fpros=None, listed=None):
         s = snap["settings"]
         self.opps = opps or {}  # D1: {NBA team: {date: opponent}} (opponents()), for _gm
         self.habit = habit or {}  # Y5: each team's lineup habit on its rest of This week (habits(), _rest())
@@ -1837,6 +1859,10 @@ class League:
             for k, m in self.meta.items():
                 if m.get("status") in ("O", "GTD", "DTD") and k not in self.inj:
                     m["status"] = ""
+        # when that feed was fetched (tonight's reports in it: _clear()), and the last day ESPN listed each player
+        # (listed_on()): one listed for his team's last game and off the feed now has been cleared (_availability)
+        self.inj_at = datetime.fromtimestamp(inj_at, timezone.utc) if inj and inj_at else None
+        self.listed = {k: d for n, d in (listed or {}).items() if (k := self.find(n, strict=False))}
         # game-day listings (M16): {player: (the game's date, how often players so listed play, listing)}, today's and later
         # games only. The note names a weekday: his team's first game on it from the day before ESPN wrote the note
         # (its time is UTC, so an evening note is dated a day late), else from today
@@ -2231,6 +2257,29 @@ class League:
             return float(rate[k])
         return x if (x := self._week_p.get((k, d))) is not None else self._rw[k]
 
+    def _clear(self, k, d):
+        """Dec 30: his game on day d is today's, the day's injury reports are in ESPN's feed (fetched past REPORT_AT) and
+        nobody lists him; or your own "healthy" what-if says he plays."""
+        if d != self.today or k not in self.fresh or k in self.inj or self.meta.get(k, {}).get("status"):
+            return False
+        if self.what.get(k, {}).get("health") == "healthy":
+            return True
+        hour = REPORT_AT[shift(d, -1) in self.sched.get(self.nba.get(k), ())]
+        return self.inj_at is not None and self.inj_at >= datetime.combine(
+            date.fromisoformat(d), datetime.min.time().replace(hour=hour), ZoneInfo("America/New_York"))
+
+    @functools.cached_property
+    def _recent(self):
+        """Dec 30: the players who missed one of their NBA team's last BACK_N games since their first for it (fresh_plays'
+        `late`: they sit back-to-backs more). None without box scores."""
+        if self.logs is None or not len(self.logs):
+            return None
+        T = "TEAM_ABBREVIATION"
+        days = self.logs.groupby(T).GAME_DATE.unique().map(lambda x: sorted(x)[-BACK_N:])
+        first, seen = self.logs.groupby(["key", T]).GAME_DATE.min().to_dict(), set(zip(self.logs.key, self.logs.GAME_DATE))
+        return {k for k in self.p.index if (f := first.get((k, t := self.nba.get(k)))) is not None
+                and any(d > f and (k, d) not in seen for d in days[t])}
+
     @functools.cached_property
     def _week_p(self):
         """{(player, date): his chance to play that game} this week for players who played their team's last game
@@ -2240,9 +2289,14 @@ class League:
         chance he's back by his j-th game from that date, 1 - RETURN_LATE^j (game_days() starts there)."""
         day = {t: set(ds) for t, ds in self.sched.items()}  # M28: a game the night after another of his team's
         b2b = lambda k, d: (date.fromisoformat(d) - timedelta(1)).isoformat() in day.get(self.nba.get(k), ())
-        p = {(k, d): float(fresh_plays(self.rate[k], j, b2b(k, d)))
-             for k in self.fresh if k in self.rate.index
-             for j, d in enumerate(self.game_days(k, self.week_end), 1)}
+        p = {}
+        for k in self.fresh & set(self.rate.index):
+            days, late = self.game_days(k, self.week_end), None if self._recent is None else k in self._recent
+            on = bool(days) and self._clear(k, days[0])  # tonight's news is in: the chain starts from the game after it
+            skip = on and k not in self.cleared  # (not one just cleared: he sits the next one more, 84% against 93%)
+            for j, d in enumerate(days, 1):
+                p[k, d] = (1 - REPORTED * (1 - float(self.rate[k])) if on and j == 1
+                           else float(fresh_plays(self.rate[k], j - skip, b2b(k, d), late)))
         p.update({(k, d): self._rw[k] * (1 - q ** j) for k in self.inj if (q := self._late(k)) and k in self._rw
                   for j, d in enumerate(self.game_days(k, self.week_end), 1)})
         p.update({(k, d): float(self.rate[k]) * x for k in self.gameday if k in self.rate.index for d, x in self._after_listed(k).items()})
@@ -2383,6 +2437,8 @@ class League:
             share.append(sum(a <= d < b for d in days) / max(len(days), 1))
         return self.lift.mul(share, axis=0).groupby(level="key").sum()
 
+    cleared = frozenset()  # _availability(): no box scores, nobody
+
     def _availability(self, base, cur):
         """Share of games a player suits up for: availability() (his better past season and this one, of the games his
         team has played in the box scores; without them, the most anyone has played), then cut by injury status.
@@ -2399,6 +2455,15 @@ class League:
             games = pd.Series([team.get(self.nba.get(k), games) for k in self.p.index], index=self.p.index, dtype=float)
             last, seen = self.logs.groupby("TEAM_ABBREVIATION").GAME_DATE.max(), set(zip(self.logs.key, self.logs.GAME_DATE))
             played_last = self.p.index[[(k, last.get(self.nba.get(k))) in seen for k in self.p.index]]
+            # cleared (Dec 30): out for his team's last game and off ESPN's feed since, or your own "healthy" what-if. He's
+            # as likely to play as one who played it, where the season's share had Jaylen Brown at 71% and Lillard 66%.
+            # This season's feeds: 118 of 124 cleared by the evening before played, after 1 missed game or 20
+            out = {t: shift(d.date().isoformat(), -1) for t, d in last.items()}
+            self.cleared = {k for k in self.p.index.difference(played_last)
+                            if k not in self.inj and not self.meta.get(k, {}).get("status")
+                            and (self.what.get(k, {}).get("health") == "healthy"
+                                 or self.listed.get(k, "") >= out.get(self.nba.get(k), "9999"))}
+            played_last = played_last.union(list(self.cleared))
         a = availability(base.GP.reindex(self.p.index), cur.GP.reindex(self.p.index).fillna(0), games)
         status = pd.Series({k: STATUS_AVAIL.get(m.get("status", ""), 1.0) for k, m in self.meta.items()}, dtype=float)
         if played_last is None:  # before any games: whoever has no tag
@@ -4774,7 +4839,7 @@ class League:
                         V.append(self.week_vec(keys + [a], {**start, a: f}, u2))
                         P.append(pen.get(x, 0) if x != k else 0)  # B21: dropping one who costs the season, net of it
                 if V:
-                    p = h * (1 if i == len(games) - 1 else 1 - ONE_GAME)
+                    p = h * (REPORTED / HAZARD if self._clear(k, d) else 1) * (1 if i == len(games) - 1 else 1 - ONE_GAME)
                     ev.append((d, p, float((100 * (self._wscore(odds(np.array(V))) - s) - np.array(P)).max())))
         v = 0.0
         for d in sorted({e[0] for e in ev}, reverse=True):
@@ -7360,6 +7425,7 @@ def load(path=DATA / "league.json", refetch=(), what=None, made=None):
         moves(undo=shown)
     kw = dict(cur=fetch(CUR, max_age_hours=hours), sched=schedule(), opps=opponents(),
               inj=inj, logs=logs, proj=espn(), news=news, inj_at=mtime(DATA / "injuries.json"), what=what,
+              listed=listed_on(date.today()),
               habit=habits(days, logs, snap["settings"].get("slots"), _keys_of(snap),
                            (date.today() - timedelta(1)).isoformat()),
               cover=covers(days, logs, snap["settings"], _keys_of(snap), (date.today() - timedelta(1)).isoformat()),
@@ -7521,7 +7587,8 @@ def replay(path, end=None, bank=False):
                   proj=json.loads(ps[-1].read_text(encoding="utf-8")) if ps else {}, opps=opps,
                   habit=habits(lineup_days(), past, snap["settings"].get("slots"), _keys_of(snap), day(d, -1)),
                   cover=covers(lineup_days(), past, snap["settings"], _keys_of(snap), day(d, -1)),
-                  fpros=json.loads(max(fs).read_text(encoding="utf-8")).get("players") if fs else None)
+                  fpros=json.loads(max(fs).read_text(encoding="utf-8")).get("players") if fs else None,
+                  listed=listed_on(date.fromisoformat(d) - timedelta(1)))
 
 
 LINEUPS = DATA / "yahoo_lineups.json"  # every team's lineup on each past day, yahoo.lineups() (Y5)

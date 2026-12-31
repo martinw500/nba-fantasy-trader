@@ -1214,7 +1214,7 @@ def ahead(seasons=("2022-23", "2023-24", "2024-25", "2025-26")):
         g, T = logs(season), "TEAM_ABBREVIATION"
         base, first = model.baseline(model.fetch(prev), model.fetch(prev2)), g.sort_values("GAME_DATE").groupby("key")[T].first()
         days, played = g.groupby(T).GAME_DATE.unique().map(sorted), set(zip(g.key, g.GAME_DATE))
-        back = days.map(set)
+        back, debut = days.map(set), g.groupby(["key", T]).GAME_DATE.min().to_dict()
         for w in range(1, int(g.week.max()) - 3):
             mon = monday(g, w)
             cur = per_game(g[g.week < w])
@@ -1230,11 +1230,14 @@ def ahead(seasons=("2022-23", "2023-24", "2024-25", "2025-26")):
                     if not before or (k, before[-1]) not in played:
                         continue
                     left = [d for d in days[team[k]] if t <= d < mon + pd.Timedelta(days=7)]
+                    # Dec 30: missed one of his team's last BACK_N games (since his first for them), League._recent
+                    late = any((k, d) not in played for d in before[-model.BACK_N:] if d > debut.get((k, team[k]), t))
                     for j, d in enumerate(left):  # b2b: his team played the night before (M28)
                         rows.append((season, w, t.weekday(), (d - t).days, j + 1, 1 - av[k], (k, d) in played,
-                                     d - pd.Timedelta(days=1) in back[team[k]]))
-    d = pd.DataFrame(rows, columns=["season", "week", "dow", "ahead", "game", "miss", "played", "b2b"])
-    d["flat"], d["chain"] = 1 - 0.45 * d.miss, model.fresh_plays(1 - d.miss, d.game, d.b2b)
+                                     d - pd.Timedelta(days=1) in back[team[k]], late))
+    d = pd.DataFrame(rows, columns=["season", "week", "dow", "ahead", "game", "miss", "played", "b2b", "late"])
+    d["flat"], d["chain"] = 1 - 0.45 * d.miss, model.fresh_plays(1 - d.miss, d.game, d.b2b, d.late)
+    d["pooled"] = model.fresh_plays(1 - d.miss, d.game, d.b2b)  # before Dec 30's split by a recent absence
     d["plain"] = (1 - model.HAZARD * d.miss) * (1 - model.HAZARD * d.miss * (1 - model.ONE_GAME)) ** (d.game - 1)  # before M28
     tab = lambda x: pd.Series({"n": len(x), "played": x.played.mean(), "chain": x.chain.mean(), "flat": x.flat.mean(),
                                "K": (1 - x.played).sum() / x.miss.sum()})
@@ -1246,6 +1249,14 @@ def ahead(seasons=("2022-23", "2023-24", "2024-25", "2025-26")):
     print("next game's K by season, a back-to-back's second night / any other: " + ", ".join(
         f"{s} {tab(x[x.b2b]).K:.2f} / {tab(x[~x.b2b]).K:.2f}" for s, x in [*nx.groupby("season"), ("all", nx)])
           + f"; model.B2B {model.B2B} x HAZARD {model.HAZARD}; Brier before M28 {brier('plain'):.2f}")
+    print("by a game missed in his team's last BACK_N (Dec 30: fits model.B2B_LATE, B2B_STEADY = K over HAZARD):")
+    print(d.groupby(["late", "b2b", d.game.clip(upper=3)]).apply(
+        lambda x: pd.Series({**tab(x), "pooled": x.pooled.mean(), "K/HAZARD": (1 - x.played).sum() / x.miss.sum() / model.HAZARD})).round(3).to_string())
+    print("Brier (per 1000 games) by season, split / pooled: " + ", ".join(
+        f"{s} {1000 * ((x.chain - x.played) ** 2).mean():.2f} / {1000 * ((x.pooled - x.played) ** 2).mean():.2f}" for s, x in d.groupby("season")))
+    print("K/HAZARD of the next game by season: " + "; ".join(f"{s} " + " ".join(
+        f"{'late' if l else 'steady'}{'-b2b' if b else ''} {(1 - y.played).sum() / y.miss.sum() / model.HAZARD:.2f}"
+        for (l, b), y in x[x.game == 1].groupby(["late", "b2b"])) for s, x in d.groupby("season")))
     print("by days ahead (0 = today):")
     print(d.groupby("ahead").apply(tab).round(3).to_string())
     print("by game (1 = his team's next):")

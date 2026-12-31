@@ -2458,7 +2458,7 @@ def test_all():
     hz, fp = model.HAZARD, model.fresh_plays
     try:
         model.HAZARD = 0
-        model.fresh_plays = lambda rate, j, b2b=False: ((1 - hz * (1 - rate) * np.where(b2b, *model.B2B))
+        model.fresh_plays = lambda rate, j, b2b=False, late=None: ((1 - hz * (1 - rate) * np.where(b2b, *model.B2B))
                                                         * (1 - hz * (1 - rate) * (1 - model.ONE_GAME)) ** (j - 1))
         n0 = capped(adds={"Me": 3}).this_week()["plan"]
         model.HAZARD = 1
@@ -3925,7 +3925,41 @@ def test_swap_day():
     assert [b[4]["day"] for b in x._bases()[1:]] == [f"2026-10-{n}" for n in (26, 27, 29, 30, 31)] + ["2026-11-01"]  # the deep search tries the rest
 
 
+def test_cleared():
+    """Dec 30 (Martin: "it has jaylen brown at 71% but he literally got taken off the injury report"): out last game and off
+    ESPN's feed since, he plays like one who played it, and near-certain once tonight's reports are in; one who sat with no
+    listing (a coach's DNP) keeps the season's share; second nights are likelier missed soon after an absence."""
+    lg, base, cur = league()
+    et = lambda h: model.datetime(2026, 11, 10, h, tzinfo=model.ZoneInfo("America/New_York")).timestamp()
+    days = [f"2026-11-{n:02d}" for n in (1, 3, 5, 7, 9)]
+    sat = {"player 150": {"2026-11-09"}, "player 154": {"2026-11-09"}, "player 158": {"2026-11-05"}}
+    logs = pd.DataFrame([{"key": k, "PLAYER_NAME": k, "TEAM_ABBREVIATION": "XXX", "GAME_ID": i, "GAME_DATE": pd.Timestamp(d),
+                          "MATCHUP": "XXX vs. YYY", **{c: float(cur.at[k, c]) for c in ["MIN"] + model.RAW}}
+                         for k in cur.index for i, d in enumerate(days) if d not in sat.get(k, ())])
+    def at(hour, sched=("2026-11-10", "2026-11-12", "2026-11-13"), inj=None, **kw):
+        return model.League(lg.snap, base, cur, today=model.date(2026, 11, 10), logs=logs, sched={"XXX": [*days, *sched]},
+                            inj=inj or {"Player 199": {"status": "O", "note": "", "return": "2026-12-01"}}, inj_at=et(hour),
+                            listed={"Player 150": "2026-11-09", "Player 158": "2026-11-05"}, **kw)
+    sure = lambda x, k: 1 - model.REPORTED * (1 - x.rate[k])
+    am, pm = at(12), at(18)
+    assert am.cleared == {"player 150"} and "player 154" not in am.fresh and am._plays("player 154", am.today) == am.rate["player 154"]
+    p = am._plays("player 150", am.today)  # Nov 10 follows Nov 9: a second night, before the reports
+    assert np.isclose(p, model.fresh_plays(am.rate["player 150"], 1, True, True)) and p > am.rate["player 150"] * 0.9
+    assert np.isclose(pm._plays("player 150", pm.today), sure(pm, "player 150")) and pm._plays("player 150", pm.today) > 0.95
+    assert not at(15)._clear("player 150", am.today) and at(15, inj={"Player 150": {"status": "DTD", "note": "", "return": am.today}}).cleared == set()
+    # his next game starts the chain over, one just cleared stays a step down it; a second night is worse after an absence
+    r = pm.rate["player 162"]
+    assert np.isclose(pm._plays("player 162", "2026-11-12"), model.fresh_plays(r, 1, False, False))
+    assert np.isclose(pm._plays("player 150", "2026-11-12"), model.fresh_plays(pm.rate["player 150"], 2, False, True))
+    assert pm._recent >= {"player 150", "player 154", "player 158"} and "player 162" not in pm._recent
+    assert model.fresh_plays(r, 1, True, True) < model.fresh_plays(r, 1, True, None) < model.fresh_plays(r, 1, True, False)
+    # your own "healthy" what-if says so without the reports, whatever the reason he sat (Lillard, 66%)
+    w = at(9, what={"Player 154": {"health": "healthy"}})
+    assert "player 154" in w.cleared and np.isclose(w._plays("player 154", w.today), sure(w, "player 154"))
+
+
 if __name__ == "__main__":
+    test_cleared()
     test_swap_day()
     test_stuck()
     test_cut_rule()
