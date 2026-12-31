@@ -3901,7 +3901,32 @@ def test_stuck():
         assert abs(mv["win"] - 100 * x.outlooks["Me"]["win"]) < 0.06, (back, mv["win"])
 
 
+def test_swap_day():
+    """Dec 30 (Martin: "i can literally let obi toppin play his game tomorrow first"): the player dropped for one stuck in an
+    IL slot plays until the swap is worth making. Everyone plays Tuesday, the stuck player not until Saturday: the drop is
+    after Tuesday's game, not today, and Who to drop, This week, the roster check and Try a move all say the same day."""
+    lg, base, cur = league()
+    ex = model.keyed(pd.DataFrame([{**line("Back A", 197), "TEAM_ABBREVIATION": "YYY"}]))
+    x = model.League({**lg.snap, "matchup": {"opponent": "Them", "week_start": "2026-10-26", "week_end": "2026-11-01"}, "teams": {
+        **lg.snap["teams"], "Me": lg.snap["teams"]["Me"] + [{"name": "Back A", "pos": "", "status": "", "slot": "IL", "il": False}]}},
+        pd.concat([base, ex]), pd.concat([cur, ex.assign(GP=5)]), sched={"XXX": ["2026-10-27"], "YYY": ["2026-10-31"]},
+        today=model.date(2026, 10, 26))
+    d = x.drops()
+    r = next(r for r in d["rows"] if r["name"] == d["picks"]["overall"])
+    assert r["swap"] == {"day": "2026-10-28", "in": "Back A", "first": "2026-10-31", "last": "2026-10-27", "now": r["swap"]["now"]}, r
+    assert r["week"] > r["swap"]["now"]
+    w, k = x.this_week(), x.find(r["name"])
+    assert w["win"] == r["week"] and w["assumes"] == [{"in": "Back A", "for": r["name"], "from": "2026-10-28"}]
+    assert w["blocked"] == [{"player": "Back A", "from": "2026-10-26", "to": "2026-10-27", "parked": False}]
+    assert x._week_side("Me")[2][k] == "2026-10-27"
+    assert {p["day"] for p in x.roster_check()["problems"] if p["kind"] in ("il", "drop")} == {"2026-10-28"}
+    mv = x.add_drop(None, r["name"])["week"]
+    assert mv["day"] == "2026-10-28" and mv["win"][1] == r["week"]
+    assert [b[4]["day"] for b in x._bases()[1:]] == [f"2026-10-{n}" for n in (26, 27, 29, 30, 31)] + ["2026-11-01"]  # the deep search tries the rest
+
+
 if __name__ == "__main__":
+    test_swap_day()
     test_stuck()
     test_cut_rule()
     test_traded_sat()

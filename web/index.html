@@ -1393,10 +1393,14 @@ async function loadDrops() {
 }
 const backOn = b => `${and(b.map(x => esc(x.name) + (x.return ? ` (${esc(dayName(x.return))})` : "")))} ${b.length > 1 ? "are" : "is"} back`;  // each his own date (Dec 14: three names, the first one's date)
 // B17: the next cut waits while This week leaves the player back in his IL slot (then.wait)
-const thenCut = (t, tom) => t ? ` ${tom ? "tomorrow" : "now"}, then ${and(t.cut.map(esc))} ${t.wait ? `next week, when you activate ${and(t.wait.map(esc))}` : `when ${backOn(t.back)}`}` : tom ? " tomorrow" : "";
+const thenCut = (t, tom, sw) => t ? `${sw ? "" : tom ? " tomorrow" : " now"}, then drop ${and(t.cut.map(esc))} ${t.wait ? `next week, when you activate ${and(t.wait.map(esc))}` : `when ${backOn(t.back)}`}` : tom && !sw ? " tomorrow" : "";
+// Dec 30 (Martin: "i can literally let obi toppin play his game tomorrow first"): the day the swap is worth waiting for (drops()' swap)
+const dropSay = r => { const s = r.swap, n = nameBtn(r.name);
+  return s ? `${s.last ? `keep ${n} through his game ${esc(dayName(s.last))}, then drop him` : `drop ${n}`} ${esc(dayName(s.day))} and activate ${esc(s.in)}${s.first && s.first >= s.day ? ` (his first game is ${esc(dayName(s.first))})` : ""}${thenCut(r.then, r.tomorrow, s)}` : `drop ${n}${thenCut(r.then, r.tomorrow)}`; };
+const swapOdds = r => r.swap ? ` ${r.week.toFixed(1)}% to win this week, ${r.swap.now.toFixed(1)}% doing it ${r.tomorrow ? "tomorrow" : "today"}.` : "";
 function dropPanel() {
   const D = S.drops, d = drops(), st = S.state;
-  const head = `<div class="panel-h"><div><h2>${tip("Who to drop", `Each row is your team with him gone${d?.activate.length ? ` and ${and(d.activate)} activated today` : ""}: your chance to win this week${d?.opponent ? ` vs ${d.opponent}` : ""}, next week${d?.next ? ` vs ${d.next.opponent}` : ""}, and the season. The same simulation on every row, so small gaps are real.${d?.need ? " Until you pick one, This week counts the Overall pick as made: Use this puts another drop under it." : " Use this counts a drop as made on every tab, opening a spot."} Once you make it on Yahoo, the next ${st.api ? "sync" : "snapshot"} shows it.`)}</h2><p>${d && !d.need ? "Who you'd miss least when you add someone: your team" : "Your team"} without each player, this week, next week and the season.</p></div></div>`;
+  const head = `<div class="panel-h"><div><h2>${tip("Who to drop", `Each row is your team with him gone${d?.activate.length ? ` and ${and(d.activate)} activated, on the day that's best for this week` : ""}: your chance to win this week${d?.opponent ? ` vs ${d.opponent}` : ""}, next week${d?.next ? ` vs ${d.next.opponent}` : ""}, and the season. The same simulation on every row, so small gaps are real.${d?.need ? " Until you pick one, This week counts the Overall pick as made: Use this puts another drop under it." : " Use this counts a drop as made on every tab, opening a spot."} Once you make it on Yahoo, the next ${st.api ? "sync" : "snapshot"} shows it.`)}</h2><p>${d && !d.need ? "Who you'd miss least when you add someone: your team" : "Your team"} without each player, this week, next week and the season.</p></div></div>`;
   if (D.error) return `<div class="panel" id="drops">${head}<div class="panel-b small neg">Couldn't score the drops: ${esc(D.error)}</div></div>`;
   if (!d) return `<div class="panel" id="drops">${head}<div class="panel-b">${SKEL}</div></div>`;
   const pk = d.picks, p1 = v => v == null ? `<span class="muted">—</span>` : v.toFixed(1) + "%", by = n => d.rows.find(r => r.name === n);
@@ -1407,7 +1411,7 @@ function dropPanel() {
   const fas = d.rows.filter(r => r.fa), oneFa = fas.length > 1 && fas.every(r => r.fa.name === fas[0].fa.name) ? fas[0].fa.name : null;
   const faWhy = r => `With ${r.fa.name} added instead of activating ${d.activate.join(" and ")}: ${r.fa.season.toFixed(2)}% for the season`;
   const why = pk.overall === pk.season ? "" : ` His season number is within 0.1 of ${esc(pk.season)}'s, so this week decides.`;
-  const picks = `<div class="panel-b small" style="border-bottom:1px solid var(--line-soft)"><b>${d.need ? "Drop" : "For an add, drop"} ${nameBtn(pk.overall)}${thenCut(ov.then, ov.tomorrow)}.</b>${why}
+  const picks = `<div class="panel-b small" style="border-bottom:1px solid var(--line-soft)"><b>${d.need ? dropSay(ov).replace(/^./, c => c.toUpperCase()) : `For an add, drop ${nameBtn(pk.overall)}${thenCut(ov.then, ov.tomorrow)}`}.</b>${swapOdds(ov)}${why}
     <span class="muted">Best for this week: ${esc(pk.week)} (${p1(by(pk.week).week)}). Best for the season: ${esc(pk.season)} (${sp.season.toFixed(2)}%).${oneFa ? ` * Adding ${esc(oneFa)} instead of activating ${and(d.activate.map(esc))} does better on these rows (hover the Season number).` : ""}</span></div>`;
   const tag = (on, t, tip, cls = "") => on ? `<span class="tag ${cls}" title="${esc(tip)}">${t}</span>` : "";
   const cut = r => ({ drop: [r.name], activate: r.stuck ? d.activate.filter(n => n !== r.name) : d.activate });  // the row's roster
@@ -1419,7 +1423,7 @@ function dropPanel() {
     <td class="n val">${p1(r.week)}</td><td class="n">${p1(r.next)}</td><td class="n"${r.fa && oneFa ? ` title="${esc(faWhy(r))}"` : ""}>${r.season.toFixed(2)}%${r.fa && oneFa ? `<span class="muted">*</span>` : ""}</td>
     ${r.playoffs != null ? `<td class="n">${chance(r.playoffs)}</td><td class="n">${(100 * r.title).toFixed(1)}%</td>` : ""}
     ${nx ? `<td class="names small">${r.then ? and(r.then.cut.map(esc)) : `<span class="muted">—</span>`}</td>` : ""}
-    <td class="n" style="white-space:nowrap"><button class="btn ghost" data-act="drop-try" data-drop="${esc(r.name)}" title="Score this drop under Try a move above">Try</button>${r.tomorrow ? `<button class="btn ghost" disabled title="His game today has tipped off: Yahoo lets you drop him tomorrow, so count it then">Count as made</button>` : useBtn(cut(r), "Pick this drop without making it yet: This week, Start / sit, the add plan and Schedule are rebuilt on it")}</td></tr>`).join("");
+    <td class="n" style="white-space:nowrap"><button class="btn ghost" data-act="drop-try" data-drop="${esc(r.name)}" title="Score this drop under Try a move above">Try</button>${r.tomorrow ? `<button class="btn ghost" disabled title="His game today has tipped off: Yahoo lets you drop him tomorrow, so count it then">Count as made</button>` : useBtn(cut(r), "Pick this drop without making it yet, counted from today: This week, Start / sit, the add plan and Schedule are rebuilt on it")}</td></tr>`).join("");
   const po = d.rows.some(r => r.playoffs != null);
   return `<div class="panel" id="drops">${head}${picks}<div class="tw"><table><thead><tr><th>Drop</th>
       <th class="n" title="${oneWin() ? "Chance you win the matchup" : "Chance you win more categories than you lose"} this week with him gone">This week</th>
@@ -1710,7 +1714,8 @@ function ilFirst(w) {
   const opt = (n, x) => `<option${n === x ? " selected" : ""}>${esc(n)}</option>`, free = x => (w.roster || []).filter(n => n !== x && !inn.includes(n) && !out.includes(n));
   const menu = (x, i) => { const cheap = free(x).filter(n => (w.drops || []).includes(n)), rest = free(x).filter(n => !cheap.includes(n));
     return `<select data-ildrop="${i}" aria-label="Who to drop for ${esc(and(inn))}">${opt(x, x)}${cheap.length ? `<optgroup label="Cost you least">${cheap.map(n => opt(n)).join("")}</optgroup>` : ""}<optgroup label="Everyone else">${rest.map(n => opt(n)).join("")}</optgroup></select>`; };
-  return `<div class="cb-first"><div><h3>Do this first on Yahoo</h3><p>You can't add anyone until it's done</p></div>
+  const wait = !mv && il.map(a => a.from).filter(d => d > w.today).sort()[0];
+  return `<div class="cb-first"><div><h3>${wait ? `Do this ${esc(dayName(wait))} on Yahoo` : "Do this first on Yahoo"}</h3><p>${wait ? "Waiting keeps games you'd lose today. " : ""}You can't add anyone until it's done</p></div>
     <div class="cb-swap" data-in="${esc(JSON.stringify(inn))}" data-out="${esc(JSON.stringify(out))}">${inn.map(n => `<div class="cb-p">${face(n, "lg")}<span><small>Take off IL</small>${nameBtn(n)}</span></div>`).join("")}
     ${out.map((x, i) => `<div class="cb-p">${face(x, "lg")}<span><small class="neg">Drop</small>${menu(x, i)}</span></div>`).join("")}</div></div>`;
 }
@@ -1721,7 +1726,7 @@ function combosPanel(w) {
   const left = ""
     + (B && (!A || A.left) ? `<b>${tip(`Make them by ${B.day < w.today ? "now" : B.day === w.today ? "today" : dayName(B.day)}`, byTip)}</b>: once ${esc(B.player)} plays, his tag drops and Yahoo blocks adds until he's moved. ` : "")
     // B20: one counted in on a later day blocks adds from the day his tag drops until you activate him
-    + (w.blocked || []).filter(b => !b.parked && !P?.activate).map(b => `<b>${tip(`No adds ${b.from === b.to ? dayName(b.from) : `${dayName(b.from)} to ${dayName(b.to)}`}`, byTip)}</b>: ${esc(b.player)}'s tag is expected to drop then and he's counted in after, so Yahoo blocks adds until you activate him. `).join("")
+    + (w.blocked || []).filter(b => (!b.parked || b.from === w.today) && !P?.activate).map(b => b.from === w.today ? `<b>${tip("No adds yet", byTip)}</b>: ${esc(b.player)} is healthy in an IL slot, so Yahoo blocks adds until you activate him ${esc(dayName(dayAfter(b.to)))}. ` : `<b>${tip(`No adds ${b.from === b.to ? dayName(b.from) : `${dayName(b.from)} to ${dayName(b.to)}`}`, byTip)}</b>: ${esc(b.player)}'s tag is expected to drop then and he's counted in after, so Yahoo blocks adds until you activate him. `).join("")
     // Q35: claims still pending on Yahoo, counted as they'll process
     + (w.claims || []).map(c => `<b>${tip("Claim pending", "Yahoo shows your pending claims only to you. The app counts each one as going through on the day it clears, though a team ahead of you in the waiver order can take him first.")}</b>: ${esc(c.add)}${c.drop ? ` for ${esc(c.drop)}` : ", no drop"}, clears ${esc(dayName(c.clears))}, counted from then.${c.returning ? ` Until then, activate ${and(c.returning.map(esc))} only together with a drop. Otherwise he takes the open spot and the claim fails.` : ""} `).join("")
     + (P?.activate ? P.activate.parked ? `Leave <b>${esc(P.activate.name)}</b> in his IL slot all week and make every add before his tag drops.` : `Activating <b>${esc(P.activate.name)}</b> ${on(P.activate.day)} is what lets these adds go through: Yahoo blocks adds while he's healthy in an IL slot.` : "");
@@ -1973,15 +1978,16 @@ function doNow(w) {
     if (first && N.you.length) add(3, tipAt, `${N.lock.tip ? `First tip at ${esc(N.lock.at)}` : `${plural(N.games.length, "NBA game")} today`}: set your lineup on Yahoo and make today's moves before ${N.lock.tip ? "then" : "the first tip"}.`, lineup);
     if (ch && (ch.start.length || ch.sit.length)) add(3, tipAt, `Your Yahoo lineup (as pulled ${clockOf(ch.pulled)}) ${and([ch.start.length && `benches <b>${and(ch.start.map(esc))}</b>: start ${ch.start.length > 1 ? "them" : "him"}`, ch.sit.length && `starts <b>${and(ch.sit.map(esc))}</b>: bench ${ch.sit.length > 1 ? "them" : "him"}`].filter(Boolean))}.`, lineup);
     N.decide.forEach(d => add(3, d.at ? `Before ${esc(d.at)}` : "Today", `Check <b>${esc(d.name)}</b>: ${esc(d.as)}, ${d.plays}% to play. Heard he's in or out? ${quickHealth(d.name, "", 1)}`, lineup));
-    if (toCome && N.empty.length && A?.left && !N.moves.length) add(3, tipAt, `${N.empty.length > 1 ? "Starting slots are" : "A starting slot is"} empty tonight (${and(N.empty.map(esc))}): ${N.sat?.length ? `starting ${and(N.sat.map(esc))} would hurt your odds` : "nobody of yours fits"}, so a stream could fill it.`, go("Streams", "pickups/streams"));
+    const shut = (w.blocked || []).some(b => b.from <= today && today <= b.to);  // Dec 30: no stream tip on a day Yahoo blocks adds
+    if (toCome && N.empty.length && A?.left && !N.moves.length && !shut) add(3, tipAt, `${N.empty.length > 1 ? "Starting slots are" : "A starting slot is"} empty tonight (${and(N.empty.map(esc))}): ${N.sat?.length ? `starting ${and(N.sat.map(esc))} would hurt your odds` : "nobody of yours fits"}, so a stream could fill it.`, go("Streams", "pickups/streams"));
   }
   if (toCome && A?.left !== 0) (N?.moves || []).forEach(m => add(3, tipAt, `Today's add: <b>${nameBtn(m.add)}</b> ${into(m, nameBtn)}: ${gives(m.cats)}.`, go("See combo", "matchup/add-plan")));
   // Dec 14 (Martin): roster problems live here only (the banner over Matchup and Season is gone), with Who to drop's pick;
   // listed before the plan's adds: a stuck IL slot blocks them
   const drop = needDrop(), d = drop ? drops() : null, pk = d?.picks?.overall, row = d?.rows.find(r => r.name === pk);
-  const best = pk ? ` Best: drop <b>${nameBtn(pk)}</b>${thenCut(row.then, row.tomorrow)}.` : "";
+  const best = pk ? ` Best: ${dropSay(row)}.${swapOdds(row)}` : "";
   const filled = toCome && A?.left !== 0 && N?.moves.some(m => !m.drop);  // today's add above already fills the open spot
-  (st.check?.problems || []).filter(p => !(p.kind === "open" && filled)).forEach(p => add(3, "Now", `${esc(p.text)}${p.kind === "drop" ? best : p.kind === "il" && drop ? "" : ` <span class="muted">${esc(p.fix)}</span>`}`,
+  (st.check?.problems || []).filter(p => !(p.kind === "open" && filled)).forEach(p => add(p.day ? 2 : 3, p.day ? esc(dayName(p.day)) : "Now", `${esc(p.text)}${p.kind === "drop" ? best : p.kind === "il" && drop ? "" : ` <span class="muted">${esc(p.fix)}</span>`}`,
     p.kind === "drop" ? `<button class="btn" data-act="drops-go">Who to drop</button>` : p.kind === "open" ? go("See plan", "matchup/add-plan") : p.kind === "lineup" ? lineup : p.kind === "data" ? go("AI GM", "gm") : go("My team", "team/roster")));
   const B = w.add_by;
   if (B && (!A || A.left)) add(B.day <= today ? 3 : 2, B.day < today ? "Now" : B.day === today ? "Today" : esc(dayName(B.day)), `Make your adds by then: once ${esc(B.player)} plays, his tag drops and Yahoo blocks adds until he's moved.`, go("See plan", "matchup/add-plan"));
@@ -2163,6 +2169,7 @@ async function loadWeek(opponent) {
 // ---------- schedule planner (Q4) ----------
 const WD = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const wday = d => (new Date(d + "T12:00").getDay() + 6) % 7;  // Monday = 0
+const dayAfter = d => { const x = new Date(d + "T12:00"); x.setDate(x.getDate() + 1); return x.toLocaleDateString("en-CA"); };
 const dayName = d => new Date(d + "T12:00").toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
 const weekName = (w, i) => i ? span(w.start, w.end) : "This week";
 function viewSchedule() {
@@ -2905,7 +2912,7 @@ function moveResult(r) {
       : `No room for him: ${and(auto.map(x => esc(x.name)))} goes too (the player you'd miss least).`)
       : `You'd drop ${and(auto.map(x => esc(x.name)))}, the healthy player you'd miss least.`),
     !r.drop.length && !add.parks && `He goes into your open spot.`,
-    r.activate?.length && `${and(r.activate.map(esc))} ${r.activate.length > 1 ? "move" : "moves"} out of the IL slot into the spot, from today.`,
+    r.activate?.length && `${and(r.activate.map(esc))} ${r.activate.length > 1 ? "move" : "moves"} out of the IL slot into the spot, from ${wk?.day && wk.day > wk.today ? esc(dayName(wk.day)) : "today"}.`,
     add.parks && `He's injured, so he goes into a free IL slot, no drop, and plays from his return (this week too, if he's back in time).`,
     r.parks?.length && `This moves ${and(r.parks.map(esc))} to a free IL slot first (out, as This week counts ${r.parks.length > 1 ? "them" : "him"}), so the add takes that spot.`,
     r.open && `This leaves ${plural(r.open, "active spot")} open. Filling ${r.open > 1 ? "them is more adds" : "it is another add"}: try that move too.`,

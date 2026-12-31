@@ -2983,8 +2983,8 @@ class League:
         by: {day, player} the last day an add goes through (one left parked), or None; blocks: [{player, from, to,
         parked}] the days no add goes through, block: those days as a set (B20)}.
         Q30 (Martin, Nov 16: "am i not supposed to be picking the simulation be based on that?"): a healthy player
-        stuck in an IL slot means a drop today, and This week counts Who to drop's overall pick as gone (the same
-        league drops() scores that row on), so the panel and This week agree. Use this / Done on Yahoo (a saved move)
+        stuck in an IL slot means a drop, and This week counts Who to drop's overall pick as gone from the day of the
+        swap (_swap(), as drops() scores that row), so the panel and This week agree. Use this / Done on Yahoo (a saved move)
         changes the roster itself, so that only runs until you pick.
         B17 (Martin, Nov 16: "he might not even come back?? its not confirmed and also i can leave brandon ingram in
         the IR slot even when hes back"): a parked player due back this week isn't activated by rule (M21 swapped him
@@ -3008,12 +3008,23 @@ class League:
             return self._dropc[key]
         prev, me = lambda d: (date.fromisoformat(d) - timedelta(1)).isoformat(), self.me
         if pk := self._drop_pick(punt):
-            # the pick stays in the list with no day left to play (cut as of yesterday, like one cut for a player
-            # back), so a stream can't count dropping him as free; with no schedule there are no days: he's left out
+            # the pick stays in the list until the day before the swap (_swap(): Dec 30), so a stream can't count dropping
+            # him as free; with no schedule there are no days: he's left out
             lg, cuts, stuck = pk
             w, cuts = lg._week_mine(punt), [c for c in cuts if c not in self.il[me]]  # one picked in his IL slot never played
-            out = {**w, "pairs": {**w["pairs"], **dict(zip(stuck, cuts))},
-                   **({"keys": w["keys"] + cuts, "until": {**w["until"], **{c: prev(self.today) for c in cuts}}} if self.sched else {})}
+            out = {**w, "pairs": {**w["pairs"], **dict(zip(stuck, cuts))}}
+            if self.sched:
+                opp = self._opponent()
+                keys, start, until, days = lg._swap(stuck, cuts, punt, self._their_week(opp, punt)[2] if opp else None)
+                # healthy in his IL slot until the swap, he blocks every add from today (B20)
+                blocks = w["blocks"] + [{"player": q, "from": self.today, "to": min(prev(d), self.week_end), "parked": d > self.week_end}
+                                        for q, (c, d) in days.items() if d > self.today]
+                stay = {q: c for q, (c, d) in days.items() if d > self.week_end}  # parked all week, nobody cut, as B17's
+                keys, start = [k for k in keys if k not in stay], {k: d for k, d in start.items() if k not in stay}
+                until = {k: d for k, d in until.items() if k not in stay.values()}
+                out.update(keys=keys, start=start, until=until, pairs={**w["pairs"], **{q: c for q, (c, d) in days.items()}}, blocks=blocks,
+                           swaps={q: d for q, (c, d) in days.items()},
+                           block=frozenset(x for b in blocks for x in span(b["from"], b["to"])))
             self._dropc[key] = out
             return out
         act, room = self._playing(self.rosters[me]), self._room(me)
@@ -3071,9 +3082,37 @@ class League:
                                   "blocks": blocks, "block": frozenset(x for b in blocks for x in span(b["from"], b["to"]))}
         return out
 
+    def _over(self, stuck):
+        """Whether activating these players stuck in IL slots takes a drop: no open spot left for them, nor one an out
+        player frees by parking (Nov 30, Kuzma: roster_check's count)."""
+        return len(self._playing(self.rosters[self.me])) + len(stuck) - len(self._parkable(len(stuck))) > self.roster_n
+
+    def _swap(self, ins, cuts, punt=(), odds=None):
+        """Dec 30 (Martin: "damian lillard literally dosent play until saturday ... i can literally let obi toppin play his
+        game tomorrow first"): the day to drop each of `cuts` and activate one of `ins` (healthy, stuck in an IL slot) for
+        him. Every day left is scored on _wscore, through the day after the week (he stays put this week); the best is
+        taken, a later one only for 0.05 points more, since he blocks adds until then. It was always today. Runs on the league after the
+        swap (cuts gone, ins active). An open spot goes to whoever plays first. No odds: today.
+        -> (keys, start, until, {in: (cut, day)}) for week_vec()
+        ponytail: a late add given up by waiting isn't weighed here; the deep search tries every day (_bases)"""
+        keys, start, until = self._week_side(self.me, punt)
+        keys, start, days = [*keys, *(c for c in cuts if c not in keys)], dict(start), {}
+        until = {**until, **{c: shift(self._move_day([c]), -1) for c in cuts}}
+        late = sorted(ins, key=lambda q: (self.game_days(q, self.week_end) or ["9"])[0], reverse=True)
+        for q, c in zip(late, cuts):
+            first, best = self._move_day([c]), None
+            for d in span(first, shift(self.week_end)) if odds else [first]:
+                st, un = {**start, q: d}, {**until, c: shift(d, -1)}
+                v = float(self._wscore(odds(self.week_vec(keys, st, un)))) if odds else 0
+                if best is None or v > best[0] + 5e-4:
+                    best = (v, d, st, un)
+            _, d, start, until = best
+            days[q] = (c, d)
+        return keys, start, until, days
+
     def _drop_pick(self, punt=()):
-        """(the league with Who to drop's overall pick gone and the players stuck in IL slots activated today, the
-        picks, the players activated) while a player stuck in an IL slot means a drop (Q30); else None. drops() is the
+        """(the league with Who to drop's overall pick gone and the players stuck in IL slots activated, the
+        picks, the players activated; the day: _swap()) while a player stuck in an IL slot means a drop (Q30); else None. drops() is the
         one place a pick is made (cached by punt, against the snapshot's opponent, as the panel shows it).
         Dec 15: as many picks as drops are needed, each on the league after the one before (two back the same day left
         14 active), and a pick can be a stuck player himself (he's gone, nobody's activated for him: it returned None,
@@ -3082,8 +3121,7 @@ class League:
         if key not in self._dropc:
             self._dropc[key] = None  # drops() scores copies with nobody stuck; this guards a loop all the same
             me, lg, cuts, stuck = self.me, self, [], self._stuck() if self.mode != "points" else []
-            # Nov 30 (Kuzma): no drop while out players can park, his slot freed once he's moved (roster_check's count)
-            while stuck and len(lg._playing(lg.rosters[me])) + len(stuck) - len(lg._parkable(len(stuck))) > self.roster_n and (
+            while stuck and lg._over(stuck) and (
                     name := lg.drops(punt)["picks"].get("overall")):
                 k = self.find(name)
                 cuts, stuck = cuts + [k], [x for x in stuck if x != k]
@@ -4839,7 +4877,8 @@ class League:
         every other way to have him: left parked (no add from _back_day() on), or in on any day from _back_day(), not
         only his game days, since activating him sooner ends the add block sooner (no add between), for that day's cut
         (B17's rule: the fewest games left from then, then the weakest). activate: {player, parked} or {player, day,
-        cut}. Two weighed, or one stuck in an IL slot (Who to drop's pick, Q30): the first base only.
+        cut}. One stuck in an IL slot (Who to drop's pick, Q30): the swap on every other day left (_swap()), so an add worth
+        more than the games waiting keeps can win. Two weighed: the first base only.
         ponytail: two players back the same week aren't varied together"""
         if (key := ("bases", tuple(punt))) in self._dropc:
             return self._dropc[key]
@@ -4860,6 +4899,12 @@ class League:
                     c = min(cuts, key=lambda k: (len(self.game_days(k, self.week_end, d)), ev[k]))
                     out.append(([*kb, q], {**sb, q: d}, {**ub, c: max(shift(d, -1), shift(self._move_day([c]), -1))},
                                 frozenset(span(off, shift(d, -1))), {"player": q, "day": d, "cut": c}))
+        elif not mw["held"] and (pk := self._drop_pick(punt)) and len(pk[1]) == len(pk[2]) == 1 and self.sched:
+            (c,), (q,) = pk[1:]
+            for d in span(self._move_day([c]), self.week_end):
+                if d != s0.get(q):
+                    out.append(([*k0, *[q] * (q not in k0)], {**s0, q: d}, {**u0, c: shift(d, -1)}, frozenset(span(self.today, shift(d, -1))),
+                                {"player": q, "day": d, "cut": c}))
         self._dropc[key] = out
         return out
 
@@ -5538,7 +5583,7 @@ class League:
                 # Q29: a player stuck in an IL slot (not IL-eligible: _stuck()) is counted in from his first game for who's cut,
                 # a move you haven't made yet: the page says so
                 "assumes": [{"in": name(q), "for": (c := pairs.get(q)) and name(c),
-                             "from": self.today if self._drop_pick(punt) else self._back_day(q)} for q in stuck if q in mine and ends.get(q, "9") >= self.today],
+                             "from": mw["start"].get(q, self.today) if self._drop_pick(punt) else self._back_day(q)} for q in stuck if q in mine and ends.get(q, "9") >= self.today],
                 # B17: each of your players due back from an IL slot this week, as counted: left parked (nobody cut) or
                 # in on `day` for `for`; win: this week's chance that way, then the other way; games: the cut's from
                 # that day and his, plays: his chance to play each of them. add_by: left parked, the last day an
@@ -6305,6 +6350,9 @@ class League:
                 lc = self._copy({self.me: keys}, [*self.fa, *([d] if d else [])], {self.me: set(il)})
                 after, start, until = lc._week_side(self.me, punt)
                 after, until, when = after + [x for x in stay if x not in after], {**until, **stay}, self._move_day(gone)
+                if self.sched and gone and stuck and d not in stuck and self._over(stuck):  # Dec 30: on its best day, as drops()
+                    after, start, until, days = lc._swap(stuck, gone, punt, odds)
+                    when = next((x for c, x in days.values() if c == d), when)
             elif k in il:  # parked: the drops go now (one locked today, tomorrow: M18), and he plays from his return in
                 # place of who's cut then, as a player already in an IL slot does (B5: _week_roster on the roster after it,
                 # M21; he used to sit the whole week)
@@ -6827,18 +6875,22 @@ class League:
         park, n, out = self._parkable(len(stuck)), len(act) + len(stuck), []
         held = [k for k in park if k in {self.find(x, strict=False) for x in self.offered}]
         news = [k for k in park if tag.get(k) not in OUT]  # ESPN has him out since the snapshot: Yahoo may not yet
+        # Dec 30: the day This week makes the swap (_swap()), when waiting for it is better than today
+        st = self._week_mine(punt).get("swaps", {}) if stuck else {}
+        on = min((st[q] for q in stuck if st.get(q, "") > self.today), default=None)
         if stuck:
-            out.append({"kind": "il", "players": self.names(stuck),
+            out.append({"kind": "il", "players": self.names(stuck), **({"day": on} if on else {}),
                         "text": f"{said(stuck)} {many(stuck, 'is', 'are')} in an IL slot but not out, and only out players can stay there. You can't add "
                                 f"anyone until {many(stuck, "he's", "they're")} moved.",
                         "fix": f"Move {many(stuck, 'him', 'them')} to an active spot, or drop {many(stuck, 'him', 'them')}."})
         if (need := n - self.roster_n - len(park)) > 0:
-            out.append({"kind": "drop", "players": [],
+            out.append({"kind": "drop", "players": [], **({"day": on} if on else {}),
                         "text": f"You have {n} players for {self.roster_n} active spots, so "
                                 + (f"activating {many(stuck, 'him', 'them')} means " if stuck else "")
                                 + ("a drop." if need == 1 else f"{need} drops.")
-                                + (f" No rush either: {said(stuck)} can stay in the IL slot until you're ready, it only blocks "
-                                   "adds." if stuck else ""),
+                                + (f" Wait until {date.fromisoformat(on):%A %b %-d}: that keeps games you'd lose by doing it today. You can't "
+                                   "add anyone before then." if on else
+                                   f" {said(stuck)} can stay in the IL slot until you're ready, but you can't add anyone until then." if stuck else ""),
                         "fix": "Drop " + ("one" if need == 1 else str(need)) + ": see Who to drop on Players."})
         if park:
             out.append({"kind": "park", "players": self.names(park),
@@ -7013,7 +7065,9 @@ class League:
         """Who to drop (Q29, Martin Nov 16: "show who i should drop to like win this week or for like the season or like
         overall best choice"). A row per player you could cut: each active one (`tomorrow`: locked in a game under way,
         M18, he plays it out and goes tomorrow) and each one stuck in an IL slot (_stuck(): dropping him; leaving him parked counts the same
-        but blocks adds). Each row is the league with him gone and the stuck players activated today (_copy()):
+        but blocks adds). Each row is the league with him gone and the stuck players activated (_copy()), this week from the
+        best day for that swap (_swap(); `swap` when it's worth waiting for: {day, in, first: his first game, last: the
+        cut's last before the day, now: this week's chance doing it at once}):
         week: this week's chance to win vs opp (week_vec() on _week_side(), as This week; their side once), next: next
         week's vs that week's opponent (_capped(), as weeks_ahead()), season: your win % (vec()'s maths, every row in
         one pass, as _il_cut()), playoffs / title (season_sim(), the same seed every row, so the gaps aren't noise).
@@ -7033,7 +7087,7 @@ class League:
         # Nov 22 (Martin: "why would i drop brandon ingram over pelle larsson"): a player locked in a game under way
         # used to be left out, so on a Sunday night 8 of 13 were missing and Ingram won; he's a row now, `tomorrow`,
         # playing tonight out as add_drop() counts him (M18)
-        cands = act + stuck
+        cands, swap, over = act + stuck, {}, bool(self.sched and stuck) and self._over(stuck)
         rosters = [[x for x in self.rosters[me] if x != k] for k in cands]
         nobody, _, O = len(self._ix), *self._others(me)
 
@@ -7050,11 +7104,20 @@ class League:
         opp = self._opponent(opp)
         if opp:
             _, _, odds = self._their_week(opp, punt)
+            pct_ = lambda lg, *side: 100 * float(match_prob(odds(lg.week_vec(*side)), self.cats, WEEK_LOAD))
             def week(lg, k):  # one locked today plays tonight out and goes tomorrow (add_drop()'s `stay`)
+                if over and k not in stuck:  # Dec 30: he plays until the swap's best day
+                    a, s, u, days = lg._swap(stuck, [k], punt, odds)
+                    (q, (_, d)), first = *days.items(), self._move_day([k])
+                    if d > first:
+                        g = self.game_days(k, shift(d, -1))
+                        swap[k] = {"day": d, "in": name(q), "first": (self.game_days(q, self.week_end) or [None])[0], "last": g[-1] if g else None,
+                                   "now": round(pct_(lg, a, {**s, q: first}, {**u, k: shift(first, -1)}), 1)}
+                    return pct_(lg, a, s, u)
                 a, s, u = lg._week_side(me, punt)
                 if self._locked(k):
                     a, u = a + [k], {**u, k: self.today}
-                return 100 * float(match_prob(odds(lg.week_vec(a, s, u)), self.cats, WEEK_LOAD))
+                return pct_(lg, a, s, u)
         sch = self.snap.get("schedule") or []
         i0 = next((i for i, w in enumerate(sch) if w["end"] >= self.week_end), len(sch))
         nw = sch[i0 + 1] if i0 + 1 < len(sch) else {}
@@ -7078,7 +7141,7 @@ class League:
             po = (lg.playoffs or {}).get("teams", {}).get(me, {})
             raw.append((float(S[i]), w))
             rows.append({"name": name(k), "status": self.meta.get(k, {}).get("status", ""), **({"stuck": True} if k in stuck else {}),
-                         **({"tomorrow": True} if self._locked(k) else {}),
+                         **({"tomorrow": True} if self._locked(k) else {}), **({"swap": swap[k]} if k in swap else {}),
                          "week": None if w is None else round(w, 1), "next": None if x is None else round(x, 1),
                          "season": round(float(S[i]), 2), **({"playoffs": po["playoffs"], "title": po["title"]} if po else {}),
                          **({"chip": True} if self.chips([k]) else {}),

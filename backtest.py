@@ -3377,7 +3377,7 @@ def _jump_day(p):
     live = L._so_far()
     tm = {t: (st[t]["win"], po["teams"].get(t, {}).get("playoffs"), po["teams"].get(t, {}).get("title"), frozenset(ks),
               tuple(L.snap.get("records", {}).get(t, {}).values()), str(live.get(t))) for t, ks in L.rosters.items()}
-    return out, {"pl": pl, "tm": tm, "today": L.today, "week_end": L.week_end}
+    return out, {"pl": pl, "tm": tm, "today": L.today, "week_end": L.week_end, "po": L.playoff_weeks()}
 
 
 def jumps(cut=4.0):
@@ -3444,8 +3444,9 @@ def season_jumps(files, seas):
     and title odds, from one pull to the next. A change of SEASON_CUT+ is tagged by cause: for a player his news, team,
     teammates' news, a game, owner (on waivers his line has the pickup term), the pickup line's 14-day window, his ESPN or
     FantasyPros row, Yahoo's ranks (market only); for a team its roster (adds, drops, trades), a new week (its record),
-    other teams' rosters, its players' news or games, the live week's totals. None: UNEXPLAINED. Past SEASON_CEIL with
-    no strong cause (a player's news, team or owner; a team's roster or a new week): TOO BIG, like RAMP SKIP (games,
+    other teams' rosters, its players' news or games, the live week's totals, the league's playoff weeks moved (playoffs
+    and title only). None: UNEXPLAINED. Past SEASON_CEIL with
+    no strong cause (a player's news, team or owner; a team's roster, a new week or moved playoff weeks): TOO BIG, like RAMP SKIP (games,
     teammates and projections move a line a little a day, never that much). -> the count of both."""
     rows = []
     for f1, a, b in zip(files[1:], seas, seas[1:]):
@@ -3464,10 +3465,12 @@ def season_jumps(files, seas):
                                   ("other rosters", bool(moved - {t})), ("its players' news", any(a["pl"][k][3] != b["pl"][k][3] for k in ks)),
                                   ("its players' games", any(b["pl"][k][6] > a["pl"][k][6] for k in ks)),
                                   ("live week", any(a["tm"][u][5] != b["tm"][u][5] for u in a["tm"].keys() & b["tm"].keys()))) if c}
+            # Dec 30: the league moved its playoffs (weeks 21-23 to 20-22 on Dec 29: John Ball's title 27.4 -> 20.9)
+            po = {"playoff weeks"} if a["po"] != b["po"] else set()
             for i, what in ((0, "standings"), (1, "playoffs"), (2, "title")):
                 if x[i] is not None and y[i] is not None:
-                    rows.append((f1.stem[-10:], f"{t} {what}", 100 * x[i], 100 * y[i], why - ({"live week"} if i == 0 else set()),
-                                 why & {"roster", "new week"}, what))
+                    rows.append((f1.stem[-10:], f"{t} {what}", 100 * x[i], 100 * y[i], why - {"live week"} if i == 0 else why | po,
+                                 why & {"roster", "new week"} | (po if i else set()), what))
     rows = [r for r in rows if abs(r[3] - r[2]) >= SEASON_CUT[r[6]]]
     by = {}
     for r in rows:
