@@ -386,6 +386,7 @@ def api(path, q, body):
         keep, wts, fl = body.get("keep") or (), body.get("weights") or None, fl.without(body.get("skip") or ())  # skip: taken off waivers
         pool = [n for n in body["pool"] if isinstance(n, str)] if isinstance(body.get("pool"), list) else None  # B21: who streams may drop (null: the model's 3); names only (Q37: player objects 500'd)
         fl = fl.no_streams() if body.get("no_streams") else fl  # M20 off: they don't stream their open spot
+        fl = fl.with_next() if body.get("next", True) else fl  # Dec 31: streams and the plan count next week too (off: this week alone)
         if body.get("deep"):  # 10-30 s of work: one at a time, and only the newest asked for (a changed mind, a reload)
             deep_ask = mine = object()
             while not deep_lock.acquire(timeout=.2):  # a newer one asked meanwhile: this answers at once, freeing the connection
@@ -417,11 +418,12 @@ def api(path, q, body):
     if path == "/api/recap":  # Q33: last week (or ?week=N) and the season so far, from data/history.jsonl
         return lg.recap(int(q.get("week", ["-1"])[0]))
     if path == "/api/today":  # Q31: game day, tonight's games, lineups, live lines and the week day by day
-        return fl.without(body.get("skip") or ()).game_night(punt=punt, keep=body.get("keep") or (), weights=body.get("weights") or None)
+        return (fl.with_next() if body.get("next", True) else fl).without(body.get("skip") or ()).game_night(punt=punt, keep=body.get("keep") or (), weights=body.get("weights") or None)
     if path == "/api/board":  # Dec 21: every free agent as a stream, to browse; ifs {name: "in" / "out"}: tonight's news as you've marked it
         ifs = {n: v for n, v in (body.get("ifs") or {}).items() if v in ("in", "out")}
         b = with_news(ifs, fl is not lg) if ifs else fl
         b = b.without(body.get("skip") or ())
+        b = b.with_next() if body.get("next", True) else b
         return b.stream_board(None, punt, body.get("keep") or (), body.get("weights") or None, body.get("cats") or (),
                               [n for n in body["pool"] if isinstance(n, str)] if isinstance(body.get("pool"), list) else None, unsure=list(ifs))
     if path == "/api/tonight":  # Dec 21: tonight with each undecided player in or out (~2 s a case; nothing is saved)

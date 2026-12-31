@@ -427,7 +427,8 @@ b.mu-c { color: var(--warn-ink); }
 .cb-big { display: block; font-size: 28px; font-weight: 650; letter-spacing: -0.01em; }
 .cb-day { font-size: 12.5px; font-weight: 600; color: var(--accent-ink); }
 .cb-sum { margin: 0; padding: 10px 20px; max-width: 80ch; }
-div.cb-sum { display: grid; gap: 12px; justify-items: start; }
+div.cb-sum { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; justify-items: start; }
+.cb-sum .btn { white-space: normal; text-align: left; }
 .cb-sum p { margin: 0; }
 .cb-cats { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
 .cb-cats li { padding: 4px 10px; border-radius: 6px; background: var(--panel-2); font-size: 13px; font-variant-numeric: tabular-nums; }
@@ -707,7 +708,11 @@ td.pl .tag { white-space: nowrap; }
 .sb .thb:hover { background: var(--sel); }
 .sb .thb[aria-pressed="true"] { color: var(--accent-ink); }
 .mu-foot { margin: 0; padding: 0 20px 12px; font-size: 12.5px; color: var(--muted); }
-#play-for { padding-block: 8px !important; }
+.goal { display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: center; padding: 10px 20px; border-bottom: 1px solid var(--line-soft); }
+#play-for { border-top: 1px solid var(--line-soft); border-bottom: 0; }
+.goal .field { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.goal-c { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+.cb-alts .n small { display: block; font-size: 12px; font-weight: 400; }
 /* overview: the days and both lineups, what to do beside them */
 #ov { display: grid; grid-template-columns: minmax(0, 1fr) 372px; gap: 16px; align-items: start; }
 .ov-side { display: grid; gap: 16px; min-width: 0; }
@@ -800,7 +805,7 @@ tr.sel td.z { background: var(--panel); }
   .sb th { position: static; }
   .sb :is(th, td):first-child { font-size: 12px; font-weight: 600; color: var(--muted); white-space: normal; text-align: center; }
   .sb th:first-child { font-size: 0; width: auto; }
-  .cb-first, .cb-chain, .cb-count, .cb-sum, .cb-pool, .cb-foot, .cb-h, .cb-alts li, .panel > .toolbar, .mu-foot, .legend, details.legend, .tfoot { padding-inline: 14px !important; }
+  .goal, .cb-first, .cb-chain, .cb-count, .cb-sum, .cb-pool, .cb-foot, .cb-h, .cb-alts li, .panel > .toolbar, .mu-foot, .legend, details.legend, .tfoot { padding-inline: 14px !important; }
   .panel-h, .panel-b, .mu-score, .lu li, .lu h3 { padding-inline: 14px; }
   .toast { bottom: 70px; }
   .toast:has(.btn) ~ .toast { bottom: 120px; }
@@ -1574,6 +1579,7 @@ function viewWeek() {
   const side = (c, [now, fin]) => w.live ? ba([now, fin], tot(c)) : tot(c)(fin);
   const yg = w.yahoo_games, fact = (h, t, v) => `<div><dt>${tip(h, t)}</dt><dd>${v}</dd></div>`, vs = (a, b) => `${a} <span class="muted small">vs ${b}</span>`;
   const facts = [fact("Expected score", `Categories you'd expect to win and lose${oneWin() ? "" : ". Each one counts in the standings"}`, `${x.score[0].toFixed(1)}–${x.score[1].toFixed(1)}`),
+    !oneWin() && x.seven != null && fact("7 or more", "Chance you win 7 or more categories this week", chance(x.seven / 100)),
     w.games && fact("Games left", "Player-games left this week if your best 10 with a game start each day, players in IL slots from their return", vs(w.games.you, w.games.them)),
     yg && fact("Yahoo games left", "Yahoo's count, from the lineups as they're set now: a starter counts whenever his team plays, even if he sits. Lower than ours when bench players could fill in on light days", vs(yg.you.left, yg.them.left)),
     yg && (yg.you.played || yg.them.played) && fact("Played", "Games each side's lineup has played so far this week (Yahoo's count)", vs(yg.you.played, yg.them.played))].filter(Boolean).join("");
@@ -1599,7 +1605,7 @@ function viewWeek() {
       ${wk || (w.teams && !w.after ? `<label class="field">vs <select id="week-opp" aria-label="Opponent">${w.teams.map(t => opt(t, t, w.opponent)).join("")}</select> <span>ends ${esc(dayName(w.week_end))}</span></label>` : "")}</div>
     ${C ? `${C.cards}<div class="panel-b sit-do">${C.todo}</div>` : ""}
     ${board(x, C?.base, youTip)}
-    ${focusRow(w)}
+    ${focusRow(w, "play-for")}
     ${foot ? `<p class="mu-foot">${foot}</p>` : ""}</div>`;
   return (w.after ? `<div class="notice">Your last matchup ended ${esc(dayName(w.after))} with every game played, so this is next week against ${esc(w.opponent)}, from ${esc(dayName(w.week_start))}: no score yet, adds reset. Yahoo switches over overnight.</div>` : "")
     + (S.wk && wk ? scorePanel : marked() + scorePanel + `<div id="ov"><div class="ov-main">${daysPanel(w)}</div><div class="ov-side">${doNow(w)}${addsCard(w)}${tonightPanel(w)}</div></div>`) + combosPanel(w) + boardPanel(w) + lineupPanel(w) + lastWeek() + countsPanel(w);
@@ -1664,11 +1670,15 @@ function board(w, base, youTip) {
       <tr><td class="sb-t">${esc(w.opponent)}</td>${line("them")}</tr>
       <tr class="sb-o"><td class="sb-t muted">Your odds</td>${cats.map(([c, d]) => `<td class="${cls(c)}"><span title="${CALL_TIP[d.call]}"><b style="color:${oddsInk(d.odds / 100)}">${chance(d.odds / 100)}</b><span class="mu-bar"><i style="width:${Math.max(d.odds, 2)}%;background:${oddsFill(d.odds / 100)}"></i></span>${moved(c, d)}${d.call === "chase" ? `<span class="tag chase">Chase</span>` : ""}</span></td>`).join("")}</tr></tbody></table></div>`;
 }
+// Dec 31 (Martin: "is that the best for this week adn next week? i wana win next week cause its a lot harder"): next week on the
+// roster a combo leaves (x.next), against today's
+const nextSay = (w, x) => { const a = w.next.win, b = x.next.win;
+  return `Next week vs ${esc(w.next.opponent)}: ${Math.abs(b - a) < 0.05 ? "" : `${a.toFixed(1)}% → `}<b class="${tone(b - a)}">${b.toFixed(1)}%</b> to win`; };
 // the plan in the overview's side column: how many adds are left, who and when, what it's worth, and the way in
 function addsCard(w) {
   const A = w.adds, m = w.plan?.moves || [], p = (w.paths || []).find(x => x.pick), day = d => d === w.today ? "Today" : esc(dayName(d).replace(",", ""));
-  return `<div class="panel" id="adds-card"><div class="panel-h"><div><h2>Streams this week</h2><p>${A ? A.left ? `${A.left} of ${A.max} adds left this week` : `No adds left, they reset ${esc(dayName(A.resets))}` : "No weekly add limit"}</p></div>${p && m.length ? `<b class="ac-w">${!oneWin() && p.win - w.win < 0.1 ? `<span class="${tone(w.plan.gain)}" title="On this week's categories: your chance to win the week barely moves">${delta(w.plan.gain, "win%")}</span>` : `<span class="${tone(p.win - w.win)}">${sign1(p.win - w.win)}%</span> to win`}</b>` : ""}</div>
-    ${m.length ? `<ul class="ac">${w.plan.activate && !w.plan.activate.parked ? (a => `<li>${face(a.name)}<div><b>${nameBtn(a.name)}</b><small>activate from IL, drop ${nameBtn(a.for)}</small></div><span class="muted small">${day(a.day)}</span></li>`)(w.plan.activate) : ""}${m.map(x => `<li>${face(x.add)}<div><b>${nameBtn(x.add)}</b>${claimTag(w, x)}<small>${x.drop ? `drop ${nameBtn(x.drop)}` : freed(w)}</small></div><span class="muted small">${day(x.day)}</span></li>`).join("")}</ul>` : `<p class="panel-b small muted">${A && !A.left ? "Your lineups are set by who you have." : "No add raises your odds right now."}</p>`}
+  return `<div class="panel" id="adds-card"><div class="panel-h"><div><h2>Streams this week</h2><p>${A ? A.left ? `${A.left} of ${A.max} adds left this week` : `No adds left, they reset ${esc(dayName(A.resets))}` : "No weekly add limit"}</p></div>${p && m.length ? `<b class="ac-w">${oneWin() ? `<span class="${tone(p.win - w.win)}">${sign1(p.win - w.win)}%</span> to win` : `${p.won.toFixed(2)} categories`}</b>` : ""}</div>
+    ${m.length ? `<ul class="ac">${w.plan.activate && !w.plan.activate.parked ? (a => `<li>${face(a.name)}<div><b>${nameBtn(a.name)}</b><small>activate from IL, drop ${nameBtn(a.for)}</small></div><span class="muted small">${day(a.day)}</span></li>`)(w.plan.activate) : ""}${m.map(x => `<li>${face(x.add)}<div><b>${nameBtn(x.add)}</b>${claimTag(w, x)}<small>${x.drop ? `drop ${nameBtn(x.drop)}` : freed(w)}</small></div><span class="muted small">${day(x.day)}</span></li>`).join("")}</ul>` : `<p class="panel-b small muted">${A && !A.left ? "Your lineups are set by who you have." : "No add raises your odds right now."}</p>`}${p?.next && m.length ? `<p class="panel-b small muted">${nextSay(w, p)}</p>` : ""}
     <div class="ac-f"><button class="btn" data-go="matchup/add-plan">All combos and streams</button></div></div>`;
 }
 const oddsFill = v => v >= 0.65 ? "var(--pos)" : v <= 0.35 ? "var(--neg)" : "var(--warn)";  // Q39b2's odds bars: oddsColor's scale, amber between
@@ -1691,7 +1701,7 @@ async function loadDeep(key) {
   try { const r = await api("/api/week", { ...body, deep: true }, stop.signal); if (r.stale) throw new Error("another search took over"); D.paths = r.paths; } catch (e) { D.error = e.message; setTimeout(() => { if (S.deep === D) { S.deep = { base: D.base, old: D.old }; if (inRoom("week") || S.view === "pickups") render(); } }, 10e3); }  // a laptop that slept, another search: tried again
   D.loading = false;
   if (S.deep === D && S.wantAdds != null && !D.error) {  // a number of adds tapped before its combo was found
-    const n = S.wantAdds, x = D.paths.filter(p => p.adds === n && p.key).sort((a, b) => b.win - a.win)[0];
+    const n = S.wantAdds, x = D.paths.filter(p => p.adds === n && p.key).sort((a, b) => b.net - a.net)[0];
     S.wantAdds = null;
     if (x) { store.set("weekPick", x.key); S.week = { data: S.week.data, day: S.week.day, streamBusy: true }; loadWeek(); }
     else toast(`Found no combo with ${plural(n, "add")} this week.`);
@@ -1740,16 +1750,16 @@ function combosPanel(w) {
   const head = `<div class="panel-h"><div><h2>Best add combos</h2><p>${A ? A.left ? `<b>${A.left} of ${A.max} adds left</b>, reset ${esc(dayName(A.resets))}.` : "" : "No weekly add limit."}${w.goal?.length ? ` Playing for <b>${and(w.goal.map(lab))}</b> only.` : ""}</p></div>${busy || S.deep.loading ? `<span class="muted small" role="status">${busy ? "Updating…" : "Searching longer combos…"}</span>` : ""}</div>`;
   const wrap = x => `<div class="panel" id="add-plan"><div${busy ? ` style="opacity:.55"` : ""}>${head}${x}</div></div>`;
   if (A && !A.left) return wrap(`<div class="empty"><b>No adds left this week</b>${w.adds.claims ? `You've made ${w.adds.used - w.adds.claims}; your pending ${w.adds.claims > 1 ? "claims use" : `claim${w.claims?.length === 1 ? ` for ${esc(w.claims[0].add)}` : ""} uses`} the rest, since Yahoo counts an add the day it goes through. An add you make before then makes Yahoo reject the claim at the cap.` : `You've used all ${w.adds.max}.`} They reset ${esc(dayName(w.adds.resets))}. Season adds still count for the season.${w.adds.claims ? `<div style="margin-top:10px"><button class="btn primary" data-act="claims-toggle">Show streams without the claim</button></div>` : ""}</div>`);
-  const ps = allPaths(w), best = {}, top = Math.max(...ps.map(x => x.win)), pick = ps.find(x => x.pick);
-  // every combo wins about as often: say what each adds in categories instead
-  const tied = !oneWin() && top - Math.min(...ps.map(x => x.win)) < 0.15, worth = x => tied ? delta(x.gain, "win%") : x.win.toFixed(1) + "%";
-  ps.forEach(x => { if (!(x.adds in best) || x.win > best[x.adds].win) best[x.adds] = x; });
+  // a categories league counts every category won, so a combo is told by how many it's expected to win; One Win by its chance to win
+  // the week. The order is the model's own (net: next week and what the drops cost the season in it)
+  const ps = allPaths(w), best = {}, val = x => oneWin() ? x.win : x.won, worth = x => oneWin() ? x.win.toFixed(1) + "%" : x.won.toFixed(2), top = Math.max(...ps.map(val)), pick = ps.find(x => x.pick);
+  ps.forEach(x => { if (!(x.adds in best) || x.net > best[x.adds].net) best[x.adds] = x; });
   const cur = w.chosen ? pick?.adds ?? null : null;
   const btn = (k, h, sub, t) => `<button data-act="path-use" data-key="${k == null ? "" : esc(best[k].key || "")}" aria-pressed="${cur === k}" title="${esc(t)}"><b>${h}</b><small>${sub}</small></button>`;
   // every number of adds you have left, found yet or not: one tapped while it's searched for is picked once it's in
   const counts = [...new Set([...Object.keys(best).map(Number), ...Array(A ? A.left + 1 : 0).keys()])].sort((a, b) => a - b), looking = !S.deep.paths;
   const soon = k => `<button data-act="adds-want" data-n="${k}" aria-pressed="${S.wantAdds === k}"${looking ? "" : " disabled"} title="${looking ? `Still searching for the best way to use ${plural(k, "add")}. Tap to pick it as soon as it's found` : `No combo found with ${plural(k, "add")}`}"><b>${k}</b><small>${looking ? S.wantAdds === k ? "picking…" : "finding…" : "none found"}</small></button>`;
-  const count = counts.length < 2 ? "" : `<div class="cb-count"><span class="field">How many adds?</span><span class="seg" role="group" aria-label="How many adds to use">${btn(null, "Best", "our pick", "Our pick: the most categories won this week, with an add kept for late news when that's worth more")}${counts.map(k =>
+  const count = counts.length < 2 ? "" : `<div class="cb-count"><span class="field">How many adds?</span><span class="seg" role="group" aria-label="How many adds to use">${btn(null, "Best", "our pick", `Our pick: the most categories won${w.next ? " this week and next" : " this week"}, with an add kept for late news when that's worth more`)}${counts.map(k =>
     !best[k] ? soon(k) : btn(k, k, worth(best[k]), `Best way found to use ${k === 1 ? "1 add" : `${k} adds`}: ${best[k].win.toFixed(1)}% to win the week, ${best[k].score[0].toFixed(1)}–${best[k].score[1].toFixed(1)} in categories`)).join("")}</span></div>`;
   // the combo picked: each move a step, in day order
   const step = x => `<li>${face(x.add, "lg")}<div><span class="cb-day">${day(x.day)}</span><b>${nameBtn(x.add)}</b>${claimTag(w, x)}${x.drop ? `<span class="cb-out">${face(x.drop, "sm")}<span class="neg">drop</span> ${nameBtn(x.drop)}</span>` : `<span class="muted small">${freed(w)}</span>`}
@@ -1757,22 +1767,23 @@ function combosPanel(w) {
   const act = P?.activate && !P.activate.parked ? { day: P.activate.day, html: `<li>${face(P.activate.name, "lg")}<div><span class="cb-day">${day(P.activate.day)}</span><b>${nameBtn(P.activate.name)}</b><span class="muted small">activate from IL, drop ${nameBtn(P.activate.for)}</span></div></li>` } : null;
   const steps = m.map(x => ({ day: x.day, html: step(x) })); if (act) steps.splice(steps.filter(x => x.day < act.day).length, 0, act);
   // the long search's own pick, net of what its drops cost the season
-  const far = !w.chosen && !m.length && (S.deep.paths || []).find(x => x.pick && x.adds);
+  const far = !w.chosen && (S.deep.paths || []).find(x => x.pick && x.adds && (!m.length || pick && x.net > pick.net + 0.05));
   const chain = m.length ? `<ol class="cb-chain">${steps.map(x => x.html).join("")}</ol>` : "";
   const cats = Object.entries(P?.cats || {}).map(([c, [a, b]]) => [c, a, b, Math.round(b) - Math.round(a)]).filter(x => x[3]).sort((x, y) => y[3] - x[3]);
-  const sum = `<div class="cb-sum"><p class="cb-ans">${tied && m.length ? `<b class="cb-big ${tone(P.gain)}">${delta(P.gain, "win%")}</b> on this week's categories`
-    : `<b class="cb-big">${m.length && pick ? `<span class="muted">${w.win.toFixed(1)}% →</span> <span class="${tone(pick.win - w.win)}">${pick.win.toFixed(1)}%</span>` : `${w.win.toFixed(1)}%`}</b> to win the week${m.length ? "" : " with no adds"}`}</p>
+  const sum = `<div class="cb-sum"><p class="cb-ans"><b class="cb-big">${m.length && pick ? `<span class="muted">${worth(w)} →</span> <span class="${tone(val(pick) - val(w))}">${worth(pick)}</span>` : worth(w)}</b> ${oneWin() ? "to win the week" : "categories this week"}${m.length ? "" : " with no adds"}</p>
+    ${(x => `<p class="small">${oneWin() ? "" : `<b>${chance(x.seven / 100)}</b> for 7 or more${x !== w ? ` (${chance(w.seven / 100)} with no adds)` : ""} · <b>${chance(x.win / 100)}</b> to win the week`}${x.next ? `${oneWin() ? "" : "<br>"}${nextSay(w, x)}` : ""}</p>`)(m.length && pick ? pick : w)}
     ${cats.length && m.length ? `<ul class="cb-cats" aria-label="Your odds in each category this changes">${cats.map(([c, a, b, d]) => `<li title="${esc(lab(c))}: ${Math.round(a)}% to ${Math.round(b)}% to win it">${esc(lab(c))} <b class="${tone(d)}">${d > 0 ? "+" : "−"}${Math.abs(d)}</b></li>`).join("")}</ul>` : ""}
-    ${far ? `<button class="btn primary" data-act="path-use" data-key="${esc(far.key)}">Show the ${plural(far.adds, "add")} that get you ${worth(far)}</button>`
+    ${far ? `<button class="btn primary" data-act="path-use" data-key="${esc(far.key)}">${m.length ? "Slightly better: show" : "Show"} the ${plural(far.adds, "add")} that get you ${oneWin() ? worth(far) : `${worth(far)} categories`}</button>`
       : w.chosen ? `<button class="btn" data-act="path-use" data-key="">Back to our pick</button>` : ""}
-    ${m.length || far ? "" : `<p class="small muted">${looking ? "Still looking for adds that help…" : top > w.win + 0.04 ? "Adds can raise this, but the players you'd drop are worth more to your season." : "No add raises it."}</p>`}</div>`;
+    ${m.length || far ? "" : `<p class="small muted">${looking ? "Still looking for adds that help…" : top > val(w) + (oneWin() ? 0.04 : 0.004) ? "Adds can raise this, but the players you'd drop are worth more to your season." : "No add raises it."}</p>`}</div>`;
   const say = [hold, keep, ...m.filter(x => x.then?.length).slice(0, 1).map(x => thenBack(x.then) + ".")].join(" ").trim();
-  // every other combo found, most likely to win first
-  const others = ps.filter(x => !x.pick).sort((a, b) => b.win - a.win || b.gain - a.gain);
+  // every other combo found, best first
+  const others = ps.filter(x => !x.pick).sort((a, b) => b.net - a.net);
+  const most = top > (pick ? val(pick) : 0) && others.find(x => val(x) === top);
   const alt = x => `<li><span class="cb-n">${x.adds ? plural(x.adds, "add") : "No adds"}</span><span class="cb-mv">${x.moves.length ? x.moves.map(v => `<span class="cb-one">${face(v.add, "sm")}<span><span class="muted small">${day(v.day)}</span> <b>${nameBtn(v.add)}</b>${v.back ? ` <span class="tag plan" title="Yours: dropped earlier in this combo, then claimed back once he clears waivers">back</span>` : ""} <span class="muted small">${into(v, nameBtn)}</span></span></span>`).join(`<span class="cb-arrow" aria-hidden="true">→</span>`) : `<span class="muted">Keep all your adds</span>`}${x.activate ? `<span class="muted small">${x.activate.parked ? `${esc(x.activate.name)} stays in his IL slot` : `activate ${esc(x.activate.name)} ${day(x.activate.day)} for ${esc(x.activate.for)}`}</span>` : ""}</span>
-    <span class="n"><b>${worth(x)}</b>${!tied && x.win === top && x.win > (pick?.win ?? 0) ? ` <span class="tag">highest</span>` : ""}</span>${x.key ? `<button class="btn" data-act="path-use" data-key="${esc(x.key)}" title="Make this the plan: your lineups and Today follow it. Nothing is sent to Yahoo">Pick this</button>` : "<span></span>"}</li>`;
-  return wrap(`${ilFirst(w)}<div class="cb-top"><div>${count}${chain}</div><div class="cb-worth">${sum}${left ? `<p class="cb-sum small">${left}</p>` : ""}</div></div>
-    ${keepRow(w)}${others.length ? `<h3 class="cb-h">Other combos <span class="muted">${tied ? "on this week's categories" : "chance to win the week"}</span></h3><ul class="cb-alts">${(isOpen("combos") ? others : others.slice(0, 5)).map(alt).join("")}</ul>${others.length > 5 ? `<div class="panel-b">${foldBtn("combos", `Show all ${others.length}`)}</div>` : ""}` : ""}
+    <span class="n"><b>${worth(x)}</b>${x === most ? ` <span class="tag">most this week</span>` : ""}${oneWin() && !x.next ? "" : `<small class="muted">${[!oneWin() && `${chance(x.seven / 100)} for 7+`, x.next && `next week ${chance(x.next.win / 100)}`].filter(Boolean).join(" · ")}</small>`}</span>${x.key ? `<button class="btn" data-act="path-use" data-key="${esc(x.key)}" title="Make this the plan: your lineups and Today follow it. Nothing is sent to Yahoo">Pick this</button>` : "<span></span>"}</li>`;
+  return wrap(`${ilFirst(w)}${focusRow(w)}<div class="cb-top"><div>${count}${chain}</div><div class="cb-worth">${sum}${left ? `<p class="cb-sum small">${left}</p>` : ""}</div></div>
+    ${keepRow(w)}${others.length ? `<h3 class="cb-h">Other combos <span class="muted">${oneWin() ? "chance to win the week" : "categories won this week"}${w.next ? ", best over both weeks first" : ""}</span></h3><ul class="cb-alts">${(isOpen("combos") ? others : others.slice(0, 5)).map(alt).join("")}</ul>${others.length > 5 ? `<div class="panel-b">${foldBtn("combos", `Show all ${others.length}`)}</div>` : ""}` : ""}
     <div class="cb-foot">${say ? `<details><summary>What to know about this combo</summary><p class="small">${say}</p></details>` : "<span></span>"}</div>`);
 }
 // Dec 21 (Martin: "i should be able to easily access and see a lot of stuff"): every free agent with a game left this week
@@ -1904,7 +1915,8 @@ function countsPanel(w) {
     ["Punts", S.punt.length ? `${S.punt.map(lab).join(", ")}: Start / sit and streams give ${S.punt.length > 1 ? "them" : "it"} up; the odds stay real` : "None",
       S.punt.length ? b("Stop punting", `data-act="punt-clear"`) : b("Should you punt?", `data-go="team/strategy"`), S.punt.length],
     st.profile?.playoffs && ["Optimize for", aimTitle() ? "The title (this week's numbers don't change)" : "The season", b(aimTitle() ? "Optimize for the season" : "Optimize for the title", `data-aim="${aimTitle() ? "season" : "title"}"`), aimTitle()],
-    ["Play for", cs.length ? `${and(cs.map(lab))}, ${S.focus.only ? "only them" : "counted twice"}` : "Every category", cs.length ? b("Clear", `data-act="focus" data-cat=""`) : b("Pick", `data-go="matchup/play-for"`), cs.length],
+    ["Play for", cs.length ? `Your pick: ${and(cs.map(lab))}, ${S.focus.only ? "only them" : "counted twice"}` : oneWin() ? "Winning the week" : "Most categories", cs.length ? b("Clear", `data-act="focus" data-cat=""`) : b("Pick", `data-go="matchup/play-for"`), cs.length],
+    w.drops && ["Adds count", store.get("weekNext", true) ? `This week and next${w.next ? ` (vs ${esc(w.next.opponent)})` : ""}` : "This week only", b(store.get("weekNext", true) ? "This week only" : "Count next week too", `data-act="next-toggle"`), !store.get("weekNext", true)],
     w.drops && ["Streams may drop", S.pool != null ? `${S.pool.length ? and(S.pool.map(esc)) : "Nobody"} (your pick)` : `The model's ${w.drops.length}: ${and(w.drops.map(esc))}`,
       S.pool != null ? b("Let the model pick", `data-act="pool-auto"`) : b("Change", `data-go="pickups/streams"`), S.pool != null],
     (w.chosen || (w.paths || []).length > 1) && ["Add plan", w.chosen ? "Your pick" : "The model's pick", w.chosen ? b("Undo", `data-act="path-use" data-key=""`) : b("Change", `data-go="matchup/add-plan"`), w.chosen],
@@ -2047,7 +2059,7 @@ const pickOf = w => w.lineups?.days.length && S.sit?.date === S.week.day && S.si
 // the week on the lineup picked: your projected finals, odds and calls are its own
 function withPick(w) {
   const P = pickOf(w);
-  return !P ? w : { ...w, win: P.win, score: P.score, cats: Object.fromEntries(Object.entries(w.cats).map(([c, d]) => [c, { ...d, you: [d.you[0], P.proj[c]], odds: P.cats[c], call: P.calls[c] }])) };
+  return !P ? w : { ...w, win: P.win, seven: P.seven, score: P.score, cats: Object.fromEntries(Object.entries(w.cats).map(([c, d]) => [c, { ...d, you: [d.you[0], P.proj[c]], odds: P.cats[c], call: P.calls[c] }])) };
 }
 // the day's lineups as buttons, and what the one picked asks of you: {cards, todo, base: the first, live: categories in play}
 function lineupCards(w) {
@@ -2100,17 +2112,19 @@ function sitRows(w, X, D, live) {
 // Q34 + Q32, merged Nov 24: Play for. Pick categories, then lean on them (weights ×2, the rest at 1, as Lean on did) or
 // play for only them (cats, as Start / sit's Play for did). Start / sit, streams, the plan and Today follow; the odds stay real
 const focusCats = () => S.focus.cats.filter(c => !punted(c));
-function focusRow(w) {
-  const F = S.focus, cs = focusCats(), gl = and(cs.map(lab));
-  const mode = (only, h, t) => `<button data-act="focus-mode" data-only="${only ? 1 : ""}" aria-pressed="${F.only === only}" title="${t}" style="padding:3px 10px">${h}</button>`;
-  const say = !cs.length ? `<span class="muted">Tap a category above and your lineups and streams favour it.</span>`
-    : S.week.streamBusy ? `<span class="muted">Testing lineups, streams and the plan for ${gl}…</span>`
-    : `Start / sit, streams and the plan ${F.only ? `play for ${gl} only` : `count ${gl} twice`}. Win, Score and the odds stay real.`;
-  return `<div class="panel-b small" id="play-for" style="border-top:1px solid var(--line-soft);display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center">
-    <span class="field">${tip("Play for", "For categories you think you can still take. Lean on them counts them twice when picking your lineups, streams and plan; Only them plays for nothing else. Yahoo counts every category once, so this can only trade other categories for them: check Win before and after.")}${cs.length ? ` <b>${gl}</b>` : ""}</span>
-    ${cs.length ? `<span class="seg" role="group" aria-label="How to play for them">${mode(false, "Lean on them (×2)", "Count them twice; every other category still counts")}${mode(true, "Only them", "Play for these categories and nothing else")}</span>
-      <button class="btn" data-act="focus" data-cat="" style="padding-block:1px">Clear</button>` : ""}
-    <span>${say}</span></div>`;
+function focusRow(w, id) {
+  const F = S.focus, cs = focusCats(), gl = and(cs.map(lab)), on = F.pick || cs.length > 0, both = store.get("weekNext", true);
+  const seg = (act, a, now, h, t) => `<button data-act="${act}" ${a} aria-pressed="${now}" title="${t}">${h}</button>`;
+  const say = S.week.streamBusy ? "Working it out…" : !on ? "" : !cs.length ? "Tap the categories you want."
+    : `Lineups and adds ${F.only ? `play for ${gl} only` : `count ${gl} twice`}. The odds stay real.`;
+  return `<div class="goal small"${id ? ` id="${id}"` : ""}>
+    <span class="field">${tip("Play for", "Most categories: lineups and adds win you as many categories as they can. I pick: favour the categories you choose. Yahoo counts every category once, so favouring some can only cost you others")}
+      <span class="seg" role="group" aria-label="What to play for">${seg("focus-goal", "", !on, oneWin() ? "Winning the week" : "Most categories", oneWin() ? "The best chance to win the week" : "As many categories as possible")}${seg("focus-goal", `data-pick="1"`, on, "I pick", "Choose the categories yourself")}</span></span>
+    ${w.next || !both ? `<span class="field">${tip("Adds count", "This week + next: a player you add is also judged on what he does for next week's matchup, and so is the one you drop")}
+      <span class="seg" role="group" aria-label="Which weeks adds count">${seg(both ? "" : "next-toggle", "", both, "This week + next", "Count next week's matchup too")}${seg(both ? "next-toggle" : "", "", !both, "This week only", "Only this week's matchup")}</span></span>` : ""}
+    ${on ? `<span class="goal-c" role="group" aria-label="Categories to play for">${S.state.cats.filter(c => !punted(c)).map(c => `<button class="chip pick" data-act="focus" data-cat="${c}" aria-pressed="${cs.includes(c)}">${lab(c)}</button>`).join("")}</span>` : ""}
+    ${cs.length ? `<span class="seg" role="group" aria-label="How to play for them">${seg("focus-mode", `data-only=""`, !F.only, "Count them twice", "Every other category still counts once")}${seg("focus-mode", `data-only="1"`, F.only, "Only them", "Play for these categories and nothing else")}</span>` : ""}
+    ${say ? `<span class="muted" role="status">${say}</span>` : ""}</div>`;
 }
 // adds left this week (Q11) and the best way to spend them: one line for the last add, else the moves in order
 // B20 (Martin, Nov 23: "you can add features if necessary like selecting how many adds I can use"): the plan with a
@@ -2150,7 +2164,7 @@ const claimTag = (w, x) => x.back ? `<span class="tag plan" title="Yours: this p
 const marks = () => { const m = store.get("tnPick", {}); return m.day === new Date().toDateString() ? m.pick : {}; };
 const weekBody = () => { const cs = focusCats();
   return { ifs: marks(), pool: S.pool, skip: S.skip, weights: S.focus.only ? {} : Object.fromEntries(cs.map(c => [c, 2])), cats: S.focus.only ? cs : [],
-    choose: store.get("weekPick", ""),
+    choose: store.get("weekPick", ""), next: store.get("weekNext", true),
     ignore_claims: store.get("weekNoClaim", false), no_streams: store.get("weekNoStream", false) }; };
 async function loadWeek(opponent) {
   const W = S.week, ask = W.ask = {}; W.loading = true; W.old = false; W.streamBusy = !!W.data;
@@ -3559,6 +3573,14 @@ document.addEventListener("click", async e => {
   if (act === "mv-eval") return evalMove();
   if (act === "moved") { const m = JSON.parse(t.dataset.move); return setMoved(m, "Picked: This week and every tab now count it"); }
   if (act === "moved-undo") return setMoved({ undo: t.dataset.id }, "Move removed");
+  if (act === "next-toggle") { store.set("weekNext", !store.get("weekNext", true)); store.set("weekPick", ""); const done = loadWeek(); render(); return done; }  // Dec 31
+  if (act === "focus-goal") {  // Most categories (nothing picked), or I pick (the chips open; the week moves once one's tapped)
+    const pick = !!t.dataset.pick, had = focusCats().length;
+    S.focus = { ...S.focus, pick, cats: pick ? S.focus.cats : [] }; store.set("weekFocus", S.focus);
+    if (pick || !had) return render();
+    const { day } = S.week; S.week = { data: S.week.data, day, streamBusy: true };
+    const done = loadWeek(); render(); return done;
+  }
   if (act === "focus" || act === "focus-mode") {  // Play for: toggle a category (none: clear them), or lean / only; then the week again
     const F = S.focus, c = t.dataset.cat;
     if (act === "focus-mode" && F.only === !!t.dataset.only) return;

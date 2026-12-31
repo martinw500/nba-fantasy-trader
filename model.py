@@ -1538,23 +1538,33 @@ def match_prob(p, cats=CATS, load=0.0):
     (counting stats +, TOV -, FG% / FT% 0), independent given it, so category c is won with Phi((phinv(p_c) + l_c F) /
     sqrt(1 - l_c^2)) at F, integrated over GH's nodes. Each category's own odds stay p (the average over F); only how
     they go together changes. A banked lead is in p already, so it moves only what's left of the week."""
-    if not load:
-        return _match_indep(p)
-    lam = np.array([0.0 if c in ("FG%", "FT%") else -load if c == "TOV" else load for c in cats])
-    mu, s = phinv(p), np.sqrt(1 - lam ** 2)
-    return sum(w * _match_indep(phi((mu + lam * x) / s)) for x, w in zip(*GH))
+    dist = won_dist(p, cats, load)
+    n = p.shape[-1]
+    wins = np.arange(n + 1)
+    return (dist * (wins > n / 2)).sum(-1) + 0.5 * (dist * (wins == n / 2)).sum(-1)
 
 
-def _match_indep(p):
-    """match_prob() with the categories independent: the distribution of categories won, one category at a time."""
+SWEEP = 7  # a big week (Martin, Dec 31: "im not lookgin to just wan teh week im tryna go 7-2"): 7 or more categories won
+
+
+def sweep_prob(p, cats=CATS, load=0.0):
+    """P(win SWEEP or more categories), the categories moving together as match_prob() has them."""
+    return won_dist(p, cats, load)[..., SWEEP:].sum(-1)
+
+
+def won_dist(p, cats=CATS, load=0.0):
+    """P(win exactly k categories) for k = 0..n, on the last axis; load: match_prob()'s shared factor."""
+    if load:
+        lam = np.array([0.0 if c in ("FG%", "FT%") else -load if c == "TOV" else load for c in cats])
+        mu, s = phinv(p), np.sqrt(1 - lam ** 2)
+        return sum(w * won_dist(phi((mu + lam * x) / s)) for x, w in zip(*GH))
     n = p.shape[-1]
     dist = np.zeros(p.shape[:-1] + (n + 1,))
     dist[..., 0] = 1
     for k in range(n):
         pk = p[..., k:k + 1]
         dist = dist * (1 - pk) + np.concatenate([np.zeros_like(pk), dist[..., :-1]], -1) * pk
-    wins = np.arange(n + 1)
-    return (dist * (wins > n / 2)).sum(-1) + 0.5 * (dist * (wins == n / 2)).sum(-1)
+    return dist
 
 
 def season_sim(wins, weeks, bracket, seats, sims=SIMS, seed=0, sd=None, meet=False):
@@ -3291,6 +3301,62 @@ class League:
         w0 = self.outlook(me, punt=punt)["win"]
         return {d: max(0.0, float(w0 - x)) * 100 * n for d, x in zip(keys, w)}
 
+    both = False  # with_next(): This week's streams and plan count next week too
+
+    def with_next(self):
+        """This league with next week counted in This week's streams and add plan (Martin, Dec 31: "is that the best for
+        this week adn next week? i wana win next week cause its a lot harder"): _next_week() scores who you're left with."""
+        lg = copy.copy(self)
+        lg.both = True
+        return lg
+
+    def _next_week(self):
+        """Next week vs your real opponent on the NBA calendar, as weeks_ahead() scores it (_capped()): {week, start, end,
+        opponent, odds(out, inn): your category odds with these of yours gone and these added, worth(out, inn): that in
+        This week's units x 100 (a category won next week counts as much as one won this week, a lean or a goal is for
+        this week only)}. None without with_next(), a schedule or an opponent then (the season's last week).
+        shortcut: next week's own adds aren't planned, so a player held into it is worth a little less than this says
+        once you'd stream his spot anyway; plan both weeks' adds together if that ever flips a pick"""
+        w = next((w for w in self.snap.get("schedule") or () if w["start"] > self.week_end), None) if self.both and self.sched else None
+        opp = next((t for pr in (w or {}).get("matchups") or () if self.me in pr for t in pr if t != self.me), None)
+        if opp not in self.rosters:
+            return None
+        them, got = self._capped(self.rosters[opp], opp, w["start"], w["end"])[0], {}
+
+        def odds(out=(), inn=()):
+            keys = [k for k in self.rosters[self.me] if k not in out]
+            keys += [k for k in inn if k not in keys]
+            if (key := frozenset(keys)) not in got:
+                got[key] = cat_probs(self._capped(keys, self.me, w["start"], w["end"])[0], them, self.cats)
+            return got[key]
+
+        def worth(out=(), inn=()):
+            p = odds(out, inn)
+            return 100 * float(match_prob(p, self.cats, WEEK_LOAD) if self.scoring == "one_win" else
+                               p.sum() / (len(self.cats) if self.lean is None else self.lean.sum()))
+        return {"week": w.get("week"), "start": w["start"], "end": w["end"], "opponent": opp, "odds": odds, "worth": worth}
+
+    def _charges(self, cost, fas, punt=(), picked=False, nx=None):
+        """Who a stream may drop, and what each move costs past this week: (drops, season, hold). cost: _contrib() of who
+        could go. season = _surplus() (B21), nothing when you picked them (picked: all of them may go). hold (nx,
+        _next_week()): what each drop and each free agent is worth to next week, in the same units: a move costs its
+        drop's and gives back its add's, so a chain of streams only pays for who you end up with. The drops are the 3
+        that cost least on both (then the cheapest to lose). A free agent's is on the roster without the cheapest drop."""
+        season = {k: 0.0 for k in cost} if picked else self._surplus(list(cost), punt)
+        now = nx["worth"]() if nx else 0.0
+        hold = {k: now - nx["worth"]([k]) for k in cost} if nx else {}
+        drops = sorted(cost, key=lambda k: (round(season[k] + hold.get(k, 0), 1), cost[k]))[:len(cost) if picked else 3]
+        hold = {k: hold[k] for k in drops if k in hold}
+        if nx and drops:
+            left = nx["worth"](drops[:1])
+            hold.update({a: nx["worth"](drops[:1], [a]) - left for a in fas})
+        return drops, {k: season[k] for k in drops if season[k] > 0}, hold
+
+    def _credit(self, pen, a):
+        """What adding a gives back past this week (pen: _charges()'s): one of yours claimed back only if no team gets
+        him first (S5)."""
+        return pen.get(a, 0) * (1 - self._back_risk(a) if a in self.rosters[self.me] else 1)
+
     def _score(self, p):
         """What a week is worth in the standings, from category odds p (..., cats): the expected share of categories
         won (categories: each one counts as a win), or the chance to win the matchup (one win). An average week of
@@ -3476,9 +3542,9 @@ class League:
         j = b["teams"].index(other) if other else None
         out = 1.0
         for r in range(len(q)):
-            m = _match_indep(cat_probs(mine[..., r, None, :], b["weeks"][min(r, len(b["weeks"]) - 1)], self.cats))
+            m = match_prob(cat_probs(mine[..., r, None, :], b["weeks"][min(r, len(b["weeks"]) - 1)], self.cats))
             if j is not None:
-                m[..., j] = _match_indep(cat_probs(mine[..., r, :], theirs[..., r, :], self.cats))
+                m[..., j] = match_prob(cat_probs(mine[..., r, :], theirs[..., r, :], self.cats))
             out = out * (m * q[r]).sum(-1)
         return out
 
@@ -4837,7 +4903,7 @@ class League:
                         u2 = self._handoff(un, {**ends, k: until[k]} if x == k and k in until and k not in ends else ends, [x], a, f)
                         u2[k] = un[k]  # out from the news day, whenever the add comes
                         V.append(self.week_vec(keys + [a], {**start, a: f}, u2))
-                        P.append(pen.get(x, 0) if x != k else 0)  # B21: dropping one who costs the season, net of it
+                        P.append(pen.get(x, 0) - self._credit(pen, a) if x != k else 0)  # B21: net past this week; in k's own spot he's only borrowing it
                 if V:
                     p = h * (REPORTED / HAZARD if self._clear(k, d) else 1) * (1 if i == len(games) - 1 else 1 - ONE_GAME)
                     ev.append((d, p, float((100 * (self._wscore(odds(np.array(V))) - s) - np.array(P)).max())))
@@ -4860,9 +4926,10 @@ class League:
         ends: players cut for ones back from IL slots (_week_roster): each can still be a stream's drop, the stream then
         cut in his place (end: that day). first: (add, drop) the plan must open with (this_week()'s other paths).
         start: your players back from IL slots' first days (B17, _week_side); block: days no add goes through (B20).
-        pen (B21, _surplus): {drop: what dropping him costs the season}; each move is picked, and has to clear 0.1, net
-        of it (a streamer added earlier costs nothing); gains stay this week's."""
+        pen (B21, _charges): {drop: what dropping him costs past this week, add: what holding him gives back}; each move is
+        picked, and has to clear 0.1, net of it (a streamer added earlier costs the season nothing); gains stay this week's."""
         pen = pen or {}
+        net = lambda g, a, d: g - pen.get(d, 0) + self._credit(pen, a)
         ends0 = ends = dict(ends or {})
         st0 = dict(start or {})
         start, until, moves, keys, base, prev, news = dict(st0), dict(ends), [], list(keys), list(keys), s0, None
@@ -4871,14 +4938,14 @@ class League:
             for a in ([first[0]] if first and not i else [x for x in cands if x not in keys]):
                 for d in ([first[1]] if first and not i else dr):
                     g, s, st, un = self._timed(keys, a, [d], odds, s0, start, until, ends, block)
-                    if best is None or g - pen.get(d, 0) > best[0] - pen.get(best[5], 0) + 1e-9:
+                    if best is None or net(g, a, d) > net(best[0], *best[4:]) + 1e-9:
                         best = (g, s, st, un, a, d)
-            if best is None or best[0] - pen.get(best[5], 0) < 0.1:
+            if best is None or net(best[0], *best[4:]) < 0.1:
                 break
             if hold and i == n - 1:  # the last add: spend it only on a move worth more than keeping it for late news
                 r = self._reserve(keys, cands, dr, odds, start, until, ends, block, pen)
                 news = {"worth": r, "move": {"day": best[1], "add": best[4], "drop": best[5], "gain": best[0]},
-                        "kept": best[0] - pen.get(best[5], 0) < r}
+                        "kept": net(best[0], *best[4:]) < r}
                 if news["kept"]:
                     break
             g, s, start, until, a, d = best
@@ -4895,7 +4962,7 @@ class League:
             x["gain"], prev = 100 * (s - prev), s
         return moves, start, until, news
 
-    def _fills(self, odds, punt=(), on=None, n=10):
+    def _fills(self, odds, punt=(), on=None, n=10, pen=None):
         """B18 (Martin, Nov 17: "walker kessler js got injured short term ... i needa pick up smo short term"): adds
         into your open active spot, no drop, best first on this week's win %: [{a, day, gain, win, lc, side, then}].
         Each is scored on the league after it (lc, _copy): the open spot was your parked player's on his return
@@ -4903,7 +4970,7 @@ class League:
         so the add and the player back never share the spot. side: lc's (keys, start, until) with the add in from his
         best day (the earliest on a tie; from his claim; not on a day lc blocks adds, B20); then:
         who's cut for each player back on lc, [{back, day, cut} or {back, parked}]. on: earlier fills' days (a second
-        open spot). odds: _matchup()'s. The n best by the add alone on today's league are tried.
+        open spot). odds: _matchup()'s. The n best by the add alone on today's league (pen: with next week's worth) are tried.
         ponytail: the cut for the player back is today's il_plan() on lc, decided before any later stream"""
         me, gone = self.me, self._dropped()
         fas = [k for k in self.fa if self.meta.get(k, {}).get("status", "") not in OUT and k not in gone]
@@ -4915,6 +4982,7 @@ class League:
         st0, name = {**st0, **(on or {})}, lambda k: self.p.at[k, "PLAYER_NAME"]
         s0 = float(self._wscore(odds(self.week_vec(mine, st0, ends))))
         quick = self._wscore(odds(np.array([self.week_vec(mine + [a], {**st0, **self._clears(a)}, ends) for a in fas])))
+        quick = quick + np.array([(pen or {}).get(a, 0) for a in fas]) / 100
         out = []
         for a in [fas[i] for i in np.argsort(-quick)[:n]]:
             lc = self._copy({me: self.rosters[me] + [a]}, [k for k in self.fa if k != a])
@@ -5017,13 +5085,13 @@ class League:
         the earliest is kept. Each plan is scored as week_vec() does, day by day (one expected line per day's players
         with a game, cached: equal to week_vec to 1e-12), and the `width` best on _wscore go on.
         -> {k: [(share, base index, moves, start, until)] best first}: moves sorted (day, add, drop), the roster
-        the base's keys plus the adds. pen (B21, _surplus): {drop: his season cost}; each plan is ranked and scored on
-        its share net of what the drops in it cost (/100: share, not win-% points).
+        the base's keys plus the adds. pen (B21, _charges): {drop: what he costs past this week, add: what
+        he gives back}; each plan is ranked and scored on its share net of them (/100: share, not win-% points).
         S5 (Martin, Dec 22: drop Kalkbrenner, stream his spot, "pick him back up on the 26 when he clears"): a child may
         also add one of yours the plan dropped, WAIVE days after, once."""
         pen = pen or {}
         # S5: one of yours claimed back costs the season only if another team gets him first
-        back = {d: pen.get(d, 0) * (1 - self._back_risk(d)) for d in drops}
+        back = {k: self._credit(pen, k) for k in pen}
         cost = lambda P: sum(pen.get(m[2], 0) - back.get(m[1], 0) for m in P) / 100
         width, END, today = width or self.DEEP, self.week_end, self.today
         D0, tom = max(today, self.matchup.get("from", "")), shift(today)
@@ -5248,6 +5316,10 @@ class League:
         in place of the model's 3: every one of them, charged nothing (your call), the rest of your roster never dropped
         (also for a player back from an IL slot, as `keep`); `picked` true in the output. Names no longer on your roster
         are left out (`pool_gone`), and with none of the pick left it's the model's 3 again.
+        with_next() (Dec 31): streams, the plan and paths are picked on this week and next week together (_charges(), each
+        path then scored exactly on who it leaves you with); `next` = next week as you stand {opponent, win, won, score}, on
+        each stream, path and the plan after it. `gain`s stay this week's; a path's `net` is what it's picked on.
+        `won` = expected categories won to 2 places, `seven` = the chance to win SWEEP or more.
         claims (Q38): False plays the week as if your pending claims clearing this week were withdrawn (_no_claims(): the
         adds they hold free from today), `claims_ignored` = [{add, clears}] in the output."""
         if self.mode == "points":
@@ -5304,11 +5376,24 @@ class League:
         cut0 = set((self._drop_pick(punt) or ((), ()))[1])
         cost = self._contrib(me, [k for k in healthy(play(me)) if k not in never and k not in cut0], punt)
         gone = self._dropped()  # B20: yours on waivers, never offered back
-        # B21: the 3 whose drop costs the season least (then the cheapest to lose); yours when you pick them (pool)
-        pen = {k: 0.0 for k in cost} if pool is not None else self._surplus(list(cost), punt)
-        drops = sorted(cost, key=lambda k: (round(pen[k], 1), cost[k]))[:len(cost) if pool is not None else 3]
-        pen = {k: pen[k] for k in drops if pen[k] > 0}
-        fas, cap = [k for k in healthy(self.fa) if k not in gone], self.adds()
+        fas, cap, nx = [k for k in healthy(self.fa) if k not in gone], self.adds(), self._next_week()
+        # B21: the 3 whose drop costs least past this week; yours when you pick them (pool)
+        drops, sea, hold = self._charges(cost, fas, punt, pool is not None, nx)
+        pen = {k: x for k in {**sea, **hold} if (x := sea.get(k, 0) + hold.get(k, 0))}
+        nw = nx["worth"] if nx else lambda *_: 0.0
+        nw0, net = nw(), lambda g, a, d: g - pen.get(d, 0) + self._credit(pen, a)
+
+        def after(out=(), inn=()):  # next week with these moves made
+            if not nx:
+                return {}
+            q = nx["odds"](out, inn)
+            return {"next": {"win": round(100 * float(match_prob(q, self.cats, WEEK_LOAD)), 1), "won": round(float(q.sum()), 2)}}
+
+        def tells(q):  # a week's odds as every row says them
+            return {"win": round(100 * float(match_prob(q, self.cats, WEEK_LOAD)), 1), "won": round(float(q.sum()), 2),
+                    "seven": round(100 * float(sweep_prob(q, self.cats, WEEK_LOAD)), 1),
+                    "odds": [round(100 * float(x), 1) for x in q],
+                    "score": [round(float(q.sum()), 1), round(len(self.cats) - float(q.sum()), 1)]}
         if _on and cap:
             cap = {**cap, "left": max(cap["left"] - _on[1], 0)}
         streams, plan, paths, name = [], None, [], lambda k: self.p.at[k, "PLAYER_NAME"]
@@ -5322,13 +5407,16 @@ class League:
             # 58.4% against the plan's 56.1%, his worth being a late add that keeps the drop's games. The plan's pool
             # (cands) is then the best on their timed gains
             timed = sorted(((*self._timed(mine, a, [d], odds, s0, st0, ends, ends, block), a, d) for a in fas for d in drops),
-                           key=lambda x: -(x[0] - pen.get(x[5], 0)))  # B21: net of what the drop costs the season
+                           key=lambda x: -net(x[0], *x[4:]))  # B21: net of what it costs past this week
             cands = list(dict.fromkeys(x[4] for x in timed))[:max(limit, self.TIMED if self.lean is None else 2 * self.TIMED)]
-            fills = self._fills(odds, punt, _on and _on[0])  # B18: an open spot takes an add with no drop
+            fills = self._fills(odds, punt, _on and _on[0], pen=hold)  # B18: an open spot takes an add with no drop
+            for f in fills:
+                f["net"] = f["gain"] + nw([], [f["a"]]) - nw0
+            fills.sort(key=lambda f: -f["net"])
             fk, seen = {f["a"]: f for f in fills}, set()
             for g, s, st, un, a, d in sorted([*timed, *((f["gain"], f["day"], *f["side"][1:], f["a"], None) for f in fills)],
-                                             key=lambda x: -(x[0] - pen.get(x[5], 0))):
-                if g - pen.get(d, 0) < 0.1 or len(streams) == limit:
+                                             key=lambda x: -(net(x[0], *x[4:]) if x[5] else fk[x[4]]["net"])):
+                if (net(g, a, d) if d else fk[a]["net"]) < 0.1 or len(streams) == limit:
                     break
                 if a not in seen:
                     seen.add(a)
@@ -5339,7 +5427,7 @@ class League:
                                     **self._claim_note(a, block),  # Q35: put the claim in before he blocks it
                                     # Q32: what he gives, category by category (the odds now -> with him), and the real
                                     # chance to win after it, beside a gain that a lean or a goal weighs
-                                    "win": round(100 * float(match_prob(q, self.cats, WEEK_LOAD)), 1),
+                                    **{k: v for k, v in tells(q).items() if k in ("win", "won", "seven")}, **after([d] * bool(d), [a]),
                                     "cats": {c: [round(100 * float(x), 1), round(100 * float(y), 1)] for c, x, y in zip(self.cats, p, q)},
                                     **({} if d else {"then": fk[a]["then"]})})
             # every opening (Nov 13; Martin: "account for games and total number of pickups to win the week and all the
@@ -5349,7 +5437,7 @@ class League:
             # moves, nothing held back, and the one that ends highest is the plan (then its last add against late news,
             # M17). paths: the week with no move, the best found with 1, 2, ... adds, and the next best other plans,
             # each with its games, expected score and chance to win the matchup
-            fill = fills[0] if fills and fills[0]["gain"] >= 0.1 else None
+            fill = fills[0] if fills and fills[0]["net"] >= 0.1 else None
             n_left = 0 if fill else limit if cap is None else cap["left"]  # B18: with a fill the plan is built below
             ask = (choose, adds)
             if fill:
@@ -5361,16 +5449,23 @@ class League:
             act_name = lambda x: x and ({"name": name(x["player"]), "parked": True} if x.get("parked") else
                                         {"name": name(x["player"]), "day": x["day"], "for": name(x["cut"])})
 
+            def held(b, pairs, un):  # (yours gone, adds held) once a plan's (add, drop)s are done; a spot cut for a player back stays his
+                on = {a for a, _ in pairs if a not in un}
+                return [d for _, d in pairs if d in bases[b][0] and d not in bases[b][2] and d not in on], [a for a in on if a not in bases[b][0]]
+
             def path(key, **kw):  # a plan as Every path shows it
                 b, mv, st2, un3 = cand[key]
+                pairs = [(x["add"], x["drop"]) for x in mv]
+                end = held(b, pairs, un3)
                 ks = list(dict.fromkeys(bases[b][0] + [x["add"] for x in mv]))
                 q = odds(self.week_vec(ks, st2, un3))
-                return {"adds": len(mv), "gain": round(100 * (float(self._wscore(q)) - s0), 1),
-                        "share": float(self._wscore(q)) - sum(pen.get(x["drop"], 0) - pen.get(x["add"], 0) * (1 - self._back_risk(x["add"])) for x in mv) / 100,  # B21: picked net
-                        "odds": [round(100 * float(x), 1) for x in q],
+                # B21: picked net of what its drops cost the season, plus what next week makes of who's left
+                risk = lambda a: self._back_risk(a) if a in bases[b][0] else 0
+                past = nw(*end) - nw0 - sum(sea.get(d, 0) - sea.get(a, 0) * (1 - risk(a)) + hold.get(a, 0) * risk(a) for a, d in pairs)
+                share = float(self._wscore(q)) + past / 100
+                return {"adds": len(mv), "gain": round(100 * (float(self._wscore(q)) - s0), 1), "share": share, "net": round(100 * (share - s0), 2),
+                        **tells(q), **after(*end),
                         "moves": [{"day": x["day"], "add": name(x["add"]), "drop": name(x["drop"]), **({"back": True} if x["add"] in bases[b][0] else {})} for x in mv],
-                        "win": round(100 * float(match_prob(q, self.cats, WEEK_LOAD)), 1),
-                        "score": [round(float(q.sum()), 1), round(len(self.cats) - float(q.sum()), 1)],
                         **({"games": sum(self.starts(ks, st2, un3).values())} if self.sched else {}),
                         **({"activate": act_name(bases[b][4])} if b else {}), **kw}
 
@@ -5405,6 +5500,9 @@ class League:
                 bases = bases if _on else self._bases(punt)
                 dres = self._deep(bases, drops, fas, odds, n_left,
                                   seeds=[(0, [(x["day"], x["add"], x["drop"]) for x in c[1]]) for c in cand.values()], pen=pen)
+                if nx:  # the search adds up each player's next week; every plan it kept, on the roster it really leaves
+                    fix = lambda b, P, un: nw(*held(b, [(a, d) for _, a, d in P], un)) - nw0 - sum(hold.get(a, 0) - hold.get(d, 0) for _, a, d in P)
+                    dres = {k: sorted(((x + fix(b, P, un) / 100, b, P, st2, un) for x, b, P, st2, un in L), key=lambda r: -r[0]) for k, L in dres.items()}
                 found, best = {}, {}
                 for k, L in dres.items():
                     seen = set()  # two plans with the same players on the same days are one week (two drops swapped)
@@ -5539,9 +5637,7 @@ class League:
                     rows.append(picked)
                     found.setdefault(picked, path(picked))
                 zero = odds(self.week_vec(*wk[me]))
-                paths = [{"adds": 0, "gain": 0.0, "moves": [], "win": round(100 * float(match_prob(zero, self.cats, WEEK_LOAD)), 1),
-                          "odds": [round(100 * float(x), 1) for x in zero],
-                          "score": [round(float(zero.sum()), 1), round(len(self.cats) - float(zero.sum()), 1)],
+                paths = [{"adds": 0, "gain": 0.0, "net": 0.0, "moves": [], **tells(zero), **after(),
                           **({"games": sum(self.starts(*wk[me]).values())} if self.sched else {}), **({} if picked[1] or pb else {"pick": True})},
                          *({k: v for k, v in {**found[key], **({"pick": True} if key == picked and (picked[1] or pb) else {})}.items() if k != "share"}
                            for key in rows)]
@@ -5553,15 +5649,12 @@ class League:
                 # still has to beat keeping it for late news (M17).
                 # ponytail: the fill always goes first; a swap-only week isn't weighed against it
                 a, d, lc, side = fill["a"], fill["day"], fill["lc"], fill["side"]
-                at = lambda L, q, sd, **kw: {**kw, "win": round(100 * float(match_prob(q, self.cats, WEEK_LOAD)), 1),
-                                             "odds": [round(100 * float(x), 1) for x in q],
-                                             "score": [round(float(q.sum()), 1), round(len(self.cats) - float(q.sum()), 1)],
-                                             **({"games": sum(L.starts(*sd).values())} if self.sched else {})}
+                at = lambda L, q, sd, **kw: {**kw, **tells(q), **({"games": sum(L.starts(*sd).values())} if self.sched else {})}
                 fm = {"day": d, "add": name(a), "drop": None}
                 news = None
                 if cap is not None and cap["left"] == 1:
                     r = self._reserve(mine, cands, drops, odds, st0, dict(ends), ends, block, pen)
-                    news = {"worth": round(r, 1), "kept": fill["gain"] < r, "move": {**fm, "gain": round(fill["gain"], 1)}}
+                    news = {"worth": round(r, 1), "kept": fill["net"] < r, "move": {**fm, "gain": round(fill["gain"], 1)}}
                 # Dec 28 (Martin: "why does it only let me check between 0 adn 1 adds??"): these paths had no key, so no
                 # number of adds could be picked in an open-spot week: the fill's key, then the rest's on the league after it
                 (choose, adds), fk = ask, f"{d} {name(a)}>"
@@ -5586,15 +5679,16 @@ class League:
                         "season": 0.0 if kept else round(season([], [a]) + sp["season"], 1), "news": news or sp["news"],
                         **({"activate": sp["activate"]} if sp.get("activate") else {})}
                 zero = odds(self.week_vec(*wk[me]))
-                paths = [at(self, zero, wk[me], adds=0, gain=0.0, moves=[], key="none", **({"pick": True} if kept else {})),
-                         at(lc, odds(lc.week_vec(*side)), side, adds=1, gain=round(fill["gain"], 1), moves=[fm], key=fk,
+                paths = [at(self, zero, wk[me], adds=0, gain=0.0, net=0.0, moves=[], key="none", **after(), **({"pick": True} if kept else {})),
+                         at(lc, odds(lc.week_vec(*side)), side, adds=1, gain=round(fill["gain"], 1), net=round(fill["net"], 2), moves=[fm], key=fk, **after([], [a]),
                             **({"pick": True} if not kept and not later else {})),
-                         *({**x, "adds": x["adds"] + 1, "gain": round(x["gain"] + fill["gain"], 1), "key": f"{fk}; {x['key']}",
+                         *({**x, "adds": x["adds"] + 1, "gain": round(x["gain"] + fill["gain"], 1), "net": round(x["net"] + fill["net"], 2), "key": f"{fk}; {x['key']}",
                             "moves": sorted([fm, *x["moves"]], key=lambda m: m["day"])} for x in pp[1:])]
                 if adds:
                     choose = next((x["key"] for x in paths if x.get("pick")), None)
         if plan and (pk := next((x for x in paths if x.get("pick")), None)):  # Q32: what the plan gives, by category
             plan["cats"] = {c: [round(100 * float(x), 1), y] for c, x, y in zip(self.cats, p, pk["odds"])}
+            plan.update({k: pk[k] for k in ("won", "seven", "next") if k in pk})
         if plan and not _on:  # Nov 23 (Martin: "where does it even say how he improves my team?"): each move's odds by
             # category on top of the moves before it in the table's (day) order, and the add kept for late news on all of them
             act = {"activate": plan["activate"]} if plan.get("activate") else {}  # B20: on top of activating him that way
@@ -5618,7 +5712,8 @@ class League:
                 "live": all(t in self._so_far() for t in (me, opp)),
                 **({"yahoo_games": {"you": m["games"][me], "them": m["games"][opp]}}  # Yahoo's played / left, as set
                    if m.get("opponent") == opp and all(t in m.get("games", {}) for t in (me, opp)) else {}),
-                "win": round(100 * win, 1), "score": [round(float(p.sum()), 1), round(len(self.cats) - float(p.sum()), 1)],
+                **{k: v for k, v in tells(p).items() if k != "odds"},
+                **({"next": {**{k: nx[k] for k in ("week", "start", "end", "opponent")}, **after()["next"]}} if nx else {}),
                 # Dec 27 (Martin: "why does it keep telling me to sit jaxson hayes when i dont have him"): your roster, never
                 # the suggested adds'; one counts here once it's made (on Yahoo, or picked with Use this on a move)
                 "lineups": self.start_sit(opp, punt),
@@ -5636,7 +5731,7 @@ class League:
                 **({} if self.lean is None else {"weights": {c: float(x) for c, x in zip(self.cats, self.lean) if x != 1}}),
                 "drops": self.names(drops), "keep": self.names([k for k in self.rosters[me] if k in never]),
                 # B21: what each drop costs the season (win-% points of one week, the plan's units); pool: you picked them
-                "drop_cost": {self.p.at[k, "PLAYER_NAME"]: round(pen.get(k, 0.0), 1) for k in drops}, **({"picked": True} if pool is not None else {}),
+                "drop_cost": {self.p.at[k, "PLAYER_NAME"]: round(sea.get(k, 0.0), 1) for k in drops}, **({"picked": True} if pool is not None else {}),
                 "roster": self.names([k for k in healthy(play(me)) if k not in cut0]),  # who the page offers to pick from (pool)
                 # today's NBA games (M18): under way (tipped off), final, still to come; when the live scores were fetched
                 **({"tonight": {"on": sum(s == 2 for _, s in self.tonight), "final": sum(s == 3 for _, s in self.tonight),
@@ -5884,7 +5979,7 @@ class League:
         than the last of them, and today's drop can't have tipped before it (as if_tonight()).
         -> {win: now, days: [this week's days left], blocked: [days Yahoo takes no add], drops: who may go, adds, rows: best
         first [{name, nba, pos, status, listed, owned, line: per game, games: [{date, vs, at (today), plays %}], claim,
-        opts: [{day, drop (None: the open spot), gain (points of the week's share), net (less the drop's season cost), win,
+        opts: [{day, drop (None: the open spot), gain (points of the week's share), net (less the drop's season cost, and next week's change with with_next()), win,
         cats: {category: [odds now, after]}}] best first}]}; None without an opponent or schedule."""
         if self.mode == "points" or not self.sched or not (opp := self._opponent(opp)):
             return None
@@ -5912,10 +6007,10 @@ class League:
         block, p0 = self._week_mine(punt)["block"], odds(left[me])
         s0, healthy = float(self._wscore(p0)), lambda ks: [k for k in ks if self.meta.get(k, {}).get("status", "") not in OUT]
         cost = self._contrib(me, [k for k in healthy(self._playing(self.rosters[me])) if k not in never], punt)
-        pen = {k: 0.0 for k in cost} if pool is not None else self._surplus(list(cost), punt)
-        drops = sorted(cost, key=lambda k: (round(pen[k], 1), cost[k]))[:len(cost) if pool is not None else 3]
-        fills = {f["a"]: f for f in self._fills(odds, punt, None)}  # an open spot: no drop
-        rows, gone = [], self._dropped()
+        gone, nx = self._dropped(), self._next_week()
+        drops, sea, hold = self._charges(cost, [k for k in healthy(self.fa) if k not in gone], punt, pool is not None, nx)
+        fills = {f["a"]: f for f in self._fills(odds, punt, None, pen=hold)}  # an open spot: no drop
+        rows = []
         for a in (k for k in healthy(self.fa) if k not in gone):
             if not (gs := self.game_days(a, end)):
                 continue
@@ -5929,10 +6024,11 @@ class League:
                 for s in self._can_add(days, first, self._claim_block(a, block)) if first <= end and days else ():
                     p = odds(self.week_vec(mine + [a], {**st0, a: s}, self._handoff(ends, ends, [d], a, s)))
                     x = 100 * (float(self._wscore(p)) - s0)
-                    if s not in best or x - pen[d] > best[s][0] - best[s][1] + 1e-9:
-                        best[s] = (x, pen[d], d, p)
+                    c = sea.get(d, 0) + hold.get(d, 0) - hold.get(a, 0)
+                    if s not in best or x - c > best[s][0] - best[s][1] + 1e-9:
+                        best[s] = (x, c, d, p)
             if f := fills.get(a):
-                best[f["day"]] = (f["gain"], 0.0, None, odds(f["lc"].week_vec(*f["side"])))
+                best[f["day"]] = (f["gain"], (nx["worth"]() - nx["worth"]([], [a])) if nx else 0.0, None, odds(f["lc"].week_vec(*f["side"])))
             line, g0 = self.p_week.loc[a, RAW].to_numpy(float), self.gameday.get(a)
             m = self.meta.get(a, {})
             rows.append({"name": name(a), "nba": self.nba.get(a), "pos": m.get("pos", ""), "status": m.get("status", ""),
@@ -6035,7 +6131,7 @@ class League:
         left out. use: whose add your own `on` counts. pick: the one on screen, `key` (none: yours, else best) or your own `on` (names) with `tap`
         flipped: a starter sits; a benched one starts, in place of whoever costs least when no slot is left (`out`).
         Each: {key, add, drop, start, sit, slots, cats: {category: odds}, proj: {category: your projected final}, calls, win,
-        score, top: the highest}; pick also change (against
+        seven, score, top: the highest}; pick also change (against
         Yahoo's lineup, today) and players: [{name, start, plays, locked, tap: what flipping him does: {cats, gain, with}}].
         None with no opponent, schedule or game left."""
         if not claims and (nc := self._no_claims()):
@@ -6074,6 +6170,7 @@ class League:
                     "slots": [[sl, k and name(k)] for sl, k in L._seat(self.me, on)],
                     "cats": {c: round(100 * float(v), 1) for c, v in zip(self.cats, p)}, "goal": float(r["goal"](p)),
                     "proj": {c: total(v, c) for c in self.cats}, "calls": self._calls(p, punt),
+                    "seven": round(100 * float(sweep_prob(p, self.cats, WEEK_LOAD)), 1),
                     "score": [round(float(p.sum()), 1), round(len(self.cats) - float(p.sum()), 1)],
                     "win": round(100 * float(match_prob(p, self.cats, WEEK_LOAD)), 1)}
         ya = r["yahoo"].get(d)
@@ -7876,6 +7973,7 @@ def main():
     ap.add_argument("--weight", default="", help='week, lineup, today: lean on categories, e.g. "PTS=2" (double) or "PTS=2,TOV=0.5"; 0 to 5, the rest count 1')
     ap.add_argument("--choose", help='week: a path\'s key from Every path ("none" = no move): the plan follows it')
     ap.add_argument("--deep", action="store_true", help="week, lineup: the deep search for the plan (every free agent, every day, ~10 s)")
+    ap.add_argument("--no-next", action="store_true", help="week, today: pick streams and the plan on this week alone, not next week too")
     ap.add_argument("--adds", type=int, help="week, lineup: use this many adds: the plan is the best path with that many (0 = no move)")
     ap.add_argument("--add", default="", help="move: the free agent to add")
     ap.add_argument("--drop", default="", help="move: your player to drop (none: an open spot, else who you'd miss least). trade: who you cut to fit the deal, over the model's pick")
@@ -7902,6 +8000,7 @@ def main():
         except KeyError as e:
             raise KeyError(e.args[0])
     split = lambda s: [x.strip() for x in s.split(",") if x.strip()]
+    both = lambda g: g if a.no_next else g.with_next()  # streams and the plan count next week too
     if a.cmd == "what" and (a.player or a.clear):  # set or clear one, then show what's on (the app picks it up: watch())
         name = a.player and (lg0 := load()).p.at[lg0.find(a.player), "PLAYER_NAME"]
         whatif(name, a.clear, line=a.line, pct=a.pct, min=a.min, health=a.health, until=a.until)
@@ -7927,7 +8026,7 @@ def main():
                                        their_free=a.their_free, max_overpay=a.max_overpay, outside=a.outside),
            "waivers": lambda: lg.waivers(punt, cats=split(a.cats), aim=a.aim),
            "movers": lambda: lg.movers(punt),
-           "week": lambda: lg.next_week().without(split(a.skip)).this_week(a.vs, punt, keep=[x.strip() for x in a.keep.split(",") if x.strip()], weights=weights(a.weight),
+           "week": lambda: both(lg.next_week().without(split(a.skip))).this_week(a.vs, punt, keep=[x.strip() for x in a.keep.split(",") if x.strip()], weights=weights(a.weight),
                                         cats=split(a.cats), choose=a.choose, deep=a.deep, adds=a.adds, pool=split(a.pool) or None),
            "strategy": lambda: lg.strategy(a.size, aim=a.aim),
            "news": lg.roster_news,
@@ -7944,7 +8043,7 @@ def main():
            "check": lambda: lg.roster_check(punt),
            "drop": lambda: lg.drops(punt, a.vs),
            "watch": lambda: {"watch": watching(lg, punt, a.player, a.remove)},
-           "today": lambda: lg.next_week().without(split(a.skip)).game_night(a.vs, punt, split(a.keep), weights(a.weight)),
+           "today": lambda: both(lg.next_week().without(split(a.skip))).game_night(a.vs, punt, split(a.keep), weights(a.weight)),
            "tonight": lambda: if_tonight(lambda w: load(what=w, made=moves()).next_week().without(split(a.skip)), punt, a.vs,
                                          split(a.players), split(a.keep), whatif()),
            "recap": lambda: (history(), lg.recap(a.week or -1))[1],

@@ -2727,7 +2727,7 @@ def test_all():
     assert np.allclose(p2._po_q, [[0, 1]] if list(p2.rosters).index("Me") == 0 else [[1, 0]])
     b2 = p2._po_run[1]
     assert np.isclose(p2._po_score(p2._po_vec(p2.rosters["Me"], team="Me")),
-                      model._match_indep(model.cat_probs(b2["weeks"][0][b2["teams"].index("Me")], b2["weeks"][0][b2["teams"].index("Them")], p2.cats)))
+                      model.match_prob(model.cat_probs(b2["weeks"][0][b2["teams"].index("Me")], b2["weeks"][0][b2["teams"].index("Them")], p2.cats)))
     f2 = p2.search(goal="title", free=False, size=1, tier="hard")
     assert f2 and all(x["po_score"] > 0 for x in f2)
     for x in f2[:3]:
@@ -3958,7 +3958,54 @@ def test_cleared():
     assert "player 154" in w.cleared and np.isclose(w._plays("player 154", w.today), sure(w, "player 154"))
 
 
+def test_next_week():
+    """Dec 31 (Martin: "is that the best for this week adn next week?", "im tryna go 7-2"): with_next() picks streams and the
+    plan on both weeks, each path's next week being weeks_ahead()'s for the roster it leaves; without it, and in the
+    season's last week, nothing changes. Now Guy has more games this week and none next, Both Guy one fewer and four next."""
+    p = np.array([.7, .16, .53, .99, .96, .9, .8, .86, .02])
+    d = model.won_dist(p)
+    brute = sum(np.prod([p[i] if m >> i & 1 else 1 - p[i] for i in range(9)]) for m in range(512) if m.bit_count() >= model.SWEEP)
+    assert np.isclose(d.sum(), 1) and np.isclose((d * np.arange(10)).sum(), p.sum()) and np.isclose(model.sweep_prob(p), brute)
+    assert np.isclose((model.won_dist(p, model.CATS, model.WEEK_LOAD) * np.arange(10)).sum(), p.sum(), atol=1e-4)
+    lg, base, cur = league()
+    ex = model.keyed(pd.DataFrame([{**line("Now Guy", 196), "TEAM_ABBREVIATION": "YYY"}, {**line("Both Guy", 195), "TEAM_ABBREVIATION": "ZZZ"}]))
+    pl = lambda n: {"name": n, "pos": "", "status": ""}
+    wk = lambda i, a, b: {"week": i, "start": a, "end": b, "matchups": [["Me", "Them"]]}
+    ds = [f"2026-10-{n}" for n in range(26, 32)]
+    def mk(weeks, il=()):
+        return model.League({**lg.snap, "settings": {**lg.snap["settings"], "max_adds": 4}, "schedule": weeks,
+                             "matchup": {"opponent": "Them", "week_start": ds[0], "week_end": "2026-11-01"},
+                             "free_agents": [pl("Now Guy"), pl("Both Guy"), *lg.snap["free_agents"][:6]]},
+                            pd.concat([base, ex]), pd.concat([cur, ex.assign(GP=5)]), today=model.date(2026, 10, 26),
+                            sched={"XXX": [ds[1], ds[4], "2026-11-03", "2026-11-05"], "YYY": ds[:4],
+                                   "ZZZ": [ds[2], ds[3], ds[5], *(f"2026-11-{n:02d}" for n in (2, 4, 6, 8))]})
+    two = [wk(1, ds[0], "2026-11-01"), wk(2, "2026-11-02", "2026-11-08")]
+    x = mk(two)
+    b, name = x.with_next(), lambda ms: [m["add"] for m in ms]
+    alone, w, deep = x.this_week(), b.this_week(), b.this_week(deep=True)
+    assert "next" not in alone and all("next" not in r for r in [*alone["paths"], *alone["streams"]]) and not x.both
+    assert alone["streams"][0]["name"] == "Now Guy" and w["streams"][0]["name"] == "Both Guy" and w["win"] == alone["win"]
+    y = x.weeks_ahead(1)["you"][0]
+    assert (w["next"]["opponent"], w["next"]["start"], w["next"]["win"]) == ("Them", "2026-11-02", y["win"])
+    for r in (w, deep):
+        assert "Both Guy" in r["plan"]["keep"] and r["plan"]["next"]["win"] > w["next"]["win"]
+        for q in r["paths"]:  # who's left at the end: a streamer dropped again on neither side
+            a, dr = {m["add"] for m in q["moves"]}, {m["drop"] for m in q["moves"]}
+            z = x.weeks_ahead(1, 1, sorted(a - dr), sorted(dr - a))["you"][0] if a - dr or dr - a else y
+            assert q["next"]["win"] == z["win"], q
+            assert abs(q["won"] - sum(q["odds"]) / 100) < 0.01 and 0 <= q["seven"] <= 100
+    net = lambda r: max(q["net"] for q in r["paths"])
+    assert net(deep) >= net(w) - 0.01  # the search starts from every quick plan
+    top = b.stream_board()["rows"][0]
+    assert (top["name"], top["opts"][0]["day"], top["opts"][0]["drop"]) == tuple(w["streams"][0][k] for k in ("name", "day", "drop"))
+    # next week's odds are the real ones, whatever you play for this week
+    assert b.this_week(cats=["BLK"])["next"] == w["next"]
+    last = mk(two[:1])  # the season's last week: this week alone
+    assert last.with_next().this_week()["plan"] == last.this_week()["plan"]
+
+
 if __name__ == "__main__":
+    test_next_week()
     test_cleared()
     test_swap_day()
     test_stuck()
