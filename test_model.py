@@ -266,6 +266,9 @@ def test_all():
     # breakdown: both sides per category, every opponent, both rosters with moves marked, flags
     assert set(r["cats_detail"]) == set(model.CATS) and 30 < r["cats_detail"]["FG%"]["you"]["total"][0] < 70
     assert set(r["vs"]) == {"Them"} and set(r["standings"]) == {"Me", "Them"}
+    # Head-to-head by category: one opponent, so it's the league-wide breakdown, and its average is the row's odds
+    assert r["vs_cats"]["Them"] == {c: {"odds": d["you"]["odds"], "them": d["them"]["total"]} for c, d in r["cats_detail"].items()}
+    assert all(abs(np.mean([d["odds"][i] for d in r["vs_cats"]["Them"].values()]) - r["vs"]["Them"][i]) < 0.11 for i in (0, 1))
     moves = {p["name"]: p["move"] for p in r["roster_after"]["you"]}
     assert moves[r["you_drop"][0]] == "drop" and "Player 198" not in moves
     assert {p["name"] for p in r["roster_after"]["them"] if p["move"] == "add"} == set(r["they_add"])

@@ -245,6 +245,11 @@ details > summary { cursor: pointer; margin-top: 10px; color: var(--muted); }
 .gone { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 2px 0; }
 .vs-row .rowbtn { display: flex; align-items: baseline; min-width: 0; }
 .vs-row .dot { flex: none; }
+.vs-row .rowbtn[aria-expanded]::before { content: "▸" / ""; width: 14px; flex: none; color: var(--muted); }
+.vs-row .rowbtn[aria-expanded="true"]::before { content: "▾" / ""; }
+.vs.open { grid-auto-flow: dense; }  /* the row beside an open one stays beside it, the breakdown goes under both */
+.vs-more { grid-column: 1 / -1; min-width: 0; border-bottom: 1px solid var(--line-soft); background: var(--panel-2); }
+.vs-more-h { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 20px 4px; }
 .dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; margin-right: 7px; vertical-align: 1px; }
 
 /* trade */
@@ -2445,6 +2450,12 @@ function tradeResultOdds(r) {
       <td class="n">${ba(d.you.total, tot(c))}</td>${odds(d.you.odds)}<td class="n">${ba(d.them.total, tot(c))}</td>${odds(d.them.odds)}</tr>`).join("")}</tbody></table></div>
     ${legendLine([["total", "expected weekly total"], ["odds", "chance to win the category, averaged over every opponent"], ["→", "before the trade → after"]])}`;
   const h2h = Object.entries(r.vs).sort((x, y) => (y[1][1] - y[1][0]) - (x[1][1] - x[1][0]));
+  // a team's row opened: your odds in each category against them, and both weekly totals
+  const vsMore = t => `<div class="vs-more"><div class="vs-more-h"><h3 class="small">You vs ${esc(t)}</h3><button class="btn" data-act="open-team" data-team="${esc(t)}">See their roster</button></div>
+    <div class="tw"><table><thead><tr><th>Category</th><th class="n" title="Chance you win it against them">Your odds</th><th></th><th class="n" title="Your expected weekly total">You: total</th><th class="n" title="Their expected weekly total">Them: total</th></tr></thead><tbody>
+    ${Object.entries(r.vs_cats[t]).map(([c, d]) => `<tr class="${punted(c) ? "punted-col" : ""}"><td class="pname">${lab(c)}</td>${odds(d.odds)}<td class="n">${ba(r.cats_detail[c].you.total, tot(c))}</td>
+      <td class="n">${d.them[0] === d.them[1] ? tot(c)(d.them[0]) : ba(d.them, tot(c))}</td></tr>`).join("")}</tbody></table></div></div>`;
+  const vsOpen = t => isOpen("vs." + t) && r.vs_cats;
   const flip = ([b, a]) => b < 50 && a >= 50 ? ` <span class="tag">now favoured</span>` : b >= 50 && a < 50 ? ` <span class="tag out">now underdog</span>` : "";
   const st = Object.entries(r.standings).filter(([t, s]) => t === S.state.me || s.rival || s.rank[0] !== s.rank[1] || Math.abs(s.win[1] - s.win[0]) >= 0.5)
     .sort((x, y) => x[1].rank[1] - y[1].rank[1]);
@@ -2473,9 +2484,9 @@ function tradeResultOdds(r) {
       ${hint.length ? `After this you'd win ${hint.map(lab).join(" and ")} under 35% of weeks: worth thinking about punting ${hint.length > 1 ? "them" : "it"}.` : ""}</div></div>
     ${improvePanel()}
     <div class="grid2">
-      <div class="panel"><div class="panel-h"><div><h2>Head-to-head</h2><p>${oneWin() ? "Your chance to beat each team in a week" : "Share of categories you'd take from each team in a week"}, before → after. Biggest gains first.</p></div></div>
-        <div class="vs">${h2h.map(([t, o]) => `<div class="vs-row"><button class="rowbtn" data-act="open-team" data-team="${esc(t)}">${esc(t)}</button>
-          <span>${ba(o, v => Math.round(v) + "%")} <span class="small ${tone(o[1] - o[0])}">${delta(o[1] - o[0], "win%")}</span>${flip(o)}</span></div>`).join("")}</div></div>
+      <div class="panel"><div class="panel-h"><div><h2>Head-to-head</h2><p>${oneWin() ? "Your chance to beat each team in a week" : "Share of categories you'd take from each team in a week"}, before → after. Biggest gains first. Click a team for each category.</p></div></div>
+        <div class="vs${h2h.some(([t]) => vsOpen(t)) ? " open" : ""}">${h2h.map(([t, o]) => `<div class="vs-row"><button class="rowbtn" data-act="fold" data-key="vs.${esc(t)}" aria-expanded="${!!vsOpen(t)}">${esc(t)}</button>
+          <span>${ba(o, v => Math.round(v) + "%")} <span class="small ${tone(o[1] - o[0])}">${delta(o[1] - o[0], "win%")}</span>${flip(o)}</span></div>${vsOpen(t) ? vsMore(t) : ""}`).join("")}</div></div>
       <div class="panel" style="align-self:start"><div class="panel-h"><div><h2>Standings movers</h2><p>Teams whose projected finish or ${WIN().of} move${asLost() ? ", on real odds: every category counted, your punt too" : ""}. Flagged: your partner or a top-4 team gaining more than you.</p></div></div>
         <div class="tw"><table><thead><tr><th class="n">#</th><th>Team</th><th class="n">${WIN().h}</th><th class="n"></th></tr></thead><tbody>
         ${st.map(([t, s]) => `<tr${t === S.state.me ? ` style="background:var(--accent-soft)"` : ""}><td class="n">${ba(s.rank)}</td><td>${esc(t)}${t === S.state.me ? ` <span class="tag">you</span>` : ""}${s.rival ? ` <span class="tag out">gains more than you</span>` : ""}</td>

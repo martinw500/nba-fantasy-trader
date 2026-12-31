@@ -3432,7 +3432,8 @@ class League:
         p = self._concede(cat_probs(v[None], O, self.cats), punt)
         m = self._score(p)
         return {"win": float(m.mean()), "odds": dict(zip(self.cats, p.mean(0).tolist())),
-                "vs": dict(zip(opp, m.tolist())), "cats_won": dict(zip(opp, p.sum(-1).tolist()))}
+                "vs": dict(zip(opp, m.tolist())), "cats_won": dict(zip(opp, p.sum(-1).tolist())),
+                "vs_cats": {t: dict(zip(self.cats, r)) for t, r in zip(opp, p.tolist())}}
 
     @functools.cached_property
     def outlooks(self):
@@ -3942,6 +3943,10 @@ class League:
         out.update({
             "cats_detail": cats_detail,
             "vs": {t: [pct1(b["vs"][t]), pct1(a["vs"][t])] for t in b["vs"]},
+            # the same by category: your odds against that team and its weekly total, before -> after
+            "vs_cats": {t: {c: {"odds": [pct1(b["vs_cats"][t][c]), pct1(a["vs_cats"][t][c])],
+                                "them": [total(self.vecs[t], c), total(ov.get(t, self.vecs[t]), c)]} for c in self.cats}
+                        for t in b["vs"]},
             "standings": {t: {"rank": [sb[t]["rank"], sa[t]["rank"]], "win": [pct1(sb[t]["win"]), pct1(sa[t]["win"])],
                               "rival": t in rival} for t in sb},
             "roster_after": {"you": roster(mk, get, md, ma, mil), "them": roster(tk, give, td, ta, til)},
@@ -8051,6 +8056,7 @@ def main():
     # no indent, and a trade's player cards last: the AI GM chat (claude -p) shows only a 2 KB preview of output over
     # ~30 KB, and an indented trade ran 33 KB, its playoff and title odds past the cut (Nov 7 note)
     if a.cmd == "trade":
+        out.pop("vs_cats", None)  # the app's Head-to-head only: 5 KB, and a trade is at the limit already
         out = dict(sorted(out.items(), key=lambda kv: kv[0] in ("give", "get", "cats_detail", "roster_after")))
     if lg.what and isinstance(out, dict):  # every number above is on these what-ifs (Q27): say so first
         out = {"what_if": [f"{w['name']}: {w['text']}" for w in lg.whats()], **out}
