@@ -593,6 +593,26 @@ Don't retune `AVAIL_*`, `SHARE`, or `GAMEDAY` from this week of 2026-27.
 
 ---
 
+## Dec 31: does a healed long absence still count too much? (measured, a fix proposed, not shipped)
+
+AI GM note, Dec 31 (Martin on Ingram, 0.67: missed the Clippers' first 15, then played 16 of 18): "past absences shouldn't lower his future availability". `python docs/bt-dec31/absence.py` (2022-23 to 2025-26, players who played their team's last game, rookies out: 11,623 player-Mondays, CIs by player-season).
+
+| Group | n (player-seasons) | Guess | Played | Gap (95%) | By season |
+|---|---|---|---|---|---|
+| Everyone | 11,623 (896) | 0.773 | 0.781 | -0.007 (-0.020, +0.005) | -0.033 -0.018 +0.011 +0.010 |
+| Longest absence 5-9, 3 or fewer others missed | 862 (133) | 0.747 | 0.754 | -0.007 (-0.046, +0.035) | -0.001 -0.056 +0.064 -0.024 |
+| Longest 10+, 3 or fewer others, back 10+ games (Ingram) | 448 (86) | 0.688 | 0.772 | **-0.084 (-0.131, -0.035)** | -0.139 -0.096 -0.061 -0.027 |
+| 5+ missed, no run of 5 (the chronic pattern) | 1,235 (228) | 0.773 | 0.730 | +0.044 (+0.017, +0.071) | +0.024 +0.033 +0.050 +0.078 |
+
+**So he's right:** the guess counts one healed absence like a chronic pattern, and has them the wrong way round (chronic absentees play less than it says).
+
+**Fixes tried**, squared error x1000, by season (shipped 34.15 / 42.45 / 40.83 / 41.13, pooled 39.68):
+- Every 10+ game absence at half: 33.18 / 42.03 / 40.62 / 41.30. Loses 2025-26.
+- **Only once he's been back 10+ games ("healed"), at half: 33.54 / 42.10 / 40.69 / 41.11, pooled 39.40. Better in all four, barely in the last two.** Picking the weight on the other three seasons: 2022-23 and 2023-24 better, 2024-25 level, 2025-26 worse (41.37; it picks 0).
+- Ingram would read 0.72 (from 0.67). On the Lillard + George + Ingram for Durant + Edwards trade: +0.7 win % either way.
+
+Not shipped: it moves season numbers for everyone with a healed absence, so it waits for Martin's go. Building it means `_availability()` and its copies in `backtest.py`, then the calibration run. Not tried: a penalty for the chronic group.
+
 ## Nov 16: is availability too low for a player just back from one injury? (checked, not changed)
 
 Martin, on Jalen Suggs (64% after missing 8 of Orlando's 12 with one injury, listed among the streams' three cheapest drops): "he js came back from injury why does it think hes worse". Replayed 2022-23 to 2025-26 like `backtest.py availability` (the 200 best each Monday who played their team's last game, rookies out: 10,284 player-Mondays), with each player's absences so far that season.
