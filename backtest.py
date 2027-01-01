@@ -132,7 +132,7 @@ def projections(g, base, pre, keys, w):
     line[model.RAW] = line[model.RAW].fillna(0)
     team = past.sort_values("GAME_DATE").groupby("key").TEAM_ABBREVIATION.last()
     games = (team.map(past.groupby("TEAM_ABBREVIATION").GAME_DATE.nunique()).reindex(keys).astype(float)
-             .fillna(cur.GP.max() if len(cur) else 0))
+             .fillna(cur.GP.max() if len(cur) else 0)) - model.healed(past).reindex(keys).fillna(0)
     avail = model.availability(base.GP.reindex(keys), cur.GP.reindex(keys).fillna(0), games)
     return line, avail.to_numpy()
 
@@ -1032,8 +1032,8 @@ def ratesplit(ks=(None, 10, 20, 40, 80)):
 
 def mondays_played(season):
     """Each Monday from week 1 to 4 weeks from the end, the 200 best players on that Monday's line: games in his better
-    past season (best, of 82) and each of the last three, games so far (played, of `games`: his team's, as League
-    does), how many of his team's games in a row he's sat (out: 0 if he played the last one) and the share of
+    past season (best, of 82) and each of the last three, games so far (played, of `games`: his team's less a healed
+    absence, as League does), how many of his team's games in a row he's sat (out: 0 if he played the last one) and the share of
     his team's games left (y) and this week's (wk) he played; the share of its games in the season's last three weeks
     (late, of late_n), in each of its last 4 (late1 = the last, of late1_n) and his team's record rank that Monday
     (rec, 1 = best win %) for late() (A9d #9)."""
@@ -1054,7 +1054,7 @@ def mondays_played(season):
         rows.append(pd.DataFrame({"season": season, "week": w, "best": base.GP.reindex(on), "last": last.GP.reindex(on),
                                   "older": older.GP.reindex(on), "third": third.reindex(on),
                                   "played": cur.GP.reindex(on).fillna(0),
-                                  "games": team[on].map(past.groupby(T).GAME_DATE.nunique()),
+                                  "games": team[on].map(past.groupby(T).GAME_DATE.nunique()) - model.healed(past).reindex(on).fillna(0),
                                   "out": [(days[team[k]] > seen.get(k, pd.Timestamp.min)).sum() for k in on],
                                   "left": team[on].map(fut.groupby(T).GAME_ID.nunique()), "y": share(fut),
                                   "wk": share(nxt).fillna(0), "wk_n": team[on].map(nxt.groupby(T).GAME_ID.nunique()),
@@ -1173,7 +1173,7 @@ def news(seasons=("2022-23", "2023-24", "2024-25", "2025-26")):
             team = past.sort_values("GAME_DATE").groupby("key")[T].last().combine_first(first)
             pool = model.zscores(model.ros(base, cur).dropna(subset=["MIN"]), TEAMS * ROSTER).sum(axis=1).nlargest(TEAMS * ROSTER)
             on = [k for k in pool.index if team.get(k) in days.index]
-            av = model.availability(base.GP.reindex(on), cur.GP.reindex(on).fillna(0), team[on].map(games).fillna(0))
+            av = model.availability(base.GP.reindex(on), cur.GP.reindex(on).fillna(0), team[on].map(games).fillna(0) - model.healed(past).reindex(on).fillna(0))
             for k in on:
                 before = [d for d in days[team[k]] if d < mon]
                 wk = [(k, d) in played for d in days[team[k]] if mon <= d < mon + pd.Timedelta(days=7)]
@@ -1224,7 +1224,8 @@ def ahead(seasons=("2022-23", "2023-24", "2024-25", "2025-26")):
             for t in (mon + pd.Timedelta(days=i) for i in range(7)):
                 past = g[g.GAME_DATE < t]
                 n = past.groupby("key").GAME_ID.count().reindex(on).fillna(0)
-                av = model.availability(base.GP.reindex(on), n, team[on].map(past.groupby(T).GAME_DATE.nunique()).fillna(0))
+                av = model.availability(base.GP.reindex(on), n,
+                                        team[on].map(past.groupby(T).GAME_DATE.nunique()).fillna(0) - model.healed(past).reindex(on).fillna(0))
                 for k in on:
                     before = [d for d in days[team[k]] if d < t]
                     if not before or (k, before[-1]) not in played:
@@ -2816,7 +2817,8 @@ def pickup_day(g, pre, base, ex, prev3, D, rng):
     fast = fast0.reindex(line.index)
     tgp = past.drop_duplicates([T, "GAME_ID"]).groupby(T).size()
     avail = model.availability(base.GP.reindex(line.index), cur.GP.reindex(line.index).fillna(0),
-                               team.reindex(line.index).map(tgp).astype(float).fillna(float(tgp.max())))
+                               team.reindex(line.index).map(tgp).astype(float).fillna(float(tgp.max()))
+                               - model.healed(past).reindex(line.index).fillna(0))
     for k, r in out.items():  # a known return: the share of his team's games left from it (League._availability)
         if k in avail.index and len(d := dates.get(team.get(k), ())):
             avail[k] *= float((pd.DatetimeIndex(d) >= r).mean())

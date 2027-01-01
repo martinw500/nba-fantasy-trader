@@ -255,6 +255,11 @@ LISTED = listed(["probable", "questionable", "doubtful", "game-time decision"])
 # share of games left that players who were playing then suited up for). Past games barely predict it (correlation
 # 0.04-0.18, this season's 0.26), and the worse past season adds nothing, so one lost season isn't fragility.
 AVAIL_PAST, AVAIL_K, AVAIL_T = 0.2, 50, 0.7
+# One long absence that's healed doesn't count (Dec 31, Martin on Ingram: "past doesn't matter, only going forward"):
+# HEAL_MISS+ of his team's games in a row, and HEAL_BACK+ played since. Such players were guessed at 0.69 and played
+# 0.77, low in all four seasons (docs/bt-dec31/absence.py); leaving it out makes trades' numbers truer in all four
+# (trade_value.py, squared error -0.8%). Every other missed game still counts: ignoring them all is 3.8% worse.
+HEAL_MISS, HEAL_BACK = 10, 10
 # Late-season rest (A9d #9, Nov 26): in the NBA's last three weeks teams rest players and shut them down, so a player
 # plays fewer of those games than availability() says, which is fit on all the games left. 2021-22 to 2025-26, the 200
 # best each Monday 1-19 who played their team's last game (python backtest.py late): 0.870-0.923 of the guess in the
@@ -1112,10 +1117,27 @@ def fresh_plays(rate, j, b2b=False, late=None):
     return (1 - h * k) * (1 - h * (1 - ONE_GAME)) ** (j - 1)
 
 
+def healed(logs):
+    """{player: games in his longest absence this season} for those it's behind: HEAL_MISS+ of his team's games in a row,
+    then HEAL_BACK+ played. availability() leaves them out of `games`. logs: box scores so far. A game missed belongs to
+    the team he next played for, so a traded player's new team's earlier games aren't an absence."""
+    T, out = "TEAM_ABBREVIATION", {}
+    days = logs.groupby(T).GAME_DATE.unique().map(np.sort)
+    for k, x in logs.sort_values("GAME_DATE").groupby("key"):
+        d, t = x.GAME_DATE.to_numpy(), x[T].to_numpy()
+        if len(d) < HEAL_BACK:
+            continue
+        miss = [np.searchsorted(days[t[i]], d[i]) - (np.searchsorted(days[t[i]], d[i - 1], "right") if i else 0) for i in range(len(d))]
+        i = int(np.argmax(miss))
+        if miss[i] >= HEAL_MISS and len(d) - i >= HEAL_BACK:
+            out[k] = miss[i]
+    return pd.Series(out, dtype=float)
+
+
 def availability(best, played, games):
     """Share of the games left a player suits up for, before injury news: games in his better past season (`best`, of
-    82; NaN for a rookie), this season's `played` of the `games` his team has played so far (AVAIL_PAST and friends).
-    A rookie: this season pulled toward 85%."""
+    82; NaN for a rookie), this season's `played` of the `games` his team has played so far, less a healed() absence
+    (AVAIL_PAST and friends). A rookie: this season pulled toward 85%."""
     a = (AVAIL_PAST * best + played + AVAIL_K * AVAIL_T) / (AVAIL_PAST * 82 + games + AVAIL_K)
     return a.where(best.notna(), (played + AVAIL_K * 0.85) / (games + AVAIL_K))
 
@@ -2474,6 +2496,7 @@ class League:
                             and (self.what.get(k, {}).get("health") == "healthy"
                                  or self.listed.get(k, "") >= out.get(self.nba.get(k), "9999"))}
             played_last = played_last.union(list(self.cleared))
+            games = games.sub(healed(self.logs).reindex(games.index).fillna(0))
         a = availability(base.GP.reindex(self.p.index), cur.GP.reindex(self.p.index).fillna(0), games)
         status = pd.Series({k: STATUS_AVAIL.get(m.get("status", ""), 1.0) for k, m in self.meta.items()}, dtype=float)
         if played_last is None:  # before any games: whoever has no tag

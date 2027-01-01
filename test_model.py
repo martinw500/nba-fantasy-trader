@@ -302,6 +302,13 @@ def test_all():
     a = model.availability(pd.Series([kess.GP["kess"], 41, np.nan]), pd.Series([3, 3, 3]), 3)
     assert kess.GP["kess"] == 58 and a[0] > a[1] and a[2] == (3 + model.AVAIL_K * 0.85) / (3 + model.AVAIL_K)
     assert model.availability(pd.Series([82]), pd.Series([20]), 20)[0] > model.availability(pd.Series([82]), pd.Series([10]), 20)[0]
+    # one long absence that's behind him doesn't count (Dec 31, Ingram): out 15, then 12 played. Still counted: back 5
+    # games only, the same misses spread out; and a traded player's new team's earlier games aren't an absence
+    d = list(pd.date_range("2026-10-20", periods=27))
+    gl = lambda k, days, t="XXX": pd.DataFrame({"key": k, "TEAM_ABBREVIATION": t, "GAME_DATE": days})
+    h = model.healed(pd.concat([gl("iron", d), gl("iron y", d, "YYY"), gl("healed", d[15:]), gl("just back", d[:7] + d[22:]), gl("often", d[::2]),
+                                gl("traded", d[:12]), gl("traded", d[12:], "YYY"), gl("mid", d[:5] + d[16:])]))
+    assert h.to_dict() == {"healed": 15, "mid": 11}
     # a player no expert projects (M26) has the fringe line's part of his baseline at BENCH_MIN minutes, his rates kept
     # (Felix Okpara, 1 game at 1 minute, projected 22 minutes off the fringe line's 26); a projected one keeps his; and
     # a rookie with no line starts at BENCH_MIN minutes on the fringe line's rates

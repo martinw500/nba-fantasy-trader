@@ -5,6 +5,7 @@ import sys; sys.path.insert(0, ".")
 from concurrent.futures import ProcessPoolExecutor
 import numpy as np, pandas as pd
 import backtest, model
+model.HEAL_MISS = 10 ** 9  # the rule before Dec 31: the variants below add it back themselves
 
 SEASONS = ("2022-23", "2023-24", "2024-25", "2025-26")
 T = "TEAM_ABBREVIATION"

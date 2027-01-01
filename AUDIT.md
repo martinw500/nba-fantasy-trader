@@ -593,7 +593,37 @@ Don't retune `AVAIL_*`, `SHARE`, or `GAMEDAY` from this week of 2026-27.
 
 ---
 
-## Dec 31: does a healed long absence still count too much? (measured, a fix proposed, not shipped)
+## Dec 31: do the trade numbers come true? (simulated; healed absences no longer count, shipped)
+
+Martin: "double check as much as possible for trade value like run simulations", and on missed games "past doesn't matter only now going forward". `python docs/bt-dec31/trade_value.py` (~25 s): 34,560 random 1-1 to 3-2 trades in 96 drafted 12-team leagues, 2022-23 to 2025-26, scored the app's way on what was known that Monday, then on what every player really did the rest of the season (injuries included).
+
+- **The size is right, a little big:** really = 0.86 x said (0.82 / 0.95 / 0.79 / 0.89 by season). Right direction 74%; 81% when it says 1+ point.
+
+| It said (win %) | n | Really | Came out a gain |
+|---|---|---|---|
+| 0 to +0.5 | 2,560 | +0.19 | 53% |
+| +0.5 to +1 | 2,333 | +0.66 | 62% |
+| +1 to +2 | 4,284 | +1.25 | 69% |
+| +2 to +4 | 5,980 | +2.50 | 82% |
+| +4 and up | 3,659 | +4.78 | 94% |
+
+One trade's result spreads +-2.6 points around that, mostly injuries.
+
+| Squared error vs the old rule | All | 95% |
+|---|---|---|
+| Healed 10+ game absence at half | -0.52% | -0.83 to -0.20 |
+| **Healed absence not counted (shipped)** | **-0.77%** | -1.40 to -0.09 |
+| Every missed game ignored | +3.75% | +2.03 to +5.66 |
+| Plain season averages | +19.43% | +15.25 to +24.30 |
+
+- **Shipped:** `healed()` (10+ of his team's games missed in a row, 10+ played since) comes out of `availability()`'s games. Better on trades in all four seasons. `backtest.py availability` 0.0394 -> 0.0391 (two seasons better, two worse by 0.0001 and 0.0003), its bias -0.007 -> -0.002; `backtest.py` 2025-26 flat weeks log loss 0.5614 -> 0.5598, schedule weeks 0.5058 both. Not counting beats half on trades, half is steadier on availability; Martin's call.
+- **A first run of the simulation said the fix made trades worse (+4%). That was the script:** players who hadn't played all season (Irving, Haliburton) were drafted as healthy. They're out of the pool now.
+- **The market against real answers** (`backtest.py offers`): 31 of 43 right, but it says no too often: 25 of 25 noes, 4 of 8 yeses, 2 of 10 league trades. Treat "Long shot" as weak evidence.
+- **Side effects, small:** This week's chance to play moves up 0.2 to 0.5 points for everyone pooled (`ahead`: a first game 0.938 said, 0.936 real, was 0.936), and `news` would refit `HAZARD` at 0.342 against the 0.33 in use. Left alone.
+- **Martin's pending deal** (Lillard + George + Ingram for Durant + Edwards) goes +0.7 -> +0.5 win %, and hangs on Edwards's date: back Jan 18 (ESPN) +0.5, Feb 1 0.0, Feb 15 -0.3, Mar 15 -0.8, never -1.0.
+- **The veto isn't modelled.** The league votes (2 days). 4 of the 10 trades managers agreed to were vetoed, both of Martin's among them: Lillard for Edwards (Nov 22), Booker for Edwards + Banchero (Nov 26). Ten trades are too few to fit a rule.
+
+## Dec 31: does a healed long absence still count too much? (measured; shipped the same day, above)
 
 AI GM note, Dec 31 (Martin on Ingram, 0.67: missed the Clippers' first 15, then played 16 of 18): "past absences shouldn't lower his future availability". `python docs/bt-dec31/absence.py` (2022-23 to 2025-26, players who played their team's last game, rookies out: 11,623 player-Mondays, CIs by player-season).
 
@@ -611,7 +641,7 @@ AI GM note, Dec 31 (Martin on Ingram, 0.67: missed the Clippers' first 15, then 
 - **Only once he's been back 10+ games ("healed"), at half: 33.54 / 42.10 / 40.69 / 41.11, pooled 39.40. Better in all four, barely in the last two.** Picking the weight on the other three seasons: 2022-23 and 2023-24 better, 2024-25 level, 2025-26 worse (41.37; it picks 0).
 - Ingram would read 0.72 (from 0.67). On the Lillard + George + Ingram for Durant + Edwards trade: +0.7 win % either way.
 
-Not shipped: it moves season numbers for everyone with a healed absence, so it waits for Martin's go. Building it means `_availability()` and its copies in `backtest.py`, then the calibration run. Not tried: a penalty for the chronic group.
+Shipped later that day, not counted at all rather than at half (above). Not tried: a penalty for the chronic group.
 
 ## Nov 16: is availability too low for a player just back from one injury? (checked, not changed)
 
