@@ -260,6 +260,11 @@ AVAIL_PAST, AVAIL_K, AVAIL_T = 0.2, 50, 0.7
 # 0.77, low in all four seasons (docs/bt-dec31/absence.py); leaving it out makes trades' numbers truer in all four
 # (trade_value.py, squared error -0.8%). Every other missed game still counts: ignoring them all is 3.8% worse.
 HEAL_MISS, HEAL_BACK = 10, 10
+# Healthy but benched (Jan 2, fullseason.py: called 75%, played 54%): off ESPN's list, no tag, yet he sat his team's last
+# game(s). {games sat in a row, up to: how often he plays the next}, a cap on This week's chance. Fitted on 2021-22 to
+# 2025-26 (docs/bt-jan2/benched.py, 21,600 such games off the NBA's reports; the same slope at every minutes level);
+# this season's pulls, not in the fit: log loss 0.807 to 0.589 over 1,538 games, benched_now.py. 10+ is kept at twice what it measured
+BENCHED = {1: 0.53, 2: 0.44, 4: 0.37, 9: 0.20, 999: 0.10}
 # Late-season rest (A9d #9, Nov 26): in the NBA's last three weeks teams rest players and shut them down, so a player
 # plays fewer of those games than availability() says, which is fit on all the games left. 2021-22 to 2025-26, the 200
 # best each Monday 1-19 who played their team's last game (python backtest.py late): 0.870-0.923 of the guess in the
@@ -2562,7 +2567,15 @@ class League:
             if (i.get("return") or "") >= self.today and rest and k in share.index:
                 status[k], share[k] = 1.0, sum(d >= i["return"] for d in rest) / len(rest)
         rate = a * status.reindex(a.index).fillna(1.0)
-        return rate, rate * share, share, rate.where(~fresh, fresh_plays(rate, 1)), set(fresh.index[fresh])
+        week = rate.where(~fresh, fresh_plays(rate, 1))
+        if played_last is not None:
+            mine = self.logs.sort_values("GAME_DATE").groupby("key")[["TEAM_ABBREVIATION", "GAME_DATE"]].last()
+            for k in mine.index.intersection(fresh.index[~fresh]):
+                t, d = mine.loc[k]
+                if t == self.nba.get(k) and k not in self.inj and not self.meta.get(k, {}).get("status"):  # not just traded
+                    sat = self.logs.GAME_DATE[(self.logs.TEAM_ABBREVIATION == t) & (self.logs.GAME_DATE > d)].nunique()
+                    week[k] = min(week[k], next(p for n, p in BENCHED.items() if sat <= n))
+        return rate, rate * share, share, week, set(fresh.index[fresh])
 
     def next_week(self):
         """This week's league: next week's (a copy dated its Monday, no score yet, adds reset: the `rolled` path) once

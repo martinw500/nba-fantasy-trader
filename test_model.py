@@ -1406,6 +1406,16 @@ def test_all():
                         inj={"Twin C": {"status": "O", "note": "Ankle.", "return": "2026-10-30"}},
                         sched={"AAA": week, "BBB": week[:1] + week[3:], "XXX": week})
     assert {f for (k, _), f in gone._ramp.items() if k == "twin c"} <= set(model.RAMP[-1][1]) and any(k == "twin c" for k, _ in gone._ramp)
+    # healthy but benched (Jan 2): off the injury list, no tag, sat his team's last 1, 2, 3 games: capped at BENCHED this
+    # week, the season's rate as it was; on ESPN's list, or just traded there, he isn't benched
+    tri = pd.concat([pd.concat([solo.iloc[:1]] * 4).assign(GAME_DATE=pd.to_datetime(["2026-10-21", "2026-10-22", "2026-10-23", "2026-10-24"])),
+                     solo.iloc[:1].assign(PLAYER_NAME="Twin C", key="twin c", GAME_DATE=pd.Timestamp("2026-10-21"))])
+    sat_for = lambda n, lg=tri, **m: model.League(snap, pd.concat([base, twins]), pd.concat([cur, twins]), today=model.date(2026, 10, 26),
+                                                  logs=lg[lg.GAME_DATE <= pd.Timestamp(f"2026-10-{21 + n}")], **m)
+    for n, p in ((1, model.BENCHED[1]), (2, model.BENCHED[2]), (3, model.BENCHED[4])):
+        b = sat_for(n); assert b.rate_week["twin c"] == min(p, b.rate["twin c"]) < b.rate["twin c"] and "twin c" not in b.fresh
+    assert sat_for(3).rate["twin c"] == sat_for(3, tri.assign(TEAM_ABBREVIATION=["AAA"] * 4 + ["ZZZ"])).rate_week["twin c"]  # just traded
+    hurt = sat_for(3, inj={"Twin C": {"status": "DTD", "note": "Ankle."}}); assert hurt.rate_week["twin c"] == hurt.rate["twin c"]
     # opening week: a team yet to play while others have isn't sitting its players (Jan 2), the injured ones apart
     opening = lambda **m: model.League(snap, pd.concat([base, twins]), pd.concat([cur, twins]), today=model.date(2026, 10, 26), logs=solo,
                                        sched={"AAA": week, "BBB": week[:1] + week[3:], "XXX": week}, **m)
@@ -3995,7 +4005,7 @@ def test_names():
 def test_cleared():
     """Dec 30 (Martin: "it has jaylen brown at 71% but he literally got taken off the injury report"): out last game and off
     ESPN's feed since, he plays like one who played it, and near-certain once tonight's reports are in; one who sat with no
-    listing (a coach's DNP) keeps the season's share; second nights are likelier missed soon after an absence."""
+    listing (a coach's DNP) counts at BENCHED (Jan 2; the season's share before); second nights are likelier missed soon after an absence."""
     lg, base, cur = league()
     et = lambda h: model.datetime(2026, 11, 10, h, tzinfo=model.ZoneInfo("America/New_York")).timestamp()
     days = [f"2026-11-{n:02d}" for n in (1, 3, 5, 7, 9)]
@@ -4009,7 +4019,7 @@ def test_cleared():
                             listed={"Player 150": "2026-11-09", "Player 158": "2026-11-05"}, **kw)
     sure = lambda x, k: 1 - model.REPORTED * (1 - x.rate[k])
     am, pm = at(12), at(18)
-    assert am.cleared == {"player 150"} and "player 154" not in am.fresh and am._plays("player 154", am.today) == am.rate["player 154"]
+    assert am.cleared == {"player 150"} and "player 154" not in am.fresh and am._plays("player 154", am.today) == min(am.rate["player 154"], model.BENCHED[1])
     p = am._plays("player 150", am.today)  # Nov 10 follows Nov 9: a second night, before the reports
     assert np.isclose(p, model.fresh_plays(am.rate["player 150"], 1, True, True)) and p > am.rate["player 150"] * 0.9
     assert np.isclose(pm._plays("player 150", pm.today), sure(pm, "player 150")) and pm._plays("player 150", pm.today) > 0.95

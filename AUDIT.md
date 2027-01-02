@@ -779,7 +779,7 @@ Not changed: a player back from a long absence who plays, sits one and returns r
 
 **Fuzzed** (`docs/bt-jan2/fuzz/`). ~270 changed rosters on 41 real pulls: eight bugs, all fixed (docs/MODEL.md, `80cd0fa`). Trades: 840 rosters after a deal within the limits, no player twice, 350 finder deals equal to the trade page. Live nights at four moments each (120): every page loads, no impossible number, no planned move on a player whose game had tipped. 0 problems in both.
 
-**Refits.** Return dates on 1,490 of ESPN's past predictions (`b663868`); questionable 48% to 55% and doubtful 10% to 5% on 10,689 listings, better in all five seasons (`9d35f6d`); opening week, 213 games called 74% where 98% played (`957f252`).
+**Refits.** Return dates on 1,490 of ESPN's past predictions (`b663868`); questionable 48% to 55% and doubtful 10% to 5% on 10,689 listings, better in all five seasons (`9d35f6d`); opening week, 213 games called 74% where 98% played (`957f252`). Healthy but benched players, called about 75% however long they'd sat and really 53% down to 5%: capped, and this season's log loss on them goes 0.807 to 0.589 (1,538 games, not in the fit).
 
 **Looked at, left alone:** a player Yahoo tags O that ESPN doesn't list still counts at about 95%. It happened 7 times in the 41 pulls, whole league, and 3 of the 7 played: too few for a rule, so check the tag yourself when you see one. A claim on top of four used adds reads "5 of 4", and offers no more adds, as it should.
 
