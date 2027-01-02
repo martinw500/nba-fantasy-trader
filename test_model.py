@@ -1793,6 +1793,12 @@ def test_all():
     assert np.allclose(c1.week_vec(*c1._week_side("Me")), c0.week_vec(k0, s0, u0))  # on self the claim isn't in yet
     c_tw = c1.this_week()
     assert all(x["name"] != "Player 150" for x in c_tw["streams"]) and c_tw["adds"]["left"] == c0.this_week()["adds"]["left"] - 1
+    # Jan 2 (the fuzz): a claim clearing after this week still needs its drop, so no stream takes him; and the one
+    # claimed, out, isn't yours to park before it clears
+    c_z = mk({**c_sn, "claims": [{"add": "Player 120", "drop": "Player 150", "clears": "2026-11-02"}]}, {})
+    assert c_z._going() == {"player 150"} and "Player 150" not in {*c_z.this_week()["drops"], *(m["drop"] for m in (c_z.this_week()["plan"] or {"moves": ()})["moves"])}
+    c_y = mk({**c_o, "claims": [{"add": "Player 120", "drop": "Player 150", "clears": "2026-10-30"}]}, {})._claimed
+    assert "player 120" in c_y.rosters["Me"] and "player 120" not in c_y._parkable()
     # Q38: the claim holding your last add gives no streams; ignoring it (withdrawn today) frees the add from now, Player
     # 120 back on waivers and Player 150 kept; with no claim there's nothing to ignore
     c_cap = mk({**c_ap, "settings": {**c_ap["settings"], "max_adds": c1.adds()["used"]}}, {})
@@ -1942,6 +1948,13 @@ def test_all():
     o_w = o_s._week_mine()
     assert o_s.find(o_out) not in o_w["keys"] and len(set(o_w["keys"]) - set(o_w["until"])) == o_s.roster_n
     assert o_s.this_week()["parks"] == [o_out]
+    # Jan 2 (the fuzz): one stuck and one out is no drop at all, the out one takes the slot (drops() still said "Drop
+    # Barlow"); and an open spot with someone stuck is his, not a free add's
+    o_1 = [x for x in o_me if x["name"] != o_two]
+    o_n = mk({**bsn, "teams": {**bsn["teams"], "Me": o_1}}, {o_out: {"status": "O", "note": "", "return": "2026-11-02"}})
+    assert o_n._stuck() == ["twin c"] and o_n.drops()["need"] == 0 and o_n._drop_pick() is None
+    o_v = mk({**bsn, "teams": {**bsn["teams"], "Me": [x for x in o_1 if x["name"] != o_out]}}, {})
+    assert len(o_v._playing(o_v.rosters["Me"])) == o_v.roster_n - 1 and None not in o_v._drops(o_v.rosters["Me"], team="Me")
     # Jan 2: one of the two stuck best activated today, the other in two days: it said to wait for the later day
     o_days = lambda *ds: {**o_w, "swaps": dict(zip(o_s._stuck(), ds))}
     for o_ds, o_on_ in ((("2026-10-26", "2026-10-28"), None), (("2026-10-29", "2026-10-28"), "2026-10-28")):
@@ -3963,6 +3976,16 @@ def test_swap_day():
     assert [b[4]["day"] for b in x._bases()[1:]] == [f"2026-10-{n}" for n in (26, 27, 29, 30, 31)] + ["2026-11-01"]  # the deep search tries the rest
 
 
+def test_names():
+    """A feed's name never lands on a near namesake (Jan 2: Jović hurt, Jokić out); typing stays forgiving."""
+    ks = ["nikola jokic", "shai gilgeousalexander", "nicolas claxton", "tyshon alexander"]
+    got = lambda n, **k: model.match(n, ks, **k)
+    assert got("Nikola Jović", data=True) is None and got("Trey Alexander", data=True) is None
+    assert got("Nikola Jokić", data=True) == ks[0] and got("S. Gilgeous-Alexander", data=True) == ks[1]
+    assert got("Nikola Jokich", data=True) == ks[0]
+    assert got("Nikola Jokc") == ks[0] and got("Jokic") == ks[0]
+
+
 def test_cleared():
     """Dec 30 (Martin: "it has jaylen brown at 71% but he literally got taken off the injury report"): out last game and off
     ESPN's feed since, he plays like one who played it, and near-certain once tonight's reports are in; one who sat with no
@@ -4059,6 +4082,7 @@ def test_next_week():
 if __name__ == "__main__":
     test_next_week()
     test_cleared()
+    test_names()
     test_swap_day()
     test_stuck()
     test_cut_rule()

@@ -8,9 +8,10 @@ What a morning knows: box scores before that day, ESPN's preseason projections, 
 day, so a player who's out gets one drawn around his real return with ESPN's measured error (RET: `dates`). Left out:
 trades, waiver claims (a dropped player is off limits for two days), FantasyPros, live scores, news after 5 PM.
 
-  python fullseason.py run 2023-24 4 [model|human]   one season from draft seat 4 -> data/fullseason/
+  python fullseason.py run 2023-24 4 [model|human|sharp]   one season from draft seat 4 -> data/fullseason/ (human: the seat
+      on the rivals' rules, every add spent; sharp: the model against 11 who price players as it does and never miss a day)
   python fullseason.py all [seasons]                 every seat of every season not run yet, 9 at a time
-  python fullseason.py report                        finishes, titles, odds against results, rules broken
+  python fullseason.py report [sharp]                finishes, titles, odds against results, rules broken
   python fullseason.py leak 2023-24                  scrambles every box score from a day on: no move before it may change
   python fullseason.py parse DIR                     the injury reports' text in DIR -> data/nbainj_<season>.json
   python fullseason.py dates                         the drawn return dates against real ones, to match `backtest.py returns`
@@ -187,7 +188,7 @@ class World:
         spell[k] = (est, d, d)
         return est
 
-    def morning(self, d):
+    def morning(self, d, sharp=False):
         """(this season's stats, box scores, Yahoo's current rank, managers' value of each player, last 14 days')."""
         past = self.g[self.g.d < d]
         cur = past.groupby("key").agg(PLAYER_NAME=("PLAYER_NAME", "last"), TEAM_ABBREVIATION=("TEAM_ABBREVIATION", "last"),
@@ -199,6 +200,11 @@ class World:
             n = cur.GP[k]
             val[k] = (n * max(v, -12) + 12 * self.pre[k]) / (n + 12)
         rank = {k: i + 1 for i, k in enumerate(now.sort_values(ascending=False).index)}
+        if sharp:  # every rival prices players as the model does (its season line), and chases no hot hand
+            if not hasattr(self, "prior"):
+                self.prior = model.prior(self.base, model.experts({}, self.proj, self.base, self.base.index.union(self.g.key.unique())))
+            v = z(model.ros(self.prior, model.recent(past, d) if len(past) else cur).dropna(subset=["MIN"]))
+            return cur, past.drop(columns="d"), rank, {k: max(x, -12) for k, x in v.items()}, {}
         return cur, past.drop(columns="d"), rank, val, {k: max(v, -12) for k, v in late.items()}
 
 
@@ -222,7 +228,7 @@ class Season:
         self.ros, self.il = dict(zip(self.T, draft(w, seed))), {t: [] for t in self.T}
         self.picks = {w.name[k]: p * N + i + 1 for i, t in enumerate(self.T) for p, k in enumerate(self.ros[t])}
         r = rng_of("rates", w.season, seed)
-        self.rate = dict(zip(self.T, r.permutation(RATES)))
+        self.rate = dict(zip(self.T, [7.0] * N if policy == "sharp" else r.permutation(RATES)))
         self.me = self.T[seat]
         if policy == "human":  # the same seat run by a manager who never misses a day and spends every add
             self.rate[self.me] = 7.0
@@ -249,7 +255,7 @@ class Season:
 
     # --- human managers -----------------------------------------------------------------------------------------------
     def human(self, t, d, tag, val, late):
-        full = t == self.me
+        full = t == self.me or self.policy == "sharp"
         if not full and self.rng.random() < 0.15:  # didn't open the app today
             return
         score = lambda k: val.get(k, -12)
@@ -280,7 +286,7 @@ class Season:
     def lineup(self, t, d, tag, val):
         on = sorted((k for k in self.act(t) if tag.get(k) != "O" and (tm := self.w.team(k, d)) and d in self.w._set(tm)), key=lambda k: -val.get(k, -12))
         st = [on[j] for j in model.lineup(bt.SLOTS, [set(self.w.pos[k]) for k in on]).values()]
-        return [k for k in st if t == self.me or self.rng.random() >= FORGET]
+        return [k for k in st if t == self.me or self.policy == "sharp" or self.rng.random() >= FORGET]
 
     # --- the model's seat ---------------------------------------------------------------------------------------------
     def league(self, d, wk, opp):
@@ -326,6 +332,8 @@ class Season:
                     return self.bad(d, f"drops() picked {y}, not on the roster") or False
                 self.drop(me, y, d)
                 self.log["moves"].append([d, None, self.w.name[y], "activate"])
+                if len(self.act(me)) + sum(tag.get(k) != "O" for k in self.il[me]) - sum(tag.get(k) == "O" for k in self.act(me)) > SIZE:
+                    return True  # another has to go: ask again
             stuck = [k for k in self.il[me] if tag.get(k) != "O"]
             self.il[me] = [k for k in self.il[me] if k not in stuck]
             for k in [k for k in self.act(me) if tag.get(k) == "O"][:max(0, len(self.act(me)) - SIZE)]:
@@ -403,9 +411,9 @@ class Season:
             while d <= wk[1]:
                 if self.until and d >= self.until:
                     return self.log
-                self.m = cur, past, rank, val, late = w.morning(d)
+                self.m = cur, past, rank, val, late = w.morning(d, self.policy == "sharp")
                 known = set(cur.index) | {k for k, a in w.adp.items() if a <= 250}
-                self.pool = sorted(known, key=lambda k: -max(val[k], late.get(k, -12)))[:420]
+                self.pool = sorted(known, key=lambda k: -max(val.get(k, -12), late.get(k, -12)))[:420]
                 self.fa = self.pool[:300]
                 tag = w.tag[d]
                 L = {}
@@ -495,7 +503,7 @@ def _run(a):
 def all_():
     """Every seat, model and human, of each season with its injury reports, skipping the ones already played."""
     from concurrent.futures import ProcessPoolExecutor, as_completed
-    todo = [(s, seat, p) for p in ("human", "model") for seat in range(N) for s in (ARGV[2:] or SEASONS)
+    todo = [(s, seat, p) for ps in (("human",), ("model", "sharp")) for seat in range(N) for p in ps for s in (ARGV[2:] or SEASONS)
             if not (OUT / f"{s}_{seat}_{p}.json").exists()]
     with ProcessPoolExecutor(8, max_tasks_per_child=1) as ex:  # a process per run: World sets model.CUR
         for f in as_completed([ex.submit(_run, a) for a in todo]):
@@ -520,7 +528,7 @@ def report():
     print(d.groupby(["season", "policy"]).agg(seats=("seat", "count"), finish=("finish", "mean"), first=("finish", lambda v: (v == 1).sum()), top4=("finish", lambda v: (v <= 4).sum()),
                                               playoffs=("finish", lambda v: (v <= SEATS).sum()), titles=("champ", "sum"), cats=("won", "mean"), matchups=("matchups", "mean"),
                                               broken=("bad", "sum"), crashes=("err", "sum")).round(3).to_string())
-    m = [x for x in L if x["policy"] == "model"]
+    m = [x for x in L if x["policy"] == (ARGV[2] if len(ARGV) > 2 else "model")]
     c = pd.DataFrame([(x["season"], w["week"], o / 100, r) for x in m for w in x["weeks"] if w["call"] for o, r in zip(w["call"]["odds"].values(), w["res"])], columns=["season", "week", "odds", "won"])
     g = pd.DataFrame([(x["season"], w["week"], w["call"]["win"] / 100, 1.0 if w["won"] > 4.5 else 0.5 if w["won"] == 4.5 else 0.0) for x in m for w in x["weeks"] if w["call"]], columns=["season", "week", "odds", "won"])
     p = pd.DataFrame([(x["season"], *y) for x in m for y in x["plays"]], columns=["season", "day", "name", "odds", "won", "start", "tag", "b2b"])

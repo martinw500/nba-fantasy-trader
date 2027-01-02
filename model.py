@@ -519,11 +519,14 @@ class Back(str):
         return x
 
 
-def match(name, keys):
+def match(name, keys, data=False):
     """The stats key a name means (League.find): the same name once accents and Jr/III are dropped, a unique last name
     ("Jokic", "Gilgeous-Alexander"), or a close spelling. None when nothing fits, or when it could be more than one
     player: a shared last name ("Johnson") or two spellings about as close ("Jaylen Williams": Jalen or Jaylin), so a
-    trade never quietly gets the wrong one."""
+    trade never quietly gets the wrong one.
+    data: a name from a feed, not typed: a close spelling also needs first and last names that start alike (Nic / Nicolas,
+    S. / Shai, Jokich). Jan 2: Nikola Jović, hurt and with no stats yet, read as Jokić and had him out; of this
+    season's 639 names only "S. Gilgeous-Alexander" needs the closeness at all."""
     k = norm(name)
     if k in keys:
         return k
@@ -534,7 +537,10 @@ def match(name, keys):
     close = difflib.get_close_matches(k, keys, n=2, cutoff=0.8)
     score = [difflib.SequenceMatcher(None, k, x).ratio() for x in close]
     one = close[0] if len(close) == 1 or len(close) == 2 and score[0] - score[1] > 0.05 else None
-    return one if one and one[:1] == k[:1] else None
+    if not one or one[:1] != k[:1]:
+        return None
+    like = lambda a, b: a.startswith(b) or b.startswith(a)
+    return one if not data or like(k.split()[0], one.split()[0]) and like(k.split()[-1], one.split()[-1]) else None
 
 
 # Freshness (Q9): the caches load() reads, as (key, label, file in data/, refresh window in hours, what's lost without it)
@@ -862,7 +868,7 @@ def fp_line(tab, line):
     API's are left unused, so both sources give the same line). backtest.py fp measured exactly this."""
     d = pd.DataFrame.from_dict(tab, orient="index")
     d = d[d.GP > 0] if len(d) else d
-    keys = {n: match(n, line.index) for n in d.index}
+    keys = {n: match(n, line.index, data=True) for n in d.index}
     d = d[[k is not None for k in keys.values()]].rename(index=keys)
     d = d[~d.index.duplicated(keep=False)]
     out = pd.DataFrame({m: d[c] / d.GP for c, m in FP_COLS.items()}, index=d.index, dtype=float)
@@ -924,7 +930,7 @@ def news(keys, since=""):
     shows something newer; kept in data/news.json. Offline: what's saved."""
     ix = news_index()
     names = {norm(n): n for n in ix}
-    found = {k: ix[names[m]] for k in keys if (m := match(k, names)) and (ix[names[m]][1] or "") >= since}
+    found = {k: ix[names[m]] for k in keys if (m := match(k, names, data=True)) and (ix[names[m]][1] or "") >= since}
     read = lambda: json.loads(NEWS.read_text(encoding="utf-8")) if NEWS.exists() else {}
     with news_lock:
         saved = read()
@@ -1203,7 +1209,7 @@ def experts(yahoo, espn, base, keys=(), cur=None):
         d = {n: x for n, x in d.items() if any(x.get(c) for c in RAW)}  # that season's rookies that way, D'Angelo Russell now)
         df = pd.DataFrame([{"PLAYER_NAME": n, **x} for n, x in d.items()], columns=["PLAYER_NAME", "MIN"] + RAW)
         df[RAW] = df[RAW].fillna(0)
-        df["key"] = [match(n, keys) or norm(n) for n in df.PLAYER_NAME]
+        df["key"] = [match(n, keys, data=True) or norm(n) for n in df.PLAYER_NAME]
         return df.drop_duplicates("key").set_index("key").astype({c: float for c in ["MIN"] + RAW})
     y, e = frame(yahoo), frame(espn)
     y = y[~y.index.isin(e.index)]  # B22: ESPN's line first (above)
@@ -2566,7 +2572,7 @@ class League:
         return f
 
     def find(self, name, strict=True):
-        if (k := match(name, self.p.index)) or not strict:
+        if (k := match(name, self.p.index, data=not strict)) or not strict:
             return k
         raise KeyError(f"Player not found: {name}")
 
@@ -3183,7 +3189,9 @@ class League:
         cuts = [k for k in act if k in cut]
         opp = self._opponent() if self.sched and self.mode != "points" else None
         odds = self._their_week(opp, punt)[2] if opp else None
-        for i, q in enumerate(sorted((k for k in back if k not in cut), key=lambda k: back[k][0])):
+        # Jan 2: two back the same day, the better one takes the open spot (a set's order changed with every restart: Dec 31
+        # read 83.8 or 84.8%)
+        for i, q in enumerate(sorted((k for k in back if k not in cut), key=lambda k: (back[k][0], -ev[k], k))):
             if i < room or not cuts:  # an open spot is his: nobody's cut
                 keys.append(q)
             elif odds is None:  # M21: in on _back_day() for the plan's cut with the fewest games left, then the weakest
@@ -3195,7 +3203,7 @@ class League:
             elif on := self._back_day(q):  # not likelier back than not this week: he stays parked, nobody's cut
                 best = None
                 for d in (x for x in back[q] if x >= on):
-                    c = min(cuts, key=lambda k: (len(self.game_days(k, self.week_end, d)), ev[k]))
+                    c = min([c for c in cuts if start.get(c, "") < d] or cuts, key=lambda k: (len(self.game_days(k, self.week_end, d)), ev[k]))
                     p = odds(self.week_vec(keys + [q], {**start, q: d}, {**until, c: day(c, d)}))
                     if best is None or float(self._wscore(p)) > best[0] + 1e-9:
                         best = (float(self._wscore(p)), d, c, p)
@@ -3221,6 +3229,11 @@ class League:
         self._dropc[key] = out = {"keys": keys, "start": start, "until": until, "pairs": pairs, "held": held, "by": by,
                                   "blocks": blocks, "block": frozenset(x for b in blocks for x in span(b["from"], b["to"]))}
         return out
+
+    def _going(self, punt=()):
+        """Yours no stream can drop, as they're going anyway: one counted out for a player stuck in an IL slot (Dec 28), or
+        the drop of a claim clearing after this week (Jan 2: Yahoo refuses the claim once he's gone)."""
+        return set((self._drop_pick(punt) or ((), ()))[1]) | {d for d, c in self._claims.values() if d and c > self.week_end}
 
     def _over(self, stuck):
         """Whether activating these players stuck in IL slots takes a drop: no open spot left for them, nor one an out
@@ -4724,7 +4737,8 @@ class League:
         il = self._parked if il is None else set(il)
         act = [k for k in roster if k not in il]
         drops = [k for k in act if k not in keep and self.meta.get(k, {}).get("status", "") not in OUT]
-        return (drops + [None] * (len(act) < self.roster_n)
+        stuck = sum(k in il for k in self._stuck(team))  # healthy in an IL slot: an open spot is his (Jan 2)
+        return (drops + [None] * (len(act) + stuck < self.roster_n)
                 + [PARK] * (team is not None and len(roster) - len(act) < self.il_n))
 
     def _stash(self, k, il):
@@ -5446,8 +5460,7 @@ class League:
         # the drop plays until the day before (_timed). Each one is an add,
         # so with none left this week there are none; plan = the best way to spend the adds left (_plan)
         healthy = lambda ks: [k for k in ks if self.meta.get(k, {}).get("status", "") not in OUT]
-        # Dec 28: one already counted out for a player stuck in an IL slot isn't there to drop again
-        cut0 = set((self._drop_pick(punt) or ((), ()))[1])
+        cut0 = self._going(punt)
         cost = self._contrib(me, [k for k in healthy(play(me)) if k not in never and k not in cut0], punt)
         gone = self._dropped()  # B20: yours on waivers, never offered back
         fas, cap, nx = [k for k in healthy(self.fa) if k not in gone], self.adds(), self._next_week()
@@ -6080,7 +6093,8 @@ class League:
         mine, st0, ends = self._week_side(me, punt)
         block, p0 = self._week_mine(punt)["block"], odds(left[me])
         s0, healthy = float(self._wscore(p0)), lambda ks: [k for k in ks if self.meta.get(k, {}).get("status", "") not in OUT]
-        cost = self._contrib(me, [k for k in healthy(self._playing(self.rosters[me])) if k not in never], punt)
+        cut0 = self._going(punt)
+        cost = self._contrib(me, [k for k in healthy(self._playing(self.rosters[me])) if k not in never and k not in cut0], punt)
         gone, nx = self._dropped(), self._next_week()
         drops, sea, hold = self._charges(cost, [k for k in healthy(self.fa) if k not in gone], punt, pool is not None, nx)
         fills = {f["a"]: f for f in self._fills(odds, punt, None, pen=hold)}  # an open spot: no drop
@@ -7085,6 +7099,7 @@ class League:
         # activated on This week's copy, he was parked back and stuck again, round and round (RecursionError)
         no = {k for p in self.snap["teams"].get(me, ()) if p.get("slot") in ("IL", "IL+") and not p.get("il", p.get("status") == "O")
               and (k := self.find(p["name"], strict=False))}
+        no |= set(self._claims)  # nor one still on waivers (Jan 2: his spot read as open days before he's yours)
         hurt = [k for k in self._playing(self.rosters[me]) if self.meta.get(k, {}).get("status") in OUT - {"SUSP"} and k not in no]
         hurt.sort(key=lambda k: self.inj.get(k, {}).get("return") or SEASON_OFF, reverse=True)
         return hurt[:max(self.il_n - len(self.il[me]) + extra, 0)]
@@ -7158,7 +7173,7 @@ class League:
                                     + (f"A starting slot is empty today and {self.names(fill[:1])[0]} on your bench plays." if fill else ""),
                             "fix": "Set today's lineup on Yahoo before tip-off."})
         wd = lambda d: date.fromisoformat(d).strftime("%A") + (date.fromisoformat(d).strftime(" %b %-d") if d > (date.fromisoformat(self.today) + timedelta(6)).isoformat() else "")  # Dec 1: a 14-day matchup has two of each day
-        notes, mw = [], self._week_mine(punt)
+        notes, mw = [], self._claimed._leaning()._week_mine(punt)  # as This week counts it: parks made, claims in
         for h in mw["held"]:
             q, c = self.names([h["player"], h["cut"]])
             n, pl = h["games"][0], " and ".join(f"{x}%" for x in h["plays"])
@@ -7325,9 +7340,9 @@ class League:
         # Nov 22 (Martin: "why would i drop brandon ingram over pelle larsson"): a player locked in a game under way
         # used to be left out, so on a Sunday night 8 of 13 were missing and Ingram won; he's a row now, `tomorrow`,
         # playing tonight out as add_drop() counts him (M18)
-        # Jan 2: when activating them takes a drop, who's out parks in the slots they free (_over()): off the active count,
-        # and no row, since dropping him frees no active spot (he was the pick, then a second player had to go too)
-        park = self._parkable(len(stuck)) if stuck and self._over(stuck) else []
+        # Jan 2: who's out parks in the slots they free (_over()): off the active count (need: it said to drop Barlow when
+        # parking Edgecombe was enough), and no row, since dropping him frees no active spot
+        park = self._parkable(len(stuck)) if stuck else []
         il, act = il | set(park), [k for k in act if k not in park]
         cands, swap, over = act + stuck, {}, bool(self.sched and stuck) and self._over(stuck)
         rosters = [[x for x in self.rosters[me] if x != k] for k in cands]
