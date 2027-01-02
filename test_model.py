@@ -1921,6 +1921,20 @@ def test_all():
     o_s = mk({**bsn, "teams": {**bsn["teams"], "Me": [{**x, "status": "GTD", "il": False} if x["name"] == "Twin C" else x for x in bsn["teams"]["Me"]]}}, {})
     o_x, o_sw = o_s.names(o_s._drop_pick()[1]), o_s.this_week()
     assert o_sw["assumes"][0]["for"] in o_x and not set(o_x) & {*o_sw["drops"], *o_sw["roster"]} and len(o_sw["drops"]) == 3
+    # Jan 1 (the guard: Kessler and Collins stuck, Edgecombe out in an active spot): two stuck and one out is one drop, and
+    # the out one is counted in the slot they free, not active on top (14 for 13)
+    o_on = [x["name"] for x in bsn["teams"]["Me"] if x["name"] != "Twin C"]
+    o_best = bm.names([bm.value([bm.find(x) for x in o_on[:14]]).idxmax()])[0]  # one worth keeping
+    o_two, o_out, o_cut = o_on[-1], o_best, o_on[14:-1]  # 13 active, one of them out, and two stuck
+    o_me = [{**x, "status": "GTD", "il": False, "slot": "IL"} if x["name"] in ("Twin C", o_two) else {**x, "status": "O", "il": True}
+            if x["name"] == o_out else x for x in bsn["teams"]["Me"] if x["name"] not in o_cut]
+    o_me = [x for x in o_me if x["name"] in ("Twin C", o_two)] + [x for x in o_me if x["name"] not in ("Twin C", o_two)][:13]
+    o_s = mk({**bsn, "teams": {**bsn["teams"], "Me": o_me}}, {o_out: {"status": "O", "note": "", "return": "2026-11-02"}})
+    assert len(o_s._playing(o_s.rosters["Me"])) == o_s.roster_n
+    assert len(o_s._stuck()) == 2 and o_s.names(o_s._parkable(2)) == [o_out] and len(o_s._drop_pick()[1]) == 1
+    o_w = o_s._week_mine()
+    assert o_s.find(o_out) not in o_w["keys"] and len(set(o_w["keys"]) - set(o_w["until"])) == o_s.roster_n
+    assert o_s.this_week()["parks"] == [o_out]
     # Dec 14 (AI GM note): Start / sit's roster for the fill is the fill's own (Twin C as it has him), not today's
     # with Twin C back on top of the add (14 active for 13)
     o_ps, o_fs = om._plan_side({"moves": [{"day": o_f[0]["day"], "add": o_top, "drop": None}]}), o_f[0]["side"]
@@ -2468,7 +2482,7 @@ def test_all():
     hz, fp = model.HAZARD, model.fresh_plays
     try:
         model.HAZARD = 0
-        model.fresh_plays = lambda rate, j, b2b=False, late=None: ((1 - hz * (1 - rate) * np.where(b2b, *model.B2B))
+        model.fresh_plays = lambda rate, j, b2b=False, late=None, habit=0: ((1 - hz * (1 - rate) * np.where(b2b, *model.B2B))
                                                         * (1 - hz * (1 - rate) * (1 - model.ONE_GAME)) ** (j - 1))
         n0 = capped(adds={"Me": 3}).this_week()["plan"]
         model.HAZARD = 1
@@ -3963,6 +3977,20 @@ def test_cleared():
     assert np.isclose(pm._plays("player 150", "2026-11-12"), model.fresh_plays(pm.rate["player 150"], 2, False, True))
     assert pm._recent >= {"player 150", "player 154", "player 158"} and "player 162" not in pm._recent
     assert model.fresh_plays(r, 1, True, True) < model.fresh_plays(r, 1, True, None) < model.fresh_plays(r, 1, True, False)
+    # his own back-to-backs (Jan 1, George): who sat one of each so far is likelier to sit the next second night, who
+    # played them all less; other nights don't move, and with no record he's the league's
+    bb = logs.assign(GAME_DATE=logs.GAME_DATE.map({pd.Timestamp(d): pd.Timestamp(e) for d, e in zip(
+        days, ("2026-11-01", "2026-11-02", "2026-11-04", "2026-11-05", "2026-11-08"))}))
+    bb = bb[~((bb.key == "player 166") & bb.GAME_DATE.isin(pd.to_datetime(["2026-11-02", "2026-11-05"])))]
+    n = model.b2b_pairs(bb)
+    assert n["player 166", "XXX"] == (2, 2) and n["player 162", "XXX"] == (2, 0)
+    rests, plays = model.b2b_habit(2, 2), model.b2b_habit(2, 0)
+    assert rests > 0 > plays and model.b2b_habit(0, 0) == 0 and model.b2b_habit(7, 5) > rests
+    assert model.fresh_plays(r, 1, True, False, rests) < model.fresh_plays(r, 1, True, False) < model.fresh_plays(r, 1, True, False, plays)
+    assert np.isclose(model.fresh_plays(r, 1, False, False, rests), model.fresh_plays(r, 1, False, False))
+    lb = model.League(lg.snap, base, cur, today=model.date(2026, 11, 9), logs=bb, sched={"XXX": ["2026-11-01", "2026-11-02",
+        "2026-11-04", "2026-11-05", "2026-11-08", "2026-11-09"]}, inj_at=et(1) - 86400)
+    assert np.isclose(lb._plays("player 166", "2026-11-09"), model.fresh_plays(lb.rate["player 166"], 1, True, True, rests))
     # your own "healthy" what-if says so without the reports, whatever the reason he sat (Lillard, 66%)
     w = at(9, what={"Player 154": {"health": "healthy"}})
     assert "player 154" in w.cleared and np.isclose(w._plays("player 154", w.today), sure(w, "player 154"))

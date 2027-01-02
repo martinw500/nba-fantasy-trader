@@ -293,6 +293,12 @@ B2B = (1.8, 0.88)
 # his team's last BACK_N games. The second night was played 77% after a recent absence, 91% without (the pooled B2B said
 # 85 and 88%); every season alike (K / HAZARD 2.1-3.5 against 1.1-1.5; `python backtest.py ahead`)
 BACK_N, B2B_LATE, B2B_STEADY = 6, (2.8, 0.98), (1.36, 0.85)
+# His own back-to-backs (Jan 1, Martin on Paul George, 87% after sitting one game of 5 of Boston's first 7): b2b_habit()
+# moves his chance to sit a second night by his own record. 28,473 second nights, 2021-22 to Jan 1, every season held out
+# of its own fit: log loss 0.4017 -> 0.3966, better in all six. Players who sat one in half or more (3+ so far) sat the
+# next 38.7% (the model said 20.2%), under a quarter 8.5% (10.5%). First nights not shipped: better in five, worse in
+# 2022-23. `python backtest.py ahead`; docs/bt-jan1/
+HABIT_N, HABIT_MU, HABIT_W = 12, 0.124, 0.75
 # Tonight's game once the day's injury reports are in (Dec 30, Martin on Jaylen Brown, off the report and shown at 71%):
 # a player nobody lists sits at REPORTED x (1 - his availability), a back-to-back or not. NBA 5 PM reports 2021-22 to
 # 2026-27, 15+ minute players not on them: 97.9% of 86,101 played who had played the last game (K 0.06-0.11 a season;
@@ -1105,16 +1111,38 @@ def trend_cut(games):
     return TREND * np.sqrt(TREND_GP / games)
 
 
-def fresh_plays(rate, j, b2b=False, late=None):
+def b2b_pairs(logs):
+    """{(player, team): (n, one)}: his team's back-to-backs so far this season (since his first game for it) that he
+    played at all, and how many of those he sat one game of. logs: box scores so far."""
+    T, day, out = "TEAM_ABBREVIATION", pd.Timedelta(days=1), {}
+    dates = pd.to_datetime(logs.GAME_DATE)
+    seen = set(zip(logs.key, logs[T], dates))
+    pairs = {t: [(d, d + day) for d in x if d + day in x] for t, x in dates.groupby(logs[T]).agg(set).items()}
+    for (k, t), first in dates.groupby([logs.key, logs[T]]).min().items():
+        on = [((k, t, a) in seen) + ((k, t, b) in seen) for a, b in pairs[t] if a >= first]
+        out[k, t] = sum(x > 0 for x in on), on.count(1)
+    return out
+
+
+def b2b_habit(n, one):
+    """How much likelier than most he is to sit a back-to-back's second night, in log odds, from his b2b_pairs(): the
+    share he sat one game of, shrunk toward the usual HABIT_MU by HABIT_N back-to-backs, x HABIT_W. Arrays work."""
+    r = (one + HABIT_N * HABIT_MU) / (n + HABIT_N)
+    return HABIT_W * (np.log(r / (1 - r)) - np.log(HABIT_MU / (1 - HABIT_MU)))
+
+
+def fresh_plays(rate, j, b2b=False, late=None, habit=0):
     """This week (M27): the chance a player who played his team's last game plays his j-th game from today (1 = his
     next), at availability `rate`: each game he's newly ruled out at HAZARD x (1 - rate), ONE_GAME of those for that game
     only, the rest for the rest of the week (M17's late news), so (1 - h)(1 - h(1 - ONE_GAME))^(j - 1). b2b (M28): the
     game is the night after another of his team's, when he sits more: that game's own h x B2B[0], else x B2B[1].
     late (Dec 30): whether he missed one of his team's last BACK_N games, B2B_LATE or B2B_STEADY in B2B's place (None:
-    not known, B2B). Arrays work."""
+    not known, B2B). habit (Jan 1): b2b_habit()'s log odds, added to his chance to sit that night. Arrays work."""
     h = HAZARD * (1 - rate)
     k = np.where(b2b, *B2B) if late is None else np.where(late, np.where(b2b, *B2B_LATE), np.where(b2b, *B2B_STEADY))
-    return (1 - h * k) * (1 - h * (1 - ONE_GAME)) ** (j - 1)
+    sit = h * k
+    sit = np.where(b2b, sit / (sit + (1 - sit) * np.exp(-np.asarray(habit, float))), sit)
+    return (1 - sit) * (1 - h * (1 - ONE_GAME)) ** (j - 1)
 
 
 def healed(logs):
@@ -2321,14 +2349,14 @@ class League:
         chance he's back by his j-th game from that date, 1 - RETURN_LATE^j (game_days() starts there)."""
         day = {t: set(ds) for t, ds in self.sched.items()}  # M28: a game the night after another of his team's
         b2b = lambda k, d: (date.fromisoformat(d) - timedelta(1)).isoformat() in day.get(self.nba.get(k), ())
-        p = {}
+        p, habit = {}, {} if self.logs is None or not len(self.logs) else b2b_pairs(self.logs)
         for k in self.fresh & set(self.rate.index):
             days, late = self.game_days(k, self.week_end), None if self._recent is None else k in self._recent
             on = bool(days) and self._clear(k, days[0])  # tonight's news is in: the chain starts from the game after it
             skip = on and k not in self.cleared  # (not one just cleared: he sits the next one more, 84% against 93%)
             for j, d in enumerate(days, 1):
                 p[k, d] = (1 - REPORTED * (1 - float(self.rate[k])) if on and j == 1
-                           else float(fresh_plays(self.rate[k], j - skip, b2b(k, d), late)))
+                           else float(fresh_plays(self.rate[k], j - skip, b2b(k, d), late, b2b_habit(*habit.get((k, self.nba.get(k)), (0, 0))))))
         p.update({(k, d): self._rw[k] * (1 - q ** j) for k in self.inj if (q := self._late(k)) and k in self._rw
                   for j, d in enumerate(self.game_days(k, self.week_end), 1)})
         p.update({(k, d): float(self.rate[k]) * x for k in self.gameday if k in self.rate.index for d, x in self._after_listed(k).items()})
@@ -3225,7 +3253,11 @@ class League:
                 cuts, stuck = cuts + [k], [x for x in stuck if x != k]
                 lg = lg._copy({me: [x for x in lg.rosters[me] if x != k]}, [*lg.fa, k], {me: lg.il[me] - {k}})
             if cuts:
-                self._dropc[key] = lg._copy({}, lg.fa, {me: lg.il[me] - set(stuck)}), cuts, stuck
+                lg = lg._copy({}, lg.fa, {me: lg.il[me] - set(stuck)})
+                if park := lg._parkable():  # Jan 1: _over() counts out players parked in the slots these free (Edgecombe)
+                    lg = lg._copy({}, lg.fa, {me: lg.il[me] | set(park)})
+                    lg.parks = (*self.parks, *park)
+                self._dropc[key] = lg, cuts, stuck
         return self._dropc[key]
 
     def _week_side(self, team, punt=()):
@@ -5788,7 +5820,7 @@ class League:
                             **({"returning": [name(h["player"]) for h in mw["held"]]} if not d and mw["held"] else {})}
                            for a, (d, c) in self._claims.items()],
                 # Nov 20: out in an active spot with an IL slot free, counted as moved there (_leaning): not done on Yahoo yet
-                **({"parks": self.names(self.parks)} if self.parks else {}),
+                **({"parks": self.names(pa)} if (pa := self.parks or (self._drop_pick(punt) or (self,))[0].parks) else {}),
                 # players back from IL slots this week (M21): from their first game, in place of who's cut after his last
                 "back": {t: {"in": [{"name": name(k), "day": wk[x][1].get(k, g[0])} for k in wk[x][0] if k in self.il[x] and (g := self.game_days(k, self.week_end))],
                              "cut": [{"name": name(k), "last": d} for k, d in wk[x][2].items() if k not in wk[x][1]],
@@ -7277,6 +7309,10 @@ class League:
         # Nov 22 (Martin: "why would i drop brandon ingram over pelle larsson"): a player locked in a game under way
         # used to be left out, so on a Sunday night 8 of 13 were missing and Ingram won; he's a row now, `tomorrow`,
         # playing tonight out as add_drop() counts him (M18)
+        # Jan 2: when activating them takes a drop, who's out parks in the slots they free (_over()): off the active count,
+        # and no row, since dropping him frees no active spot (he was the pick, then a second player had to go too)
+        park = self._parkable(len(stuck)) if stuck and self._over(stuck) else []
+        il, act = il | set(park), [k for k in act if k not in park]
         cands, swap, over = act + stuck, {}, bool(self.sched and stuck) and self._over(stuck)
         rosters = [[x for x in self.rosters[me] if x != k] for k in cands]
         nobody, _, O = len(self._ix), *self._others(me)
