@@ -22,6 +22,9 @@ data/*
 !data/whatif.json
 !data/stats_*.csv
 !data/gamelogs_*.csv
+# fullseason.py's inputs: archived October draft lists and the NBA's 5 PM injury reports
+!data/adp_*.json
+!data/nbainj_*.json
 # ...except this season's, which are live caches (bump with CUR each October)
 data/projections_2026-27.json
 data/stats_2026-27.csv

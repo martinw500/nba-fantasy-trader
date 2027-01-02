@@ -1406,6 +1406,12 @@ def test_all():
                         inj={"Twin C": {"status": "O", "note": "Ankle.", "return": "2026-10-30"}},
                         sched={"AAA": week, "BBB": week[:1] + week[3:], "XXX": week})
     assert {f for (k, _), f in gone._ramp.items() if k == "twin c"} <= set(model.RAMP[-1][1]) and any(k == "twin c" for k, _ in gone._ramp)
+    # opening week: a team yet to play while others have isn't sitting its players (Jan 2), the injured ones apart
+    opening = lambda **m: model.League(snap, pd.concat([base, twins]), pd.concat([cur, twins]), today=model.date(2026, 10, 26), logs=solo,
+                                       sched={"AAA": week, "BBB": week[:1] + week[3:], "XXX": week}, **m)
+    op = opening(); yet = [k for k in op.p.index if op.nba.get(k) in ("BBB", "XXX")]
+    assert yet and set(yet) <= op.fresh and "twin c" not in op.fresh  # his own team (AAA) has played without him
+    assert yet[0] not in opening(inj={yet[0]: {"status": "O", "note": "Ankle.", "return": "2026-10-30"}}).fresh
     # recent form: the last FORM_DAYS of box scores, for players with FORM_GP+ games in them (Twin C played 2)
     assert wl.player("twin a")["form_gp"] == 4 and "form" not in wl.player("twin c")
     late = model.League(snap, pd.concat([base, twins]), pd.concat([cur, twins]), today=model.date(2026, 11, 5),

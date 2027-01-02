@@ -2544,6 +2544,10 @@ class League:
                             and (self.what.get(k, {}).get("health") == "healthy"
                                  or self.listed.get(k, "") >= out.get(self.nba.get(k), "9999"))}
             played_last = played_last.union(list(self.cleared))
+            # his team's first game is still to come while others have played (opening week): untagged, he's not a sitter
+            # (Jan 2, fullseason.py: 213 such games called 74%, 98% played)
+            played_last = played_last.union([k for k in self.p.index if (t := self.nba.get(k)) in self.sched and t not in last
+                                             and k not in self.inj and not self.meta.get(k, {}).get("status")])
             games = games.sub(healed(self.logs).reindex(games.index).fillna(0))
         a = availability(base.GP.reindex(self.p.index), cur.GP.reindex(self.p.index).fillna(0), games)
         status = pd.Series({k: STATUS_AVAIL.get(m.get("status", ""), 1.0) for k, m in self.meta.items()}, dtype=float)
