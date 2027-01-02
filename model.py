@@ -230,11 +230,11 @@ HABIT_K = 180  # Y5 (Nov 24): ideal starts of the league's rate each team's own 
 # isn't cut (_availability()).
 STATUS_AVAIL = {"GTD": 0.91, "DTD": 0.91, "O": 0.8, "SUSP": 0.8, "INJ": 0.7, "IL": 0.7, "IL+": 0.7, "NA": 0.0}
 # Game-day designations (M16): ESPN's note names the NBA's listing for one game ("is listed as questionable for
-# Wednesday's game"), and that game alone counts at how often players so listed played. Measured Nov 3 on the daily
-# feeds since Oct 28 against box scores (python backtest.py gameday, 104 player-games): probable 5 of 5, questionable
-# 14 of 29, doubtful 0 of 4 (out / ruled out 2 of 66), each pulled toward 50% by one game split evenly (Jeffreys).
-# Small samples: refit in December on a month of the note log (data/injury_notes.jsonl)
-GAMEDAY = {"probable": 0.92, "questionable": 0.48, "doubtful": 0.10}
+# Wednesday's game"), and that game alone counts at how often players so listed played. Refit Jan 2 on the NBA's 5 PM
+# injury reports, 2021-22 to 2025-26, 20+ minute players: questionable 9,430 listings, 55% played (51-59% by season);
+# doubtful 1,259, 3%; probable 3,649, 93%. This season's ESPN notes (python backtest.py gameday): 60% of 581, 10% of 58,
+# 90% of 114. Nov 3's 48% and 10% rested on 29 and 4 games; 55% and 5% predict better in all five seasons
+GAMEDAY = {"probable": 0.92, "questionable": 0.55, "doubtful": 0.05}
 DAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
 # the weekday with or without "'s" (Nov 12: "questionable for Wednesday against the Bucks", "probable to play Wednesday",
 # "to face the Knicks on Wednesday" were 17 of 144 listings in the note log, read as plain injuries; they play alike)
