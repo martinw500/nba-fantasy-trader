@@ -781,4 +781,6 @@ Not changed: a player back from a long absence who plays, sits one and returns r
 
 **Refits.** Return dates on 1,490 of ESPN's past predictions (`b663868`); questionable 48% to 55% and doubtful 10% to 5% on 10,689 listings, better in all five seasons (`9d35f6d`); opening week, 213 games called 74% where 98% played (`957f252`).
 
+**Looked at, left alone:** a player Yahoo tags O that ESPN doesn't list still counts at about 95%. It happened 7 times in the 41 pulls, whole league, and 3 of the 7 played: too few for a rule, so check the tag yourself when you see one. A claim on top of four used adds reads "5 of 4", and offers no more adds, as it should.
+
 **Still untested:** AI GM chat answers; tonight's in-or-out page under fuzz; points leagues; waiver claims lost to another team; the trade votes.
