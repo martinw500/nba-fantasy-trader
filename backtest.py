@@ -1436,7 +1436,7 @@ def returns(seasons=("2022-23", "2023-24", "2024-25", "2025-26")):
     rng = np.random.default_rng(0)
     for s, y in x.groupby("status"):  # ESPN's Out and Day-To-Day apart (B15): a day-to-day player is back sooner
         t = y.groupby("j").agg(n=("played", "size"), played=("played", "mean"), rate=("rate", "mean"))
-        t["model"] = t.rate * (1 - model.RETURN_LATE[s] ** t.index)
+        t["model"] = t.rate * (1 - model.still_out(model.RETURN_LATE[s], t.index.to_numpy()))
         print(f"\n== ESPN's return dates, status {s}, feeds {y.feed.min()} to {y.feed.max()} vs box scores through {done}: "
               f"{y.player.nunique()} players ==\n{t.round(3).to_string()}")
         ps = y.player.unique()

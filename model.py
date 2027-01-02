@@ -315,7 +315,14 @@ REPORTED, REPORT_AT = 0.09, (13, 17)
 # sooner: feeds Oct 27-Nov 8, day-to-day players (not listed for a game, not resting) played their 1st / 2nd / 3rd
 # game from the date 45 / 66 / 67% of the time (47 with 15+ minutes), Out players 23 / 44 / 47% (67), where both counted
 # 28 / 45 / 55%. Fitted apart: Day-To-Day 0.35 (90% range 0.20-0.51), Out 0.63 (0.47-0.72); 0.4 until more feeds
-RETURN_LATE = {"O": 0.62, "DTD": 0.4}
+# Jan 2 (Martin: "go to the past and see what past prediction dates were and how off they generally were"): 73 archived
+# copies of ESPN's injury page, 2023-24 to 2025-26 (docs/bt-jan2/): the 1,490 dates given 411 players listed out were
+# played on 28 / 36 / 41 / 46% of the time, his 1st to 4th game from it (26 / 43 / 53 / 59 by 1 - 0.62^j); the real return
+# was a median 4 to 7 days late however far off the date was. Still out for the j-th at a x q^(j-1), fitted on those and
+# this season's daily feeds, each season weighing the same: better in every season held out for Out and Day-To-Day, in
+# three of four for a note that he'll be re-evaluated (202 dates, 23 / 27 / 26 / 32%)
+RETURN_LATE = {"O": (0.58, 0.78), "DTD": (0.34, 0.68), "re-evaluated": (0.64, 0.92)}
+REEVAL = re.compile(r"re-?evaluat", re.I)
 # Listed for a game (M16), his team's games after it: back by the m-th one at 1 - LISTED_LATE^m. 2021-22 to 2025-26, the
 # NBA's 5 PM injury reports, 15+ minute players, injuries (Dec 15 backtest and its review): after a doubtful listing on
 # the day before's report (442) they played the next three 35 / 52 / 57% of the time, after one on the last report
@@ -1129,6 +1136,11 @@ def b2b_habit(n, one):
     share he sat one game of, shrunk toward the usual HABIT_MU by HABIT_N back-to-backs, x HABIT_W. Arrays work."""
     r = (one + HABIT_N * HABIT_MU) / (n + HABIT_N)
     return HABIT_W * (np.log(r / (1 - r)) - np.log(HABIT_MU / (1 - HABIT_MU)))
+
+
+def still_out(late, j):
+    """How likely he's still out for his team's j-th game from ESPN's date (RETURN_LATE's pair)."""
+    return late[0] * late[1] ** (j - 1)
 
 
 def fresh_plays(rate, j, b2b=False, late=None, habit=0):
@@ -2005,11 +2017,11 @@ class League:
         self.lift = lift.set_axis(pd.MultiIndex.from_tuples([(k, j, *spans[s][:2]) for k, j, s in lift.index],
                                                             names=["key", "by", "from", "until"]))
         # Dec 14 (Martin: Hyland while LaMelo's questionable, Edwards past a 7-week-old date): a regular who may still
-        # sit a game from his date on (_late: RETURN_LATE^j, his own line's chance) or is listed for one (GAMEDAY)
+        # sit a game from his date on (_late: still_out(), his own line's chance) or is listed for one (GAMEDAY)
         # hands his teammates that game's lift times his chance to sit it, with whoever's out then sitting too. Before,
         # the lift stopped dead at his date while his own line had him likely still out (docs/MODEL.md 4)
         sit = {(j, g[0]): 1 - g[1] for j in regs if (g := self.gameday.get(j)) and g[0] >= (self.inj[j].get("return") or "")}
-        sit.update({(j, d): q ** n for j in regs if (q := self._late(j)) for n, d in enumerate(self.game_days(j, self.week_end), 1)})
+        sit.update({(j, d): still_out(q, n) for j in regs if (q := self._late(j)) for n, d in enumerate(self.game_days(j, self.week_end), 1)})
         sit.update({(j, d): 1 - p for j in regs if j in self.gameday for d, p in self._after_listed(j).items()})
         if sit := {x: w for x, w in sit.items() if w > 0.01}:
             sets = [frozenset({j} | {k for k, r in out.items() if r > d}) for j, d in sit]
@@ -2346,7 +2358,7 @@ class League:
         (M27): fresh_plays() by its place among his games left from today (game_days(): a locked game isn't one), lower
         the night after another of his team's games (M28); and
         (B11) for one ESPN lists out until a date (_late(): also one hurt in that last game), his availability times the
-        chance he's back by his j-th game from that date, 1 - RETURN_LATE^j (game_days() starts there)."""
+        chance he's back by his j-th game from that date, 1 - still_out() (game_days() starts there)."""
         day = {t: set(ds) for t, ds in self.sched.items()}  # M28: a game the night after another of his team's
         b2b = lambda k, d: (date.fromisoformat(d) - timedelta(1)).isoformat() in day.get(self.nba.get(k), ())
         p, habit = {}, {} if self.logs is None or not len(self.logs) else b2b_pairs(self.logs)
@@ -2357,7 +2369,7 @@ class League:
             for j, d in enumerate(days, 1):
                 p[k, d] = (1 - REPORTED * (1 - float(self.rate[k])) if on and j == 1
                            else float(fresh_plays(self.rate[k], j - skip, b2b(k, d), late, b2b_habit(*habit.get((k, self.nba.get(k)), (0, 0))))))
-        p.update({(k, d): self._rw[k] * (1 - q ** j) for k in self.inj if (q := self._late(k)) and k in self._rw
+        p.update({(k, d): self._rw[k] * (1 - still_out(q, j)) for k in self.inj if (q := self._late(k)) and k in self._rw
                   for j, d in enumerate(self.game_days(k, self.week_end), 1)})
         p.update({(k, d): float(self.rate[k]) * x for k in self.gameday if k in self.rate.index for d, x in self._after_listed(k).items()})
         return p
@@ -2378,18 +2390,20 @@ class League:
         if (i.get("return") or "") < self.today or REST.search(i.get("note", "")) or k in self.gameday or (
                 i.get("note", "").startswith("What if")):
             return None
+        if i.get("status") != "DTD" and REEVAL.search(i.get("note", "")):
+            return RETURN_LATE["re-evaluated"]
         return RETURN_LATE.get(i.get("status"), RETURN_LATE["O"])
 
     def _back_day(self, q):
         """The day a player back from an IL slot takes his spot this week (M21): his first game left, or with an ESPN
-        date (_late, B11) the first he's likelier back for than not, his 2nd (1 - RETURN_LATE^j >= 0.5), since you'd
+        date (_late, B11) the first he's likelier back for than not, his 2nd (still_out() <= 0.5), since you'd
         keep who he replaces until he's active. None: not this week.
         ponytail: one day for the mix of days he could be back on; the cut's games between count in full, his own at
         his chance"""
         g = self.game_days(q, self.week_end)
         if q in self.gameday and self.gameday[q][-1] == "doubtful" and LISTED_LATE.get("doubtful"):  # not the game he's doubtful for
             return next((d for d, p in self._after_listed(q).items() if p >= 0.5), None)
-        j = next(j for j in itertools.count(1) if 1 - late ** j >= 0.5) if (late := self._late(q)) else 1
+        j = next(j for j in itertools.count(1) if still_out(late, j) <= 0.5) if (late := self._late(q)) else 1
         return g[j - 1] if len(g) >= j else None
 
     def _tag_off(self, q):
@@ -7099,7 +7113,9 @@ class League:
         news = [k for k in park if tag.get(k) not in OUT]  # ESPN has him out since the snapshot: Yahoo may not yet
         # Dec 30: the day This week makes the swap (_swap()), when waiting for it is better than today
         st = self._week_mine(punt).get("swaps", {}) if stuck else {}
-        on = min((st[q] for q in stuck if st.get(q, "") > self.today), default=None)
+        # Jan 2: only when none of them goes in today (Holmgren today, Ball in two days: it said wait, Start / sit had him in)
+        on = min((st.get(q, "") for q in stuck), default="")
+        on = on if on > self.today else None
         if stuck:
             out.append({"kind": "il", "players": self.names(stuck), **({"day": on} if on else {}),
                         "text": f"{said(stuck)} {many(stuck, 'is', 'are')} in an IL slot but not out, and only out players can stay there. You can't add "

@@ -1100,7 +1100,7 @@ def test_all():
     # Thursday) is a row and not in the "not counted" list, and a game under way counts on neither
     rows = lambda pl, i=0: [r["sched"][i] for r in pl["roster"] if r["sched"][i]]
     bk = model.League({**snap, "schedule": po, "teams": teams}, pd.concat([base, twins]), pd.concat([cur, twins]),
-                      today=model.date(2026, 10, 26), sched=sl.sched, inj={"Twin C": {**sl.inj["twin c"], "return": "2026-10-29"}})
+                      today=model.date(2026, 10, 26), sched=sl.sched, inj={"Twin C": {**sl.inj["twin c"], "status": "DTD", "return": "2026-10-29"}})
     bp = bk.planner()
     tcb = next(r for r in bp["roster"] if r["name"] == "Twin C")
     assert bp["il"] == [] and tcb["il"] and tcb["sched"][0]["games"] > 0 and tcb["sched"][1] is None
@@ -1109,7 +1109,7 @@ def test_all():
     for i in (1, 2):
         assert bp["weeks"][i]["starts"] == sum(x["starts"] for x in rows(bp, i)) and bp["weeks"][i]["sit"] == sum(x["games"] - x["starts"] for x in rows(bp, i))
     tk = model.League(bk.snap, pd.concat([base, twins]), pd.concat([cur, twins]), today=model.date(2026, 10, 26), sched=sl.sched,
-                      inj={"Twin C": {**sl.inj["twin c"], "return": "2026-10-29"}})
+                      inj={"Twin C": {**sl.inj["twin c"], "status": "DTD", "return": "2026-10-29"}})
     tk.tipped = {"AAA"}  # Monday's AAA game tips off: its starters hold their slots (_tipoff) and aren't a game left
     tp, n0 = tk.planner(), bp["weeks"][0]
     bt, held = tp["weeks"][0], len(tk._held(tk._playing(tk.rosters["Me"])))
@@ -1278,7 +1278,7 @@ def test_all():
                         inj={"Twin C": {"status": "O", "note": "Ankle.", "return": "2026-10-27"}})
     tail = gone.lift.xs(("twin a", "twin c"), level=("key", "by"))
     tail = tail[tail.index.get_level_values("from") >= "2026-10-27"]  # the stretch before his date: nothing to play
-    q = model.RETURN_LATE["O"] ** np.arange(1, len(tail) + 1)
+    q = model.still_out(model.RETURN_LATE["O"], np.arange(1, len(tail) + 1))
     assert list(tail.index.get_level_values("from")) == gone.game_days("twin c", gone.week_end) and np.allclose(tail.MIN, up.MIN * q)
     g_a = gap(gone.p_week, no.p_week, "twin a")[model.RAW.index("PTS")]
     assert 0 < g_a < up.PTS and np.isclose(g_a, up.PTS * q.sum() / len(gone.game_days("twin a", gone.week_end)))
@@ -1612,16 +1612,17 @@ def test_all():
     iinj = {"Twin C": {"status": "O", "note": "Ankle.", "return": "2026-10-30"},
             "Twin G": {"status": "O", "note": "Twin is listed as probable for Wednesday's game.", "return": "2026-10-28",
                        "date": "2026-10-26T20:00Z"}}
+    r_late, model.RETURN_LATE = model.RETURN_LATE, {**model.RETURN_LATE, "O": (0.62, 0.62)}  # fixed, so a refit leaves these examples be
     ml, pts = mk(isnap, iinj), model.RAW.index("PTS")
     (keys, until), c = ml._week_roster("Me"), ml._il_cut()[1]
     assert "twin c" in keys and c != ["twin c"] and until == {c[0]: "2026-10-31"}
     assert ml._back_day("twin c") == "2026-11-01" and ml._back_day("twin g") == "2026-10-28"
     assert [ml._plays("twin c", d) for d in ("2026-10-30", "2026-11-01")] == [
-        ml._rw["twin c"] * (1 - model.RETURN_LATE["O"] ** j) for j in (1, 2)] and ml._plays("twin g", "2026-10-28") == 0.92
+        ml._rw["twin c"] * (1 - model.still_out(model.RETURN_LATE["O"], j)) for j in (1, 2)] and ml._plays("twin g", "2026-10-28") == 0.92
     # B15: ESPN's Day-To-Day is back sooner than its Out (his own rate, and his spot from his 1st game); a rest day's
     # date isn't a guess at all, also on the day he's due back (the REST tag is gone by then: it read as Out's 38%)
     dd = mk(isnap, {**iinj, "Twin C": {**iinj["Twin C"], "status": "DTD"}})
-    assert dd._plays("twin c", "2026-10-30") == dd._rw["twin c"] * (1 - model.RETURN_LATE["DTD"]) > ml._plays("twin c", "2026-10-30")
+    assert dd._plays("twin c", "2026-10-30") == dd._rw["twin c"] * (1 - model.RETURN_LATE["DTD"][0]) > ml._plays("twin c", "2026-10-30")
     assert dd._back_day("twin c") == "2026-10-30"
     rs = mk(isnap, {**iinj, "Twin C": {"status": "DTD", "note": "Twin (rest) won't play Sunday.", "return": "2026-10-26"}})
     assert rs.meta["twin c"]["status"] == "" and rs._late("twin c") is None and rs._plays("twin c", "2026-10-26") == rs._rw["twin c"]
@@ -1736,6 +1737,12 @@ def test_all():
     assert any(x.get("activate") for x in g_dw["paths"]) and g_dw["deep"] >= 0
     g_a = next(x["activate"] for x in g_dw["paths"] if x.get("activate"))  # Start / sit builds on the plan's base
     assert gw._plan_side({"activate": g_a}) == tuple(g_b[g_a.get("day", "parked")][:3])
+    r_pin, model.RETURN_LATE = model.RETURN_LATE, r_late
+    # Jan 2: a note that he'll be re-evaluated isn't a date he's back: later than Out's, never for a day-to-day player
+    rv, ro = mk(isnap, {**iinj, "Twin C": {**iinj["Twin C"], "note": "Twin (ankle) will be re-evaluated in two weeks."}}), mk(isnap, iinj)
+    assert rv._late("twin c") == r_late["re-evaluated"] and rv._plays("twin c", "2026-11-01") < ro._plays("twin c", "2026-11-01")
+    assert all(model.still_out(q, j) > model.still_out(q, j + 1) > 0 for q in r_late.values() for j in range(1, 9))
+    model.RETURN_LATE = r_pin
     # Q35 (Martin, Nov 24): Yahoo checks a claim when it's put in, not when it clears, so a claim clearing Friday (in the
     # block) goes through when it's in by Thursday: _timed, the deep search and Try a move take that day, and the plan
     # says when to put it in. Any other add on a blocked day still gives way to the last open day before it
@@ -1935,6 +1942,12 @@ def test_all():
     o_w = o_s._week_mine()
     assert o_s.find(o_out) not in o_w["keys"] and len(set(o_w["keys"]) - set(o_w["until"])) == o_s.roster_n
     assert o_s.this_week()["parks"] == [o_out]
+    # Jan 2: one of the two stuck best activated today, the other in two days: it said to wait for the later day
+    o_days = lambda *ds: {**o_w, "swaps": dict(zip(o_s._stuck(), ds))}
+    for o_ds, o_on_ in ((("2026-10-26", "2026-10-28"), None), (("2026-10-29", "2026-10-28"), "2026-10-28")):
+        o_s._week_mine = lambda punt=(), w=o_days(*o_ds): w
+        assert {p.get("day") for p in o_s.roster_check()["problems"] if p["kind"] in ("il", "drop")} == {o_on_}
+    del o_s._week_mine
     # Dec 14 (AI GM note): Start / sit's roster for the fill is the fill's own (Twin C as it has him), not today's
     # with Twin C back on top of the add (14 active for 13)
     o_ps, o_fs = om._plan_side({"moves": [{"day": o_f[0]["day"], "add": o_top, "drop": None}]}), o_f[0]["side"]
@@ -3042,6 +3055,7 @@ Sharks has an open SF slot.""")
     assert yc["MIN"] is None and yc["PTS"] == round(2 * line("", 151)["PTS"], 1) and "espn" in ex.card("Player 150")["lines"]
 
     test_freshness(lg)
+    model.RETURN_LATE = r_late
 
 
 def quiet(f):
