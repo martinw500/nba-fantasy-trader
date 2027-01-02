@@ -770,3 +770,15 @@ Not changed: a player back from a long absence who plays, sits one and returns r
 **Dec 29, a later week in full, and picks that didn't take.** Martin: "cant even see their games or any other info?? and also first click doesnt work". (1) `League.week_days()` adds each day's games and lineups for both sides and each player's games, expected starts and totals; its last day equals the week's own odds on all 10 later weeks of the live league (about 0.02 s a week). Picking starters and adds stays this week's. (2) The page redrew itself 6 times in its first 5 s and replaced the open menu each time, so the pick was lost. A redraw now waits while any dropdown is open (`S.picking`): opened while loading, held 7 s, the pick showed in 41 ms. Simulated events in Edge, not a real mouse on the native menu. 1280 px light and 390 px dark: no sideways scroll. Known limit: players back from IL are listed next to whoever they'd replace, so a full day can show both.
 
 **Dec 29, the guard caught a waived player.** Wesburn incident's season win % moved 2.5 points on the day's pull: DeRozan was waived and the model had them keep him, at 0 games, all season. First case in 37 snapshots. A player like that on another team now leaves an open spot (docs/MODEL.md): 38.3 -> 41.5%, every other team within 0.4.
+
+## Jan 2: whole-app checks the night of Jan 1-2
+
+**Martin:** "FULL testing so youre 1000% sure there wont be like bugs and stuff and you can confirm with the yahoo api?" What was checked, against what, and what came out. The whole-season replay has its own entry below.
+
+**Against Yahoo's own numbers.** Finished weeks 5 to 9, 30 matchups: 0 wrong scores (`docs/bt-jan2/yahoo_truth.py`; weeks 1 to 4 aren't stored). Every pull's week-to-date totals, 372 team totals: 318 exact in all 11 stats; off by 5+ points only in three pulls (`docs/bt-jan2/pull_truth.py`). One was Yahoo's own mistake: at 11:58 PM on Dec 11 its live totals were 7 to 22 points too high for five teams, and right again by the next day's pull. 30 game nights rebuilt live from box scores on the evening before's score, 360 team-nights: 89% land on Yahoo's points exactly, 98% within 15; the big misses are starting slots left empty on purpose, which a pull set at 2 PM has the app fill, and the nights after that Yahoo mistake.
+
+**Fuzzed** (`docs/bt-jan2/fuzz/`). ~270 changed rosters on 41 real pulls: eight bugs, all fixed (docs/MODEL.md, `80cd0fa`). Trades: 840 rosters after a deal within the limits, no player twice, 350 finder deals equal to the trade page. Live nights at four moments each (120): every page loads, no impossible number, no planned move on a player whose game had tipped. 0 problems in both.
+
+**Refits.** Return dates on 1,490 of ESPN's past predictions (`b663868`); questionable 48% to 55% and doubtful 10% to 5% on 10,689 listings, better in all five seasons (`9d35f6d`); opening week, 213 games called 74% where 98% played (`957f252`).
+
+**Still untested:** AI GM chat answers; tonight's in-or-out page under fuzz; points leagues; waiver claims lost to another team; the trade votes.
