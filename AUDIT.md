@@ -784,3 +784,19 @@ Not changed: a player back from a long absence who plays, sits one and returns r
 **Looked at, left alone:** a player Yahoo tags O that ESPN doesn't list still counts at about 95%. It happened 7 times in the 41 pulls, whole league, and 3 of the 7 played: too few for a rule, so check the tag yourself when you see one. A claim on top of four used adds reads "5 of 4", and offers no more adds, as it should.
 
 **Still untested:** AI GM chat answers; tonight's in-or-out page under fuzz; points leagues; waiver claims lost to another team; the trade votes.
+
+## Jan 2: five whole seasons played blind (S10)
+
+**Martin:** "simulate an actual full league and mock drafts with past adps and teams and then try to win using your model on a team and simulate full data without knowing the outcome". `fullseason.py`: a 12-team draft on that October's draft list, then every day to the final, 2021-22 to 2025-26, all 12 draft seats. Each morning the engine sees only box scores to the day before, ESPN's preseason lines and the NBA's own injury report. Scrambling every box score from Nov 20 on changes no move before it. Each seat below is a full season; per seat in `docs/bt-jan2/fullseason_results.csv`.
+
+| Who plays your seat | Seasons | Average finish | 1st in the season | Top 4 | Titles | Categories won | Weeks won |
+|---|---|---|---|---|---|---|---|
+| Simple rules like the rivals', 4 adds a week | 60 | 5.4 | 10 | 25 | 8 | 52.5% | 56% |
+| The model, same rivals | 60 | 1.8 | 38 | 58 | 20 | 62.5% | 75% |
+| The model, tougher rivals | 60 | 3.9 | 21 | 35 | 12 | 56.0% | 62% |
+
+Luck alone gives 5 titles in 60. The model finished above the simple rules from the same seat 48 times, below once. Tougher rivals price players with the model's own season line, use every add and never miss a day. Crashes 0, broken roster rules 0, in all 120 model seasons. Four seats replayed after the benched-player fix: same or better records, clean.
+
+**The odds.** Called on the week's first day, before its adds: categories 53.2% called, 62.3% won (tougher league 51.0% and 55.9%); weeks 56.9% and 74.0% (52.3% and 61.7%). They run low in every band but the top one. The likely reason is that they count no adds the seat goes on to make, and the gap is smaller against rivals who add too; how much is the adds wasn't separated. Chance to play: 98.0% called, 99.3% played; questionable 50% and 52%.
+
+**What it isn't.** The rivals are code, not people: no trades, no waiver claims, no grudges. An AI manager would already know how these seasons ended, so none was used. Real return dates by day aren't archived, so each is drawn from ESPN's real misses. 2024-25 drafts on ESPN's preseason order (no list found) and 2021-22's list is from a week into the season. Some of the model's constants were fitted on these same seasons. Seats in one season share its injuries, so 60 is fewer than 60 independent seasons. It shows the daily advice beats simple managing; it doesn't say what the title odds are in the real league.
